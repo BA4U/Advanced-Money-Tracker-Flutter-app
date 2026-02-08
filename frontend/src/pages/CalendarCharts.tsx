@@ -23,53 +23,84 @@ const FILTER_THEMES: Record<FilterType, { color: string; gradient: string }> = {
 
 export function CalendarCharts({ transactions, currentDate }: CalendarChartsProps) {
     const [activeFilter, setActiveFilter] = useState<FilterType>('all');
+    const [timeRange, setTimeRange] = useState<'week' | 'month'>('week');
+    const [selectedDay, setSelectedDay] = useState<number | null>(null);
 
     // 1. Filtered Daily Data
     const dailyData = useMemo(() => {
-        const daysInMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
-        const data = new Array(daysInMonth).fill(0);
+        let daysCount = 0;
+        let start: Date;
 
-        const start = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
-        const end = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0, 23, 59, 59);
+        if (timeRange === 'week') {
+            daysCount = 7;
+            start = new Date();
+            start.setDate(start.getDate() - 6);
+            start.setHours(0, 0, 0, 0);
+        } else {
+            daysCount = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
+            start = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+        }
+
+        const data = new Array(daysCount).fill(0).map(() => ({
+            amount: 0,
+            transactions: [] as Transaction[]
+        }));
+
+        const end = timeRange === 'week'
+            ? new Date()
+            : new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0, 23, 59, 59);
 
         transactions.forEach(t => {
             const tDate = new Date(t.date);
             if (tDate >= start && tDate <= end) {
-                const dayIndex = tDate.getDate() - 1;
+                let dayIndex: number;
+                if (timeRange === 'week') {
+                    const diffTime = tDate.getTime() - start.getTime();
+                    dayIndex = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+                } else {
+                    dayIndex = tDate.getDate() - 1;
+                }
 
-                let matchesFilter = false;
-                if (activeFilter === 'all') matchesFilter = true;
-                else if (activeFilter === 'income' && t.type === 'income') matchesFilter = true;
-                else if (activeFilter === 'expense' && t.type === 'expense') matchesFilter = true;
-                else if (activeFilter === t.categoryType) matchesFilter = true;
+                if (dayIndex >= 0 && dayIndex < daysCount) {
+                    let matchesFilter = false;
+                    if (activeFilter === 'all') matchesFilter = true;
+                    else if (activeFilter === 'income' && t.type === 'income') matchesFilter = true;
+                    else if (activeFilter === 'expense' && t.type === 'expense') matchesFilter = true;
+                    else if (activeFilter === t.categoryType) matchesFilter = true;
 
-                if (matchesFilter) {
-                    data[dayIndex] += t.amount;
+                    if (matchesFilter) {
+                        data[dayIndex].amount += t.amount;
+                        data[dayIndex].transactions.push(t);
+                    }
                 }
             }
         });
 
         return data;
-    }, [transactions, currentDate, activeFilter]);
+    }, [transactions, currentDate, activeFilter, timeRange]);
 
-    const maxValue = Math.max(...dailyData, 100);
+    const maxValue = Math.max(...dailyData.map(d => d.amount), 100);
 
     // 2. SVG Area Chart points with Smoothing
-    const { pathData, lineData, gridLines, activeColor } = useMemo(() => {
+    const { pathData, lineData, gridLines, activeColor, points } = useMemo(() => {
         const width = 1000;
         const height = 200;
-        const padding = 20;
-        const chartHeight = height - padding * 2;
-        const step = width / (Math.max(dailyData.length - 1, 1));
+        const paddingLeft = 60; // Increased for mobile Y-axis labels
+        const paddingBottom = 30;
+        const paddingTop = 20;
+        const chartWidth = width - paddingLeft - 20;
+        const chartHeight = height - paddingTop - paddingBottom;
 
-        const points = dailyData.map((val, i) => ({
-            x: i * step,
-            y: height - padding - (val / maxValue) * chartHeight
+        const step = chartWidth / (Math.max(dailyData.length - 1, 1));
+
+        const points = dailyData.map((d, i) => ({
+            x: paddingLeft + i * step,
+            y: height - paddingBottom - (d.amount / maxValue) * chartHeight
         }));
 
         const theme = FILTER_THEMES[activeFilter] || FILTER_THEMES.all;
 
-        if (points.length === 0) return { pathData: '', lineData: '', gridLines: [], activeColor: theme.color };
+        if (points.length === 0) return { pathData: '', lineData: '', gridLines: [], activeColor: theme.color, points: [] };
 
         // Smoothing using Cubic Bezier points
         let dLine = `M ${points[0].x},${points[0].y}`;
@@ -77,7 +108,6 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
         for (let i = 0; i < points.length - 1; i++) {
             const p0 = points[i];
             const p1 = points[i + 1];
-            // Control points for smoothness
             const cp1x = p0.x + (p1.x - p0.x) / 2;
             const cp1y = p0.y;
             const cp2x = p0.x + (p1.x - p0.x) / 2;
@@ -85,17 +115,33 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
             dLine += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p1.x},${p1.y}`;
         }
 
-        const dPath = `${dLine} L ${width},${height} L 0,${height} Z`;
+        const dPath = `${dLine} L ${paddingLeft + chartWidth},${height - paddingBottom} L ${paddingLeft},${height - paddingBottom} Z`;
 
         // Generate horizontal grid lines
-        const gridSteps = [0, 0.25, 0.5, 0.75, 1];
+        const gridSteps = [0, 0.5, 1];
         const grid = gridSteps.map(s => ({
-            y: height - padding - s * chartHeight,
-            label: (s * maxValue).toLocaleString()
+            y: height - paddingBottom - s * chartHeight,
+            label: Math.round(s * maxValue).toLocaleString()
         }));
 
-        return { pathData: dPath, lineData: dLine, gridLines: grid, activeColor: theme.color };
+        return { pathData: dPath, lineData: dLine, gridLines: grid, activeColor: theme.color, points };
     }, [dailyData, maxValue, activeFilter]);
+
+    const xAxisLabels = useMemo(() => {
+        if (timeRange === 'week') {
+            const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            const today = new Date();
+            const labels = [];
+            for (let i = 6; i >= 0; i--) {
+                const d = new Date(today);
+                d.setDate(d.getDate() - i);
+                labels.push(days[d.getDay()]);
+            }
+            return labels;
+        } else {
+            return ['1st', '10th', '20th', `${dailyData.length}th`];
+        }
+    }, [timeRange, dailyData.length]);
 
     // Financial Tips Logic
     const tips = useMemo(() => {
@@ -147,15 +193,32 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
             <Card className="chart-card wide-card">
                 <div className="chart-header">
                     <div className="chart-title">
-                        <h3>Financial Trend</h3>
-                        <p>Daily breakdown of your finances</p>
+                        <div className="flex items-center gap-3">
+                            <TrendingUp className="text-primary" size={20} />
+                            <h3>Financial Trend</h3>
+                        </div>
+                        <div className="time-range-toggle">
+                            <button
+                                className={timeRange === 'week' ? 'active' : ''}
+                                onClick={() => setTimeRange('week')}
+                            >
+                                Week
+                            </button>
+                            <button
+                                className={timeRange === 'month' ? 'active' : ''}
+                                onClick={() => setTimeRange('month')}
+                            >
+                                Month
+                            </button>
+                        </div>
                     </div>
                     <div className="filter-chips">
                         {(['all', 'income', 'expense', 'investment', 'need'] as FilterType[]).map(f => (
                             <button
                                 key={f}
-                                className={`filter-chip ${activeFilter === f ? 'active' : ''}`}
+                                className={`filter-chip ${activeFilter === f ? 'active' : f}`}
                                 onClick={() => setActiveFilter(f)}
+                                style={activeFilter === f ? { backgroundColor: FILTER_THEMES[f].color, borderColor: FILTER_THEMES[f].color } : {}}
                             >
                                 {f.charAt(0).toUpperCase() + f.slice(1)}
                             </button>
@@ -163,7 +226,7 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                     </div>
                 </div>
 
-                <div className="trend-chart-container">
+                <div className="trend-chart-container" onClick={() => setSelectedDay(null)}>
                     <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="area-chart">
                         <defs>
                             <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
@@ -179,8 +242,8 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                         {/* Grid Lines */}
                         {gridLines.map((g, i) => (
                             <g key={i} className="grid-group">
-                                <line x1="0" y1={g.y} x2="1000" y2={g.y} className="grid-line" />
-                                <text x="5" y={g.y - 5} className="grid-label">{g.label}</text>
+                                <line x1="60" y1={g.y} x2="980" y2={g.y} className="grid-line" />
+                                <text x="50" y={g.y + 4} className="grid-label" textAnchor="end">{g.label}</text>
                             </g>
                         ))}
 
@@ -196,30 +259,62 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                         />
 
                         {/* Data Markers */}
-                        {dailyData.map((val, i) => {
-                            if (val === 0) return null;
-                            const step = 1000 / (dailyData.length - 1);
-                            const x = i * step;
-                            const y = 200 - 20 - (val / maxValue) * 160;
+                        {points.map((p, i) => {
+                            if (dailyData[i].amount === 0) return null;
+
                             return (
-                                <circle
+                                <g
                                     key={i}
-                                    cx={x}
-                                    cy={y}
-                                    r="4"
-                                    fill="white"
-                                    stroke={activeColor}
-                                    strokeWidth="2"
-                                    className="chart-marker"
-                                />
+                                    className={`marker-group ${selectedDay === i ? 'selected' : ''}`}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedDay(i);
+                                    }}
+                                >
+                                    <circle
+                                        cx={p.x}
+                                        cy={p.y}
+                                        r={selectedDay === i ? "6" : "4"}
+                                        fill={selectedDay === i ? activeColor : "white"}
+                                        stroke={activeColor}
+                                        strokeWidth="2"
+                                        className="chart-marker"
+                                    />
+                                </g>
                             );
                         })}
                     </svg>
+
+                    {/* Tooltip */}
+                    {selectedDay !== null && dailyData[selectedDay].transactions.length > 0 && (
+                        <div className="chart-tooltip animate-scale-in" onClick={(e) => e.stopPropagation()}>
+                            <div className="tooltip-header" style={{ color: activeColor }}>
+                                <strong>{dailyData[selectedDay].amount.toLocaleString()}</strong>
+                                <span>{new Date(dailyData[selectedDay].transactions[0].date).toLocaleDateString()}</span>
+                            </div>
+                            <div className="tooltip-body">
+                                {dailyData[selectedDay].transactions.slice(0, 3).map((t, idx) => (
+                                    <div key={idx} className="tooltip-txn">
+                                        <div className="txn-title">
+                                            <span>{t.category}</span>
+                                            <span className={t.type === 'income' ? 'text-income' : 'text-expense'}>
+                                                {t.type === 'income' ? '+' : '-'}{t.amount}
+                                            </span>
+                                        </div>
+                                        {t.note && <p className="txn-note">{t.note}</p>}
+                                    </div>
+                                ))}
+                                {dailyData[selectedDay].transactions.length > 3 && (
+                                    <p className="more-txns">+{dailyData[selectedDay].transactions.length - 3} more</p>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
                     <div className="chart-x-axis">
-                        <span>1st</span>
-                        <span>10th</span>
-                        <span>20th</span>
-                        <span>{dailyData.length}th</span>
+                        {xAxisLabels.map((lbl, i) => (
+                            <span key={i}>{lbl}</span>
+                        ))}
                     </div>
                 </div>
             </Card>

@@ -12,19 +12,47 @@
 .chart-header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     margin-bottom: 2rem;
+    gap: 1.5rem;
+}
+
+.chart-title {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
 }
 
 .chart-title h3 {
     margin: 0;
     font-size: 1.25rem;
+    font-weight: 700;
 }
 
-.chart-title p {
-    margin: 0.25rem 0 0;
-    font-size: 0.875rem;
+.time-range-toggle {
+    display: flex;
+    background: rgba(255, 255, 255, 0.05);
+    padding: 0.25rem;
+    border-radius: 0.75rem;
+    width: fit-content;
+}
+
+.time-range-toggle button {
+    padding: 0.4rem 1rem;
+    border: none;
+    background: none;
     color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 0.5rem;
+    transition: all 0.2s;
+}
+
+.time-range-toggle button.active {
+    background: var(--bg-card);
+    color: var(--color-primary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 .filter-chips {
@@ -152,6 +180,65 @@
     color: var(--text-secondary);
 }
 
+/* Tooltip Styling */
+.chart-tooltip {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    width: 200px;
+    background: rgba(26, 31, 46, 0.8);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 1rem;
+    padding: 1rem;
+    z-index: 100;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.tooltip-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.tooltip-header strong {
+    font-size: 1.1rem;
+}
+
+.tooltip-header span {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+}
+
+.tooltip-txn {
+    margin-bottom: 0.75rem;
+}
+
+.txn-title {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.txn-note {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin: 0.2rem 0 0;
+    font-style: italic;
+}
+
+.more-txns {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    text-align: center;
+    margin: 0;
+}
+
 @media (max-width: 1024px) {
     .calendar-charts-section {
         grid-template-columns: 1fr;
@@ -161,10 +248,19 @@
 @media (max-width: 768px) {
     .chart-header {
         flex-direction: column;
+        align-items: flex-start;
         gap: 1rem;
     }
 
     .filter-chips {
         width: 100%;
+        overflow-x: auto;
+        padding-bottom: 0.5rem;
+    }
+
+    .chart-tooltip {
+        width: calc(100% - 40px);
+        top: auto;
+        bottom: 80px;
     }
 }
