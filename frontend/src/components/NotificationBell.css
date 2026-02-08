@@ -1,0 +1,145 @@
+.notification-wrapper {
+    position: relative;
+    display: inline-block;
+}
+
+.notification-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 50%;
+    position: relative;
+    transition: all 0.2s;
+}
+
+.notification-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.notification-badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    background: var(--accent-color, #3b82f6);
+    color: white;
+    font-size: 0.7rem;
+    font-weight: bold;
+    min-width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 99px;
+    border: 2px solid var(--bg-primary);
+}
+
+.notification-dropdown {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 320px;
+    max-height: 400px;
+    background: var(--bg-card);
+    /* Assuming card bg variable exists, else fallback to dark/light */
+    background-color: #1e293b;
+    /* Fallback dark theme */
+    border: 1px solid var(--border-color);
+    border-radius: 0.75rem;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    margin-top: 0.5rem;
+    overflow: hidden;
+}
+
+.notification-header {
+    padding: 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.notification-header h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.mark-all-read {
+    background: none;
+    border: none;
+    color: var(--accent-color, #3b82f6);
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.notification-list {
+    overflow-y: auto;
+    max-height: 350px;
+}
+
+.notification-item {
+    padding: 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    transition: background 0.2s;
+}
+
+.notification-item:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.notification-item.unread {
+    background: rgba(59, 130, 246, 0.1);
+    /* Subtle blue tint */
+}
+
+.notification-content {
+    flex: 1;
+}
+
+.notification-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+    margin: 0 0 0.25rem 0;
+    color: #fff;
+}
+
+.notification-message {
+    font-size: 0.85rem;
+    color: #9ca3af;
+    margin: 0 0 0.5rem 0;
+    line-height: 1.4;
+}
+
+.notification-date {
+    font-size: 0.75rem;
+    color: #6b7280;
+}
+
+.unread-dot {
+    width: 8px;
+    height: 8px;
+    background: var(--accent-color, #3b82f6);
+    border-radius: 50%;
+    margin-top: 0.4rem;
+}
+
+.empty-notifications {
+    padding: 2rem;
+    text-align: center;
+    color: #6b7280;
+}
+
+/* Light mode overrides if root has .light selector or media query */
+@media (prefers-color-scheme: light) {
+    /* Add light mode specific styles if needed, or rely on CSS vars */
+}

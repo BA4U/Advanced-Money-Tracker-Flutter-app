@@ -1,0 +1,350 @@
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Card } from '../components/Card';
+import { Dropdown } from '../components/Dropdown';
+import { BarChart3, TrendingUp, Download, Share2 } from 'lucide-react';
+
+import { useAuth } from '../contexts/AuthContext';
+import { subscribeToTransactions, calculateBalance, getUserProfile, getCurrencySymbol } from '../services/firestore';
+import { generatePDF } from '../utils/pdfExport';
+import type { Transaction, UserProfile } from '../types';
+import './Reports.css';
+
+export function Reports() {
+    const { t } = useTranslation();
+    const { user } = useAuth();
+    const [transactions, setTransactions] = useState<Transaction[]>([]);
+    const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
+    const [balance, setBalance] = useState({ income: 0, expense: 0, total: 0 });
+    const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+
+    // Filters
+    const [dateRange, setDateRange] = useState<'week' | 'month' | 'year' | 'all'>('month');
+    const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
+    const [selectedCategory, setSelectedCategory] = useState<string>('all');
+
+    useEffect(() => {
+        if (!user) return;
+
+        getUserProfile(user.uid).then(setUserProfile);
+
+        const unsubscribe = subscribeToTransactions(user.uid, (txns) => {
+            setTransactions(txns);
+        });
+
+        return () => unsubscribe();
+    }, [user]);
+
+    const [previousBalance, setPreviousBalance] = useState({ income: 0, expense: 0, total: 0 });
+
+    // Apply Filters & Calculate Comparisons
+    useEffect(() => {
+        let result = [...transactions];
+        let previousResult = [...transactions];
+
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+        let previousStart: Date | null = null;
+        let previousEnd: Date | null = null;
+
+        // 1. Date Filter Current Range
+        if (dateRange === 'week') {
+            const lastWeek = new Date(startOfToday);
+            lastWeek.setDate(lastWeek.getDate() - 7);
+            result = result.filter(t => t.date >= lastWeek.getTime());
+
+            // Previous: 14 days ago to 7 days ago
+            previousStart = new Date(lastWeek);
+            previousStart.setDate(previousStart.getDate() - 7);
+            previousEnd = new Date(lastWeek);
+        } else if (dateRange === 'month') {
+            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            result = result.filter(t => t.date >= startOfMonth.getTime());
+
+            // Previous: Start of Last Month to Start of This Month
+            previousStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            previousEnd = new Date(startOfMonth);
+        } else if (dateRange === 'year') {
+            const startOfYear = new Date(now.getFullYear(), 0, 1);
+            result = result.filter(t => t.date >= startOfYear.getTime());
+
+            // Previous: Last Year
+            previousStart = new Date(now.getFullYear() - 1, 0, 1);
+            previousEnd = new Date(startOfYear);
+        }
+
+        // Calculate Previous Balance
+        if (previousStart && previousEnd) {
+            previousResult = previousResult.filter(t =>
+                t.date >= previousStart!.getTime() && t.date < previousEnd!.getTime()
+            );
+            // Apply other filters to previous data too (optional, but good for consistent comparison)
+            if (filterType !== 'all') {
+                previousResult = previousResult.filter(t => t.type === filterType);
+            }
+            if (selectedCategory !== 'all') {
+                previousResult = previousResult.filter(t => t.category === selectedCategory);
+            }
+            setPreviousBalance(calculateBalance(previousResult));
+        } else {
+            setPreviousBalance({ income: 0, expense: 0, total: 0 });
+        }
+
+
+        // 2. Type Filter
+        if (filterType !== 'all') {
+            result = result.filter(t => t.type === filterType);
+        }
+
+        // 3. Category Filter
+        if (selectedCategory !== 'all') {
+            result = result.filter(t => t.category === selectedCategory);
+        }
+
+        setFilteredTransactions(result);
+        setBalance(calculateBalance(result));
+    }, [transactions, dateRange, filterType, selectedCategory]);
+
+    const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
+
+    // Get unique categories for dropdown
+    const uniqueCategories = Array.from(new Set(transactions.map(t => t.category))).sort();
+
+    // Get category breakdown from FILTERED data
+    const categoryBreakdown = filteredTransactions
+        .filter(t => t.type === 'expense')
+        .reduce((acc, txn) => {
+            acc[txn.category] = (acc[txn.category] || 0) + txn.amount;
+            return acc;
+        }, {} as Record<string, number>);
+
+    const categoryData = Object.entries(categoryBreakdown)
+        .map(([name, amount]) => ({ name, amount }))
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 5);
+
+    const handleExport = () => {
+        if (filteredTransactions.length === 0) return;
+
+        const headers = ['Date', 'Type', 'Category', 'Amount', 'Note'];
+        const rows = filteredTransactions.map(t => [
+            new Date(t.date).toLocaleDateString(),
+            t.type,
+            t.category,
+            t.amount.toString(),
+            `"${(t.note || '').replace(/"/g, '""')}"` // Escape quotes for CSV
+        ]);
+
+        const csvContent = [
+            headers.join(','),
+            ...rows.map(row => row.join(','))
+        ].join('\n');
+
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.setAttribute('href', url);
+        link.setAttribute('download', `financial_report_${new Date().toISOString().split('T')[0]}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const amountDiff = (current: number, previous: number) => {
+        const diff = current - previous;
+        const sign = diff >= 0 ? '+' : '';
+        // Calculate % change if previous is not 0
+        const percent = previous !== 0 ? ((diff / Math.abs(previous)) * 100).toFixed(1) + '%' : 'N/A';
+        return `${sign}${currencySymbol}${Math.abs(diff).toLocaleString()} (${percent})`;
+    };
+
+    const handleShare = async () => {
+        if (filteredTransactions.length === 0) return;
+
+        const text = `Financial Report Summary\n` +
+            `Period: ${dateRange === 'all' ? 'All Time' : dateRange}\n` +
+            `Transactions: ${filteredTransactions.length}\n` +
+            `Net Balance: ${currencySymbol}${balance.total.toLocaleString()}\n` +
+            `Income: ${currencySymbol}${balance.income.toLocaleString()}\n` +
+            `Expense: ${currencySymbol}${balance.expense.toLocaleString()}`;
+
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: 'Financial Report',
+                    text: text,
+                });
+            } catch (err) {
+                console.error('Error sharing:', err);
+            }
+        } else {
+            // Fallback: Copy to clipboard
+            try {
+                await navigator.clipboard.writeText(text);
+                alert('Report summary copied to clipboard!');
+            } catch (err) {
+                console.error('Failed to copy', err);
+            }
+        }
+    };
+
+    const handleGeneratePDF = () => {
+        if (!userProfile) return;
+        generatePDF(transactions, userProfile, currencySymbol, dateRange);
+    };
+
+    return (
+        <div className="reports-page">
+            <div className="page-header">
+                <div>
+                    <h1>{t('nav.reports')}</h1>
+                    <p className="page-subtitle">{t('reports.subtitle', { defaultValue: 'Your financial insights at a glance' })}</p>
+                </div>
+                <div className="flex gap-2 relative">
+                    <Dropdown
+                        label="Export Report"
+                        icon={Download}
+                        disabled={transactions.length === 0}
+                        onSelect={(value) => {
+                            if (value === 'pdf') handleGeneratePDF();
+                            else if (value === 'share') handleShare();
+                            else if (value === 'excel') handleExport(); // CSV/Excel logic
+                        }}
+                        options={[
+                            { label: 'Download Summary PDF', value: 'pdf', icon: Download },
+                            { label: 'Export Excel / CSV', value: 'excel', icon: BarChart3 },
+                            { label: 'Share Report', value: 'share', icon: Share2 },
+                        ]}
+                    />
+                </div>
+            </div>
+
+            {/* Filter Bar */}
+            <Card className="filter-bar animate-fade-in">
+                <div className="filter-group">
+                    <label>{t('reports.timeRange', { defaultValue: 'Time Range' })}</label>
+                    <select value={dateRange} onChange={(e) => setDateRange(e.target.value as any)}>
+                        <option value="week">{t('reports.last7Days', { defaultValue: 'Last 7 Days' })}</option>
+                        <option value="month">{t('reports.thisMonth', { defaultValue: 'This Month' })}</option>
+                        <option value="year">{t('reports.thisYear', { defaultValue: 'This Year' })}</option>
+                        <option value="all">{t('reports.allTime', { defaultValue: 'All Time' })}</option>
+                    </select>
+                </div>
+                <div className="filter-group">
+                    <label>{t('reports.type', { defaultValue: 'Type' })}</label>
+                    <select value={filterType} onChange={(e) => setFilterType(e.target.value as any)}>
+                        <option value="all">{t('reports.allTransactions', { defaultValue: 'All Transactions' })}</option>
+                        <option value="income">{t('reports.incomeOnly', { defaultValue: 'Income Only' })}</option>
+                        <option value="expense">{t('reports.expenseOnly', { defaultValue: 'Expense Only' })}</option>
+                    </select>
+                </div>
+                <div className="filter-group">
+                    <label>{t('reports.category', { defaultValue: 'Category' })}</label>
+                    <select value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
+                        <option value="all">{t('reports.allCategories', { defaultValue: 'All Categories' })}</option>
+                        {uniqueCategories.map(cat => (
+                            <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                    </select>
+                </div>
+            </Card>
+
+            <div className="reports-grid animate-fade-in delay-100">
+                {/* Summary Cards */}
+                <Card className="summary-card">
+                    <div className="card-header">
+                        <TrendingUp className="card-icon income" />
+                        <span>Total Income</span>
+                    </div>
+                    <p className="card-value text-income">{currencySymbol}{balance.income.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    {dateRange !== 'all' && (
+                        <div className={`trend-indicator ${balance.income >= previousBalance.income ? 'positive' : 'negative'}`}>
+                            {balance.income >= previousBalance.income ? '↑' : '↓'} {amountDiff(balance.income, previousBalance.income)} vs prev
+                        </div>
+                    )}
+                </Card>
+
+                <Card className="summary-card">
+                    <div className="card-header">
+                        <TrendingUp className="card-icon expense" style={{ transform: 'rotate(180deg)' }} />
+                        <span>Total Expenses</span>
+                    </div>
+                    <p className="card-value text-expense">{currencySymbol}{balance.expense.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    {dateRange !== 'all' && (
+                        <div className={`trend-indicator ${balance.expense <= previousBalance.expense ? 'positive' : 'negative'}`}>
+                            {balance.expense >= previousBalance.expense ? '↑' : '↓'} {amountDiff(balance.expense, previousBalance.expense)} vs prev
+                        </div>
+                    )}
+                </Card>
+
+                <Card className="summary-card">
+                    <div className="card-header">
+                        <BarChart3 className="card-icon" />
+                        <span>Total Savings</span>
+                    </div>
+                    <p className="card-value" style={{ color: balance.total >= 0 ? '#10b981' : '#ef4444' }}>
+                        {currencySymbol}{balance.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                    {dateRange !== 'all' && (
+                        <div className={`trend-indicator ${balance.total >= previousBalance.total ? 'positive' : 'negative'}`}>
+                            {balance.total >= previousBalance.total ? '↑' : '↓'} {amountDiff(balance.total, previousBalance.total)} vs prev
+                        </div>
+                    )}
+                </Card>
+
+                {/* Category Breakdown */}
+                <Card className="chart-card">
+                    <h3>Top Spending Categories</h3>
+                    {categoryData.length === 0 ? (
+                        <p className="empty-text">No expense data yet</p>
+                    ) : (
+                        <div className="category-bars">
+                            {categoryData.map(cat => {
+                                const percentage = (cat.amount / balance.expense) * 100;
+                                return (
+                                    <div key={cat.name} className="category-bar-item">
+                                        <div className="bar-label">
+                                            <span>{cat.name}</span>
+                                            <span className="bar-amount">{currencySymbol}{cat.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                        </div>
+                                        <div className="bar-container">
+                                            <div
+                                                className="bar-fill"
+                                                style={{ width: `${percentage}%` }}
+                                            ></div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </Card>
+
+                {/* Monthly Trend */}
+                <Card className="chart-card">
+                    <h3>Transaction Summary</h3>
+                    <div className="trend-stats">
+                        <div className="trend-item">
+                            <span className="trend-label">Total Transactions</span>
+                            <span className="trend-value">{filteredTransactions.length}</span>
+                        </div>
+                        <div className="trend-item">
+                            <span className="trend-label">Average Transaction</span>
+                            <span className="trend-value">
+                                {currencySymbol}{filteredTransactions.length > 0
+                                    ? ((Math.abs(balance.income) + Math.abs(balance.expense)) / filteredTransactions.length).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                    : '0.00'}
+                            </span>
+                        </div>
+                        <div className="trend-item">
+                            <span className="trend-label">This Selection</span>
+                            <span className="trend-value">{filteredTransactions.length} txns</span>
+                        </div>
+                    </div>
+                </Card>
+            </div>
+        </div>
+    );
+}

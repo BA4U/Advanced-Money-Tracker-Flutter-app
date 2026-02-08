@@ -1,0 +1,25 @@
+
+> frontend@0.0.0 build
+> tsc -b && vite build
+
+src/components/RecurringModal.tsx(61,56): error TS2554: Expected 0 arguments, but got 1.
+src/pages/AICoach.tsx(61,61): error TS2554: Expected 1 arguments, but got 2.
+src/pages/AICoach.tsx(61,62): error TS7006: Parameter 'data' implicitly has an 'any' type.
+src/pages/AICoach.tsx(66,75): error TS2554: Expected 1 arguments, but got 2.
+src/pages/AICoach.tsx(66,76): error TS7006: Parameter 'data' implicitly has an 'any' type.
+src/pages/AICoach.tsx(72,18): error TS2554: Expected 0 arguments, but got 1.
+src/pages/Budget.tsx(46,59): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Budget.tsx(47,61): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Calendar.tsx(34,61): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Calendar.tsx(34,62): error TS7006: Parameter 'txns' implicitly has an 'any' type.
+src/pages/Calendar.tsx(38,75): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Calendar.tsx(38,76): error TS7006: Parameter 'rules' implicitly has an 'any' type.
+src/pages/Dashboard.tsx(129,34): error TS2554: Expected 0 arguments, but got 1.
+src/pages/Dashboard.tsx(132,46): error TS2554: Expected 0 arguments, but got 1.
+src/pages/Dashboard.tsx(140,18): error TS2554: Expected 0 arguments, but got 1.
+src/pages/Dashboard.tsx(143,65): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Dashboard.tsx(145,61): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Reports.tsx(31,63): error TS2554: Expected 1 arguments, but got 2.
+src/pages/Reports.tsx(31,64): error TS7006: Parameter 'txns' implicitly has an 'any' type.
+src/pages/Scheduled.tsx(22,53): error TS2554: Expected 0 arguments, but got 1.
+src/pages/TripDetail.tsx(29,45): error TS2554: Expected 0 arguments, but got 1.

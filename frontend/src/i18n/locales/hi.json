@@ -1,0 +1,88 @@
+{
+    "nav": {
+        "dashboard": "डैशबोर्ड",
+        "transactions": "लेन-देन",
+        "goals": "लक्ष्य",
+        "automation": "निर्धारित",
+        "reports": "रिपोर्ट",
+        "aiCoach": "AI कोच",
+        "settings": "सेटिंग्स",
+        "logout": "लॉग आउट"
+    },
+    "greeting": {
+        "morning": "शुभ प्रभात, {{name}}",
+        "afternoon": "नमस्कार, {{name}}",
+        "evening": "शुभ संध्या, {{name}}"
+    },
+    "dashboard": {
+        "title": "मासिक अवलोकन",
+        "totalBalance": "कुल शेष",
+        "income": "आय",
+        "expenses": "खर्च",
+        "budgetStatus": "बजट की स्थिति",
+        "recentTransactions": "हाल के लेनदेन",
+        "noTransactions": "इस महीने कोई लेनदेन नहीं है।"
+    },
+    "transactions": {
+        "subtitle": "अपनी आय और खर्चों का प्रबंधन करें",
+        "addTransaction": "लेनदेन जोड़ें"
+    },
+    "goals": {
+        "subtitle": "लक्ष्य बनाएं। प्रगति ट्रैक करें। गति बनाए रखें।",
+        "newGoal": "नया लक्ष्य",
+        "emptyTitle": "अपना पहला लक्ष्य शुरू करें",
+        "emptyDesc": "यात्रा, आपातकालीन निधि या बड़ी खरीद के लिए लक्ष्य बनाएं।",
+        "createFirst": "पहला लक्ष्य बनाएं",
+        "totalTarget": "कुल लक्ष्य",
+        "totalSaved": "कुल बचत",
+        "remaining": "शेष"
+    },
+    "automation": {
+        "subtitle": "अपनी आवर्ती आय और खर्चों का प्रबंधन करें",
+        "newAutomation": "नया निर्धारित",
+        "emptyTitle": "कोई सक्रिय निर्धारित आइटम नहीं",
+        "emptyDesc": "किराया या नेटफ्लिक्स जैसे आवर्ती भुगतानों को स्वचालित रूप से ट्रैक करने के लिए सेट करें।"
+    },
+    "reports": {
+        "subtitle": "आपकी वित्तीय अंतर्दृष्टि एक नज़र में",
+        "timeRange": "समय सीमा",
+        "last7Days": "पिछले 7 दिन",
+        "thisMonth": "इस महीने",
+        "thisYear": "इस साल",
+        "allTime": "कुल समय",
+        "type": "प्रकार",
+        "allTransactions": "सभी लेनदेन",
+        "incomeOnly": "केवल आय",
+        "expenseOnly": "केवल खर्च",
+        "category": "श्रेणी",
+        "allCategories": "सभी श्रेणियां"
+    },
+    "settings": {
+        "title": "सेटिंग्स",
+        "subtitle": "अपनी प्राथमिकताएं प्रबंधित करें",
+        "profile": "प्रोफ़ाइल सेटिंग्स",
+        "displayName": "नाम",
+        "email": "ईमेल",
+        "saveChanges": "सहेजें",
+        "saved": "सहेजा गया!",
+        "preferences": "प्राथमिकताएं",
+        "currency": "मुद्रा",
+        "budgetAlerts": "बजट अलर्ट सक्षम करें",
+        "dataPrivacy": "डेटा और गोपनीयता",
+        "exportData": "डेटा निर्यात करें",
+        "voiceLanguage": "आवाज और भाषा",
+        "language": "ऐप की भाषा",
+        "preferredVoice": "AI कोच की आवाज",
+        "previewVoice": "आवाज का पूर्वावलोकन",
+        "voiceAutoPlay": "AI की आवाज स्वतः चालू करें"
+    },
+    "aiCoach": {
+        "title": "AI वित्तीय कोच",
+        "welcome": "नमस्ते! मैं आपका AI वित्तीय कोच हूँ। मैं आपके खर्च, लक्ष्य और निश्चित खर्चों का विश्लेषण करने में मदद कर सकता हूँ। मुझसे कुछ भी पूछें!",
+        "placeholder": "सलाह मांगें...",
+        "listening": "सुन रहा हूँ...",
+        "mute": "आवाज बंद करें",
+        "unmute": "आवाज शुरू करें",
+        "subtitle": "आपका व्यक्तिगत धन सलाहकार"
+    }
+}

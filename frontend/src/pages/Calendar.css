@@ -1,0 +1,248 @@
+.calendar-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding-bottom: 2rem;
+}
+
+.calendar-container {
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+.calendar-header-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.calendar-nav-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    transition: background-color 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.calendar-nav-btn:hover {
+    background-color: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.current-month {
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.calendar-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.summary-card {
+    background-color: var(--bg-card);
+    padding: 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+}
+
+.summary-label {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+    margin-bottom: 0.25rem;
+}
+
+.summary-amount {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.summary-amount.income {
+    color: var(--success-color, #10B981);
+}
+
+.summary-amount.expense {
+    color: var(--error-color, #EF4444);
+}
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    border-collapse: collapse;
+}
+
+.weekday-header {
+    text-align: center;
+    padding: 1rem 0.5rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-color);
+    background-color: var(--bg-secondary);
+    font-size: 0.875rem;
+}
+
+.calendar-cell {
+    min-height: 120px;
+    border-bottom: 1px solid var(--border-color);
+    border-right: 1px solid var(--border-color);
+    padding: 0.5rem;
+    position: relative;
+    background-color: var(--bg-card);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    transition: background-color 0.2s;
+}
+
+.calendar-cell:nth-child(7n) {
+    border-right: none;
+}
+
+.calendar-cell.other-month {
+    background-color: var(--bg-secondary);
+    /* Slightly different bg for other month days */
+    opacity: 0.6;
+}
+
+.calendar-cell.today {
+    background-color: rgba(99, 102, 241, 0.05);
+    /* Very faint primary color tint */
+}
+
+.calendar-cell.has-data:hover {
+    background-color: var(--bg-hover);
+    cursor: pointer;
+}
+
+.day-number {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 0.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.calendar-cell.today .day-number span {
+    background-color: var(--primary-color);
+    color: white;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.daily-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+}
+
+.daily-amounts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+    margin-top: auto;
+}
+
+.daily-income {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--success-color, #10B981);
+}
+
+.daily-expense {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--error-color, #EF4444);
+}
+
+
+/* --- Boxes / Bars Visualization --- */
+.category-bars {
+    display: flex;
+    height: 6px;
+    width: 100%;
+    background-color: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 2px;
+}
+
+.category-bar {
+    height: 100%;
+    transition: width 0.3s ease;
+}
+
+/* --- Recurring Items (Future) --- */
+.recurring-preview {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    opacity: 0.7;
+}
+
+.recurring-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    padding: 1px 2px;
+    border: 1px dashed var(--border-color);
+    border-radius: 3px;
+    background-color: rgba(255, 255, 255, 0.02);
+}
+
+.recurring-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+
+.recurring-amount {
+    font-family: monospace;
+}
+
+/* Mobile Responsiveness */
+@media (max-width: 768px) {
+    .calendar-cell {
+        min-height: 80px;
+        padding: 0.25rem;
+    }
+
+    .daily-total {
+        font-size: 0.75rem;
+    }
+
+    .category-bars {
+        height: 4px;
+    }
+
+    .recurring-item {
+        font-size: 0.6rem;
+    }
+
+    .weekday-header {
+        font-size: 0.75rem;
+        padding: 0.5rem 0.25rem;
+    }
+}

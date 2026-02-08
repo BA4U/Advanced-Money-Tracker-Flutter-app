@@ -1,0 +1,33 @@
+.card {
+    background-color: var(--color-surface);
+    border-radius: var(--radius-lg);
+    padding: var(--spacing-lg);
+    box-shadow: var(--shadow-card);
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    /* Subtle top light source */
+}
+
+/* Glassmorphism Variant */
+.card-glass {
+    background: var(--color-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* Gold Variant (e.g. for Balance) */
+.card-gold {
+    background: linear-gradient(135deg, rgba(255, 215, 0, 0.1) 0%, rgba(218, 165, 32, 0.05) 100%);
+    border: 1px solid rgba(255, 215, 0, 0.2);
+    box-shadow: 0 4px 20px rgba(255, 215, 0, 0.1);
+}
+
+/* Neon/Azure Variant */
+.card-neon {
+    background: linear-gradient(135deg, rgba(0, 163, 255, 0.1) 0%, rgba(0, 163, 255, 0.02) 100%);
+    border: 1px solid rgba(0, 163, 255, 0.2);
+    box-shadow: var(--shadow-glow);
+}

@@ -1,0 +1,319 @@
+import { useState, useEffect } from 'react';
+import { X, Camera, Loader2 } from 'lucide-react';
+import { Button } from './Button';
+import { Input } from './Input';
+import { addTransaction, updateTransaction, getTrips } from '../services/firestore';
+import { scanReceipt } from '../services/gemini';
+import type { Transaction, CategoryType, Trip } from '../types';
+import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+import clsx from 'clsx';
+import '../pages/Transactions.css';
+
+interface TransactionModalProps {
+    transaction?: Transaction | null;
+    onClose: () => void;
+    userId: string;
+    initialType?: 'income' | 'expense';
+    initialData?: {
+        amount?: number;
+        category?: string;
+        note?: string;
+        date?: string;
+        type?: 'income' | 'expense';
+        categoryType?: CategoryType;
+    };
+    currencySymbol: string;
+    defaultTripId?: string;
+    onSuccess?: () => void;
+}
+
+export function TransactionModal({ transaction, onClose, userId, initialType = 'expense', initialData, currencySymbol, defaultTripId, onSuccess }: TransactionModalProps) {
+    const now = new Date();
+
+    // Initialize form data from transaction (edit), initialData (voice), or defaults (new)
+    const [formData, setFormData] = useState({
+        amount: transaction?.amount || initialData?.amount || 0,
+        category: transaction?.category || initialData?.category || '',
+        categoryType: transaction?.categoryType || initialData?.categoryType || 'need' as CategoryType,
+        note: transaction?.note || initialData?.note || '',
+        type: transaction?.type || initialData?.type || initialType || 'expense' as 'income' | 'expense',
+        date: transaction?.date || (initialData?.date ? new Date(initialData.date).getTime() : now.getTime()),
+        tripId: transaction?.tripId || defaultTripId || '' // NEW
+    });
+
+    const [trips, setTrips] = useState<Trip[]>([]);
+    const [isScanning, setIsScanning] = useState(false);
+
+    // Fetch active trips
+    useEffect(() => {
+        const fetchTrips = async () => {
+            try {
+                const userTrips = await getTrips(userId);
+                // Only show active trips for selection, unless editing a transaction already in a completed trip
+                const activeTrips = userTrips.filter(t => t.status === 'active' || t.id === formData.tripId);
+                setTrips(activeTrips);
+            } catch (error) {
+                console.error('Error fetching trips:', error);
+            }
+        };
+        fetchTrips();
+    }, [userId, formData.tripId]);
+
+    // Update category type inference when category changes
+    useEffect(() => {
+        if (!transaction && initialData?.category && !formData.categoryType) {
+            // Simple heuristic for new voice transactions
+            const lowerCat = initialData.category.toLowerCase();
+            if (['salary', 'freelance', 'investment'].some(k => lowerCat.includes(k))) {
+                setFormData(prev => ({ ...prev, categoryType: 'income' as CategoryType }));
+            } else if (['rent', 'bill', 'grocery', 'transport'].some(k => lowerCat.includes(k))) {
+                setFormData(prev => ({ ...prev, categoryType: 'need' }));
+            }
+        }
+    }, []);
+
+
+    const handleScanReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        setIsScanning(true);
+        try {
+            const data = await scanReceipt(file);
+            console.log('Scanned data:', data);
+            if (data) {
+                setFormData(prev => ({
+                    ...prev,
+                    amount: data.amount || prev.amount,
+                    category: data.category || prev.category,
+                    note: data.note || prev.note,
+                    date: data.date ? new Date(data.date).getTime() : prev.date
+                }));
+            }
+        } catch (error) {
+            console.error('Scan failed:', error);
+            alert('Could not read receipt. Please try again or enter manually.');
+        } finally {
+            setIsScanning(false);
+        }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+
+        if (!formData.category || formData.amount <= 0) {
+            alert('Please fill all required fields');
+            return;
+        }
+
+
+        const txnData: Omit<Transaction, 'id' | 'userId'> = {
+            amount: formData.amount,
+            category: formData.category,
+            categoryType: formData.type === 'expense' ? formData.categoryType : 'need',
+            note: formData.note,
+            type: formData.type,
+            date: formData.date,
+            tripId: formData.tripId || null
+        };
+
+        try {
+            if (transaction?.id) {
+                await updateTransaction(transaction.id, txnData);
+            } else {
+                await addTransaction(userId, txnData);
+            }
+            if (onSuccess) {
+                onSuccess();
+            } else {
+                onClose();
+            }
+        } catch (error) {
+            console.error('Error saving transaction:', error);
+            alert('Failed to save transaction');
+        }
+    };
+
+    const dateValue = new Date(formData.date).toISOString().split('T')[0];
+    const timeValue = new Date(formData.date).toTimeString().slice(0, 5);
+
+    const handleDateChange = (newDate: string) => {
+        const currentTime = new Date(formData.date);
+        const [year, month, day] = newDate.split('-').map(Number);
+        currentTime.setFullYear(year, month - 1, day);
+        setFormData({ ...formData, date: currentTime.getTime() });
+    };
+
+    const handleTimeChange = (newTime: string) => {
+        const currentDate = new Date(formData.date);
+        const [hours, minutes] = newTime.split(':').map(Number);
+        currentDate.setHours(hours, minutes);
+        setFormData({ ...formData, date: currentDate.getTime() });
+    };
+
+    return (
+        <div className="modal-overlay" onClick={onClose}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-header">
+                    <h2>{transaction ? 'Edit Transaction' : 'Add Transaction'}</h2>
+                    <div className="flex items-center gap-2">
+                        {!transaction && (
+                            <>
+                                <input
+                                    type="file"
+                                    id="receipt-upload"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={handleScanReceipt}
+                                    disabled={isScanning}
+                                />
+                                <label
+                                    htmlFor="receipt-upload"
+                                    className={clsx(
+                                        "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-all",
+                                        isScanning ? "bg-blue-500/20 text-blue-400" : "bg-white/10 hover:bg-white/20 text-white"
+                                    )}
+                                >
+                                    {isScanning ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
+                                    {isScanning ? 'Scanning...' : 'Scan Receipt'}
+                                </label>
+                            </>
+                        )}
+                        <button className="modal-close" onClick={onClose}>
+                            <X size={24} />
+                        </button>
+                    </div>
+                </div>
+
+                <form onSubmit={handleSubmit} className="transaction-form">
+                    <div className="input-wrapper">
+                        <label className="input-label">Type</label>
+                        <div className="type-selector">
+                            <button
+                                type="button"
+                                className={clsx('type-option', formData.type === 'expense' && 'active expense')}
+                                onClick={() => setFormData({ ...formData, type: 'expense' })}
+                            >
+                                Expense
+                            </button>
+                            <button
+                                type="button"
+                                className={clsx('type-option', formData.type === 'income' && 'active income')}
+                                onClick={() => setFormData({ ...formData, type: 'income' })}
+                            >
+                                Income
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="input-wrapper">
+                        <label className="input-label">Amount ({currencySymbol})</label>
+                        <Input
+                            type="number"
+                            step="0.01"
+                            value={formData.amount || ''}
+                            onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })}
+                            placeholder="0.00"
+                            required
+                        />
+                    </div>
+
+                    <div className="input-wrapper">
+                        <label className="input-label">Category</label>
+                        <Input
+                            value={formData.category}
+                            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                            placeholder={formData.type === 'income' ? "e.g., Clients, Freelance projects" : "e.g., Groceries, Rent"}
+                            required
+                        />
+                    </div>
+
+                    {formData.type === 'expense' && (
+                        <>
+                            <div className="input-wrapper">
+                                <label className="input-label">Category Type</label>
+                                <div className="category-type-grid">
+                                    {(['need', 'want', 'investment', 'savings'] as CategoryType[]).map(type => (
+                                        <button
+                                            key={type}
+                                            type="button"
+                                            className={clsx(
+                                                'category-type-btn',
+                                                formData.categoryType === type && 'active'
+                                            )}
+                                            onClick={() => setFormData({ ...formData, categoryType: type })}
+                                        >
+                                            <span className="cat-icon">{CATEGORY_TYPE_INFO[type].icon}</span>
+                                            <span className="cat-label">{CATEGORY_TYPE_INFO[type].label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                                <p className="category-type-desc">
+                                    {CATEGORY_TYPE_INFO[formData.categoryType].description}
+                                </p>
+                            </div>
+
+                            {/* Trip Selector - New */}
+                            {trips.length > 0 && (
+                                <div className="input-wrapper">
+                                    <label className="input-label">Link to Trip (Optional)</label>
+                                    <select
+                                        value={formData.tripId}
+                                        onChange={(e) => setFormData({ ...formData, tripId: e.target.value })}
+                                        className="w-full bg-gray-800 text-white rounded-lg px-4 py-2 border border-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
+                                    >
+                                        <option value="">Select a trip...</option>
+                                        {trips.map(trip => (
+                                            <option key={trip.id} value={trip.id}>
+                                                {trip.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+                        </>
+                    )}
+
+                    <div className="input-wrapper">
+                        <label className="input-label">Note (Optional)</label>
+                        <Input
+                            value={formData.note}
+                            onChange={(e) => setFormData({ ...formData, note: e.target.value })}
+                            placeholder="Add a note..."
+                        />
+                    </div>
+
+                    <div className="date-time-row">
+                        <div className="input-wrapper">
+                            <label className="input-label">Date</label>
+                            <Input
+                                type="date"
+                                value={dateValue}
+                                onChange={(e) => handleDateChange(e.target.value)}
+                                required
+                            />
+                        </div>
+                        <div className="input-wrapper">
+                            <label className="input-label">Time</label>
+                            <Input
+                                type="time"
+                                value={timeValue}
+                                onChange={(e) => handleTimeChange(e.target.value)}
+                                required
+                            />
+                        </div>
+                    </div>
+
+                    <div className="modal-actions">
+                        <Button type="button" variant="ghost" onClick={onClose}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="primary">
+                            {transaction ? 'Update' : 'Add'}
+                        </Button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}

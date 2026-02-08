@@ -1,0 +1,185 @@
+/* Pie Chart Styles */
+.pie-chart-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-xl);
+    padding: var(--spacing-lg);
+}
+
+.pie-chart {
+    width: 280px;
+    height: 280px;
+    aspect-ratio: 1 / 1;
+    flex-shrink: 0;
+    border-radius: 50%;
+    position: relative;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+    animation: pieReveal 1s ease-out;
+}
+
+@keyframes pieReveal {
+    from {
+        transform: scale(0.8) rotate(-10deg);
+        opacity: 0;
+    }
+
+    to {
+        transform: scale(1) rotate(0deg);
+        opacity: 1;
+    }
+}
+
+.pie-chart-center {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 140px;
+    height: 140px;
+    aspect-ratio: 1 / 1;
+    max-width: 80%;
+    max-height: 80%;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    padding: var(--spacing-sm);
+}
+
+.pie-chart-total {
+    text-align: center;
+}
+
+.pie-total-label {
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+    margin: 0 0 0.25rem 0;
+}
+
+.pie-total-amount {
+    font-size: clamp(1rem, 5vw, 1.75rem);
+    font-weight: 700;
+    color: var(--color-primary);
+    margin: 0;
+    word-break: break-all;
+    max-width: 120px;
+    line-height: 1.1;
+}
+
+.pie-chart-empty {
+    text-align: center;
+    padding: var(--spacing-xl);
+    color: var(--color-text-muted);
+}
+
+/* Legend */
+.pie-legend {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-md);
+    width: 100%;
+    max-width: 400px;
+}
+
+.pie-legend-item {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-sm);
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: var(--radius-md);
+    transition: all 0.3s ease;
+}
+
+.pie-legend-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    transform: translateX(4px);
+}
+
+.pie-legend-color {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.pie-legend-info {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xs);
+    flex: 1;
+}
+
+.pie-legend-icon {
+    font-size: 1.25rem;
+}
+
+.pie-legend-label {
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.pie-legend-values {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.125rem;
+}
+
+.pie-legend-percent {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-primary);
+}
+
+.pie-legend-amount {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+}
+
+/* Responsive adjustments for mobile */
+@media (max-width: 480px) {
+    .pie-chart {
+        width: 250px;
+        height: 250px;
+    }
+
+    .pie-chart-center {
+        width: 125px;
+        height: 125px;
+        aspect-ratio: 1 / 1;
+    }
+
+    .pie-total-amount {
+        font-size: 1.35rem;
+        /* Smaller font for mobile */
+    }
+
+    .pie-chart-container {
+        padding: var(--spacing-md);
+        /* Less padding on small screens */
+    }
+}
+
+@media (min-width: 768px) {
+    .pie-chart-container {
+        flex-direction: row;
+        justify-content: space-around;
+        align-items: center;
+        /* Better alignment */
+    }
+
+    .pie-chart {
+        width: 320px;
+        height: 320px;
+    }
+
+    .pie-chart-center {
+        width: 160px;
+        height: 160px;
+        aspect-ratio: 1 / 1;
+    }
+}

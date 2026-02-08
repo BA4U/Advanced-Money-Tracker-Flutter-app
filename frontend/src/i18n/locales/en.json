@@ -1,0 +1,88 @@
+{
+    "nav": {
+        "dashboard": "Dashboard",
+        "transactions": "Transactions",
+        "goals": "Goals",
+        "automation": "Scheduled",
+        "reports": "Reports",
+        "aiCoach": "AI Coach",
+        "settings": "Settings",
+        "logout": "Logout"
+    },
+    "greeting": {
+        "morning": "Good morning, {{name}}",
+        "afternoon": "Good afternoon, {{name}}",
+        "evening": "Good evening, {{name}}"
+    },
+    "dashboard": {
+        "title": "Monthly Overview",
+        "totalBalance": "Total Balance",
+        "income": "Income",
+        "expenses": "Expenses",
+        "budgetStatus": "Budget Status",
+        "recentTransactions": "Recent Transactions",
+        "noTransactions": "No transactions this month."
+    },
+    "transactions": {
+        "subtitle": "Manage your income and expenses",
+        "addTransaction": "Add Transaction"
+    },
+    "goals": {
+        "subtitle": "Plan targets. Track progress. Stay on pace.",
+        "newGoal": "New Goal",
+        "emptyTitle": "Start your first goal",
+        "emptyDesc": "Create a target for a trip, emergency fund, or a big purchase.",
+        "createFirst": "Create First Goal",
+        "totalTarget": "Total Target",
+        "totalSaved": "Total Saved",
+        "remaining": "Remaining"
+    },
+    "automation": {
+        "subtitle": "Manage your recurring income and expenses",
+        "newAutomation": "New Scheduled",
+        "emptyTitle": "No Active Scheduled Items",
+        "emptyDesc": "Set up recurring payments like Rent or Netflix to track them automatically."
+    },
+    "reports": {
+        "subtitle": "Your financial insights at a glance",
+        "timeRange": "Time Range",
+        "last7Days": "Last 7 Days",
+        "thisMonth": "This Month",
+        "thisYear": "This Year",
+        "allTime": "All Time",
+        "type": "Type",
+        "allTransactions": "All Transactions",
+        "incomeOnly": "Income Only",
+        "expenseOnly": "Expense Only",
+        "category": "Category",
+        "allCategories": "All Categories"
+    },
+    "settings": {
+        "title": "Settings",
+        "subtitle": "Manage your preferences",
+        "profile": "Profile Settings",
+        "displayName": "Display Name",
+        "email": "Email",
+        "saveChanges": "Save Changes",
+        "saved": "Saved!",
+        "preferences": "Preferences",
+        "currency": "Currency",
+        "budgetAlerts": "Enable Budget Alerts",
+        "dataPrivacy": "Data & Privacy",
+        "exportData": "Export Data",
+        "voiceLanguage": "Voice & Language",
+        "language": "App Language",
+        "preferredVoice": "AI Coach Voice",
+        "previewVoice": "Preview Voice",
+        "voiceAutoPlay": "Auto-play AI Responses"
+    },
+    "aiCoach": {
+        "title": "AI Financial Coach",
+        "welcome": "Hello! I'm your AI financial coach. I can help analyze your spending, goals, and fixed expenses. Ask me anything!",
+        "placeholder": "Ask for advice...",
+        "listening": "Listening...",
+        "mute": "Mute Voice",
+        "unmute": "Enable Voice",
+        "subtitle": "Your personal wealth advisor"
+    }
+}

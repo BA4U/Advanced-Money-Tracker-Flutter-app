@@ -1,0 +1,55 @@
+:root {
+  /* Brand Guidelines - Phase 1 */
+
+  /* Colors */
+  --color-primary: #00A3FF;
+  /* Azure Blue */
+  --color-primary-glow: #60CFFF;
+  --color-accent: #FB5113;
+  /* Burning Orange */
+  --color-secondary: #3688FB;
+  /* Vivid Sky Blue */
+
+  --color-bg-deep: #0B0F19;
+  /* Deep Dark Blue/Black */
+  --color-surface: #1A1F2E;
+  /* Card Surface */
+  --color-glass: rgba(26, 31, 46, 0.8);
+
+  --color-income: #10B981;
+  /* Emerald */
+  --color-expense: #EF4444;
+  /* Red */
+
+  --color-text-main: #F9FAFB;
+  /* Off-white */
+  --color-text-muted: #D1D5DB;
+  /* Brighter Grey for better contrast */
+  --color-border-subtle: rgba(255, 255, 255, 0.12);
+  --color-border-strong: rgba(255, 255, 255, 0.25);
+
+  /* Typography */
+  --font-family-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  /* Spacing */
+  --spacing-xs: 0.5rem;
+  --spacing-sm: 0.75rem;
+  --spacing-md: 1rem;
+  --spacing-lg: 1.5rem;
+  --spacing-xl: 2rem;
+
+  /* Border Radius */
+  --radius-sm: 0.5rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.5rem;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-glow: 0 0 15px rgba(0, 163, 255, 0.15);
+}
+
+@media (prefers-color-scheme: light) {
+  /* Force Dark Mode approach as per guidelines "Designed for a premium Dark Mode first approach" */
+  /* We will stick to dark variables even in light mode preference for now to maintain the brand identity */
+}

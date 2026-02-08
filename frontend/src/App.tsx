@@ -1,0 +1,60 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './contexts/AuthContext';
+import { Layout } from './components/Layout';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { Login } from './pages/Login';
+import { Signup } from './pages/Signup';
+import { Dashboard } from './pages/Dashboard';
+import { Transactions } from './pages/Transactions';
+import { Budget } from './pages/Budget';
+import { Reports } from './pages/Reports';
+import { AICoach } from './pages/AICoach';
+import { Settings } from './pages/Settings';
+import { Profile } from './pages/Profile';
+import { Scheduled } from './pages/Scheduled';
+import { Goals } from './pages/Goals';
+import { Calendar } from './pages/Calendar';
+import { Trips } from './pages/Trips';
+import { TripDetail } from './pages/TripDetail';
+
+function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          {/* Public Routes */}
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+
+          {/* Protected Routes */}
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Dashboard />} />
+            <Route path="transactions" element={<Transactions />} />
+            <Route path="budget" element={<Budget />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="ai-coach" element={<AICoach />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="profile" element={<Profile />} />
+            <Route path="scheduled" element={<Scheduled />} />
+            <Route path="goals" element={<Goals />} />
+            <Route path="calendar" element={<Calendar />} />
+            <Route path="trips" element={<Trips />} />
+            <Route path="trips/:id" element={<TripDetail />} />
+          </Route>
+
+          {/* Redirect unknown routes */}
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  )
+}
+
+export default App
