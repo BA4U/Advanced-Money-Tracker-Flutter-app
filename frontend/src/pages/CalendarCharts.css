@@ -57,23 +57,48 @@
 
 /* --- Area Chart --- */
 .trend-chart-container {
-    height: 250px;
+    height: 300px;
     position: relative;
-    padding-bottom: 2rem;
+    padding: 1rem 0 3rem;
+    background: rgba(255, 255, 255, 0.01);
+    border-radius: var(--radius-lg);
 }
 
 .area-chart {
     width: 100%;
     height: 100%;
+    overflow: visible;
+}
+
+.grid-line {
+    stroke: rgba(255, 255, 255, 0.05);
+    stroke-width: 1;
+    stroke-dasharray: 4, 4;
+}
+
+.grid-label {
+    fill: rgba(255, 255, 255, 0.3);
+    font-size: 10px;
+    font-weight: 500;
+}
+
+.chart-marker {
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.chart-marker:hover {
+    r: 6;
+    fill: white;
 }
 
 .chart-x-axis {
     display: flex;
     justify-content: space-between;
-    padding-top: 1rem;
+    padding: 1.5rem 1rem 0;
     font-size: 0.75rem;
     color: var(--text-secondary);
-    border-top: 1px solid var(--border-color);
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 /* --- Tips Card --- */

@@ -12,6 +12,15 @@ interface CalendarChartsProps {
 
 type FilterType = 'all' | 'income' | 'expense' | 'investment' | 'need' | 'want';
 
+const FILTER_THEMES: Record<FilterType, { color: string; gradient: string }> = {
+    all: { color: '#3688FB', gradient: 'rgba(54, 136, 251, 0.2)' },
+    income: { color: '#10B981', gradient: 'rgba(16, 185, 129, 0.2)' },
+    expense: { color: '#EF4444', gradient: 'rgba(239, 68, 68, 0.2)' },
+    investment: { color: '#8B5CF6', gradient: 'rgba(139, 92, 246, 0.2)' },
+    need: { color: '#F59E0B', gradient: 'rgba(245, 158, 11, 0.2)' },
+    want: { color: '#EC4899', gradient: 'rgba(236, 72, 153, 0.2)' }
+};
+
 export function CalendarCharts({ transactions, currentDate }: CalendarChartsProps) {
     const [activeFilter, setActiveFilter] = useState<FilterType>('all');
 
@@ -45,31 +54,48 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
 
     const maxValue = Math.max(...dailyData, 100);
 
-    // SVG Area Chart points
-    const points = useMemo(() => {
+    // 2. SVG Area Chart points with Smoothing
+    const { pathData, lineData, gridLines, activeColor } = useMemo(() => {
         const width = 1000;
         const height = 200;
+        const padding = 20;
+        const chartHeight = height - padding * 2;
         const step = width / (Math.max(dailyData.length - 1, 1));
-        return dailyData.map((val, i) => ({
+
+        const points = dailyData.map((val, i) => ({
             x: i * step,
-            y: height - (val / maxValue) * height
+            y: height - padding - (val / maxValue) * chartHeight
         }));
-    }, [dailyData, maxValue]);
 
-    const pathData = useMemo(() => {
-        if (points.length === 0) return '';
-        const d = points.reduce((acc, p, i) =>
-            i === 0 ? `M ${p.x},${p.y}` : `${acc} L ${p.x},${p.y}`,
-            '');
-        return `${d} L 1000,200 L 0,200 Z`;
-    }, [points]);
+        const theme = FILTER_THEMES[activeFilter] || FILTER_THEMES.all;
 
-    const lineData = useMemo(() => {
-        if (points.length === 0) return '';
-        return points.reduce((acc, p, i) =>
-            i === 0 ? `M ${p.x},${p.y}` : `${acc} L ${p.x},${p.y}`,
-            '');
-    }, [points]);
+        if (points.length === 0) return { pathData: '', lineData: '', gridLines: [], activeColor: theme.color };
+
+        // Smoothing using Cubic Bezier points
+        let dLine = `M ${points[0].x},${points[0].y}`;
+
+        for (let i = 0; i < points.length - 1; i++) {
+            const p0 = points[i];
+            const p1 = points[i + 1];
+            // Control points for smoothness
+            const cp1x = p0.x + (p1.x - p0.x) / 2;
+            const cp1y = p0.y;
+            const cp2x = p0.x + (p1.x - p0.x) / 2;
+            const cp2y = p1.y;
+            dLine += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p1.x},${p1.y}`;
+        }
+
+        const dPath = `${dLine} L ${width},${height} L 0,${height} Z`;
+
+        // Generate horizontal grid lines
+        const gridSteps = [0, 0.25, 0.5, 0.75, 1];
+        const grid = gridSteps.map(s => ({
+            y: height - padding - s * chartHeight,
+            label: (s * maxValue).toLocaleString()
+        }));
+
+        return { pathData: dPath, lineData: dLine, gridLines: grid, activeColor: theme.color };
+    }, [dailyData, maxValue, activeFilter]);
 
     // Financial Tips Logic
     const tips = useMemo(() => {
@@ -141,12 +167,53 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                     <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="area-chart">
                         <defs>
                             <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="var(--primary-color)" stopOpacity="0.3" />
-                                <stop offset="100%" stopColor="var(--primary-color)" stopOpacity="0" />
+                                <stop offset="0%" stopColor={activeColor} stopOpacity="0.2" />
+                                <stop offset="100%" stopColor={activeColor} stopOpacity="0" />
                             </linearGradient>
+                            <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                                <feGaussianBlur stdDeviation="3" result="blur" />
+                                <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                            </filter>
                         </defs>
+
+                        {/* Grid Lines */}
+                        {gridLines.map((g, i) => (
+                            <g key={i} className="grid-group">
+                                <line x1="0" y1={g.y} x2="1000" y2={g.y} className="grid-line" />
+                                <text x="5" y={g.y - 5} className="grid-label">{g.label}</text>
+                            </g>
+                        ))}
+
                         <path d={pathData} fill="url(#chartGradient)" />
-                        <path d={lineData} fill="none" stroke="var(--primary-color)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                        <path
+                            d={lineData}
+                            fill="none"
+                            stroke={activeColor}
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            style={{ filter: 'url(#glow)' }}
+                        />
+
+                        {/* Data Markers */}
+                        {dailyData.map((val, i) => {
+                            if (val === 0) return null;
+                            const step = 1000 / (dailyData.length - 1);
+                            const x = i * step;
+                            const y = 200 - 20 - (val / maxValue) * 160;
+                            return (
+                                <circle
+                                    key={i}
+                                    cx={x}
+                                    cy={y}
+                                    r="4"
+                                    fill="white"
+                                    stroke={activeColor}
+                                    strokeWidth="2"
+                                    className="chart-marker"
+                                />
+                            );
+                        })}
                     </svg>
                     <div className="chart-x-axis">
                         <span>1st</span>
