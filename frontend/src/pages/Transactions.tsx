@@ -161,7 +161,7 @@ export function Transactions() {
                         <div key={group.date} className="date-group">
                             <div className="date-group-header">
                                 <span className="date-label">{group.date}</span>
-                                <div className="header-actions-wrapper">
+                                <div className="header-actions-wrapper mobile-only">
                                     <button className="header-icon-btn" title="Refresh">
                                         <RefreshCw size={16} />
                                     </button>
@@ -221,7 +221,6 @@ interface TransactionItemProps {
 }
 
 function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDelete }: TransactionItemProps) {
-    const { t } = useTranslation();
 
     return (
         <div className={clsx('transaction-row', isActive && 'active')}>
@@ -241,18 +240,15 @@ function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDe
             </div>
 
             <div className="txn-info-section">
-                <span className="info-label desktop-only">{t('transactions.category', { defaultValue: 'Category' })}</span>
                 <span className="main-text">{txn.category}</span>
                 <span className="sub-text">{txn.note || 'No note'}</span>
             </div>
 
-            <div className="txn-time-section desktop-only">
-                <span className="info-label">Time</span>
-                <span className="info-value">{new Date(txn.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-            </div>
 
             <div className="txn-amount-section">
-                <span className="info-label desktop-only">Income / Expense</span>
+                <span className="info-label desktop-only">
+                    {txn.type === 'income' ? 'Income' : 'Expense'}
+                </span>
                 <span className={clsx('amount-value', txn.type === 'income' ? 'income' : 'expense')}>
                     {txn.type === 'income' ? '+' : '-'}{currencySymbol}{txn.amount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                 </span>

@@ -4,6 +4,24 @@
     width: 100%;
 }
 
+.desktop-only {
+    display: inherit !important;
+}
+
+.mobile-only {
+    display: none !important;
+}
+
+@media (max-width: 768px) {
+    .desktop-only {
+        display: none !important;
+    }
+
+    .mobile-only {
+        display: inherit !important;
+    }
+}
+
 .page-header {
     display: flex;
     flex-direction: row;
@@ -37,30 +55,89 @@
 .transactions-list {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-md);
+    gap: var(--spacing-sm);
+}
+
+.date-group {
+    margin-bottom: var(--spacing-xl);
+}
+
+.date-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #1A1F2E;
+    padding: 0.5rem 1.5rem;
+    border-radius: 12px;
+    margin-bottom: 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    position: relative;
+    min-height: 48px;
+}
+
+.date-label {
+    font-size: 1.05rem;
+    font-weight: 500;
+    color: white;
+}
+
+.header-actions-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.header-icon-btn {
+    background: #252D41;
+    border: none;
+    color: white;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.header-icon-btn:hover {
+    background: #303B55;
+}
+
+.header-icon-btn.plus {
+    background: white;
+    color: #1A1F2E;
+}
+
+.date-count {
+    font-size: 1.05rem;
+    font-weight: 400;
+    color: var(--color-text-secondary);
 }
 
 /* --- TRANSACTION ROW REDESIGN (Feb 2026) --- */
 
 .transaction-row {
-    background: #111522;
-    border: 1px solid rgba(255, 255, 255, 0.03);
-    border-radius: 18px;
-    padding: 1.5rem;
+    background: #0F1320;
+    border: 1px solid rgba(255, 255, 255, 0.02);
+    border-radius: 16px;
+    padding: 0.85rem 2rem;
     display: grid;
-    grid-template-columns: 56px 1fr 1fr 1.5fr 44px;
+    grid-template-columns: 56px 2fr 1.25fr 44px;
     align-items: center;
-    gap: 2rem;
-    margin-bottom: 1rem;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    gap: 1.25rem;
+    margin-bottom: 0.65rem;
+    transition: all 0.2s ease;
     position: relative;
 }
 
 .transaction-row:hover {
-    background: #141A2B;
-    border-color: rgba(255, 255, 255, 0.08);
-    transform: translateY(-2px);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    background: #141829;
+    border-color: rgba(255, 255, 255, 0.05);
 }
 
 .txn-icon-col {
@@ -90,45 +167,45 @@
 .info-label {
     color: var(--color-text-muted);
     font-size: 0.85rem;
-    font-weight: 600;
-    text-transform: capitalize;
+    /* Slightly smaller labels */
+    font-weight: 500;
+    text-transform: none;
     opacity: 0.8;
 }
 
 .main-text {
     color: white;
     font-size: 1.15rem;
-    font-weight: 800;
-    line-height: 1.2;
+    font-weight: 700;
 }
 
 .sub-text {
     color: var(--color-text-muted);
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     font-weight: 400;
 }
 
 .info-value,
 .amount-value {
     color: white;
-    font-size: 1.2rem;
+    font-size: 1.15rem;
     font-weight: 700;
 }
 
 .amount-value.income {
     color: #4ADE80;
-    /* Brighter green for match */
 }
 
 .amount-value.expense {
-    color: white;
+    color: #EF4444;
 }
 
 .txn-actions-desktop {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    align-items: flex-end;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: center;
 }
 
 .action-icon-btn {
@@ -409,6 +486,8 @@
         border-radius: 16px;
         background: #111522;
         margin-bottom: 0.75rem;
+        display: grid;
+        /* Ensure grid is reset for mobile */
     }
 
     .txn-icon-wrapper {
@@ -419,6 +498,7 @@
 
     .main-text {
         font-size: 1.05rem;
+        font-weight: 700;
     }
 
     .sub-text {
@@ -427,6 +507,15 @@
 
     .amount-value {
         font-size: 1.1rem;
+    }
+
+    .amount-value.income {
+        color: #4ADE80;
+        /* Colored on mobile per reference */
+    }
+
+    .amount-value.expense {
+        color: #EF4444;
     }
 
     .txn-actions-mobile {
