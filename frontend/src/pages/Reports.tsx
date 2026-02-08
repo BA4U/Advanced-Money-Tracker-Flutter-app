@@ -303,24 +303,55 @@ export function Reports() {
 
                 {/* Category Breakdown */}
                 <Card className="chart-card">
-                    <h3>Top Spending Categories</h3>
+                    <div className="flex items-center justify-between mb-6">
+                        <h3 className="m-0 text-lg font-bold">Top Spending Categories</h3>
+                        <div className="text-xs text-secondary bg-white/5 px-2 py-1 rounded">
+                            {categoryData.length} Categories
+                        </div>
+                    </div>
+
                     {categoryData.length === 0 ? (
-                        <p className="empty-text">No expense data yet</p>
+                        <div className="flex flex-col items-center justify-center py-10 opacity-50">
+                            <BarChart3 size={40} className="mb-2" />
+                            <p className="empty-text">No expense data yet</p>
+                        </div>
                     ) : (
-                        <div className="category-bars">
-                            {categoryData.map(cat => {
-                                const percentage = (cat.amount / balance.expense) * 100;
+                        <div className="category-bars space-y-5">
+                            {categoryData.map((cat, idx) => {
+                                const percentage = (cat.amount / (balance.expense || 1)) * 100;
+                                const colors = ['#3688FB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899'];
+                                const color = colors[idx % colors.length];
+
                                 return (
-                                    <div key={cat.name} className="category-bar-item">
-                                        <div className="bar-label">
-                                            <span>{cat.name}</span>
-                                            <span className="bar-amount">{currencySymbol}{cat.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    <div key={cat.name} className="category-bar-item group">
+                                        <div className="flex items-center justify-between mb-2">
+                                            <div className="flex items-center gap-2">
+                                                <div
+                                                    className="w-2 h-2 rounded-full"
+                                                    style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }}
+                                                />
+                                                <span className="font-semibold text-sm group-hover:text-primary transition-colors">
+                                                    {cat.name}
+                                                </span>
+                                            </div>
+                                            <div className="text-right">
+                                                <div className="font-bold text-sm">
+                                                    {currencySymbol}{cat.amount.toLocaleString()}
+                                                </div>
+                                                <div className="text-[10px] text-secondary">
+                                                    {percentage.toFixed(1)}% of total
+                                                </div>
+                                            </div>
                                         </div>
-                                        <div className="bar-container">
+                                        <div className="h-2 bg-white/5 rounded-full overflow-hidden">
                                             <div
-                                                className="bar-fill"
-                                                style={{ width: `${percentage}%` }}
-                                            ></div>
+                                                className="h-full transition-all duration-1000 ease-out"
+                                                style={{
+                                                    width: `${percentage}%`,
+                                                    background: `linear-gradient(90deg, ${color}, ${color}dd)`,
+                                                    boxShadow: `0 0-10px ${color}44`
+                                                }}
+                                            />
                                         </div>
                                     </div>
                                 );
