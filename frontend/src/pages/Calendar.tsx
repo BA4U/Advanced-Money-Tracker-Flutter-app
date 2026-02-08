@@ -7,7 +7,6 @@ import { subscribeToRecurringTransactions } from '../services/automation';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 import type { Transaction, CategoryType, UserProfile, RecurringTransaction } from '../types';
 import './Calendar.css';
-import { CalendarCharts } from './CalendarCharts';
 
 interface DayData {
     date: Date;
@@ -295,12 +294,6 @@ export function Calendar() {
                     ))}
                 </div>
             </Card>
-
-            <CalendarCharts
-                transactions={transactions}
-                currentDate={currentDate}
-                currencySymbol={currencySymbol}
-            />
         </div>
     );
 }

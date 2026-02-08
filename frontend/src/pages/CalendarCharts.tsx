@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Card } from '../components/Card';
 import { TrendingUp, AlertCircle, Lightbulb } from 'lucide-react';
-import type { Transaction, CategoryType } from '../types';
-import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+import type { Transaction } from '../types';
 import './CalendarCharts.css';
 
 interface CalendarChartsProps {
@@ -13,7 +12,7 @@ interface CalendarChartsProps {
 
 type FilterType = 'all' | 'income' | 'expense' | 'investment' | 'need' | 'want';
 
-export function CalendarCharts({ transactions, currentDate, currencySymbol }: CalendarChartsProps) {
+export function CalendarCharts({ transactions, currentDate }: CalendarChartsProps) {
     const [activeFilter, setActiveFilter] = useState<FilterType>('all');
 
     // 1. Filtered Daily Data

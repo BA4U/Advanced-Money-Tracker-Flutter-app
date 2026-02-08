@@ -7,6 +7,7 @@ import { BarChart3, TrendingUp, Download, Share2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { subscribeToTransactions, calculateBalance, getUserProfile, getCurrencySymbol } from '../services/firestore';
 import { generatePDF } from '../utils/pdfExport';
+import { CalendarCharts } from './CalendarCharts';
 import type { Transaction, UserProfile } from '../types';
 import './Reports.css';
 
@@ -250,6 +251,12 @@ export function Reports() {
                     </select>
                 </div>
             </Card>
+
+            <CalendarCharts
+                transactions={transactions}
+                currentDate={new Date()}
+                currencySymbol={currencySymbol}
+            />
 
             <div className="reports-grid animate-fade-in delay-100">
                 {/* Summary Cards */}
