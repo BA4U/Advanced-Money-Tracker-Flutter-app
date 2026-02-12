@@ -70,7 +70,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                 setFormData(prev => ({ ...prev, categoryType: 'need' }));
             }
         }
-    }, []);
+    }, [transaction, initialData, formData.categoryType]);
 
 
     const handleScanReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -173,13 +173,14 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                                         "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer transition-all",
                                         isScanning ? "bg-blue-500/20 text-blue-400" : "bg-white/10 hover:bg-white/20 text-white"
                                     )}
+                                    aria-label="Scan Receipt"
                                 >
                                     {isScanning ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
                                     {isScanning ? 'Scanning...' : 'Scan Receipt'}
                                 </label>
                             </>
                         )}
-                        <button className="modal-close" onClick={onClose}>
+                        <button className="modal-close" onClick={onClose} aria-label="Close Modal">
                             <X size={24} />
                         </button>
                     </div>
@@ -193,6 +194,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                                 type="button"
                                 className={clsx('type-option', formData.type === 'expense' && 'active expense')}
                                 onClick={() => setFormData({ ...formData, type: 'expense' })}
+                                aria-label="Select Expense Type"
                             >
                                 Expense
                             </button>
@@ -200,6 +202,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                                 type="button"
                                 className={clsx('type-option', formData.type === 'income' && 'active income')}
                                 onClick={() => setFormData({ ...formData, type: 'income' })}
+                                aria-label="Select Income Type"
                             >
                                 Income
                             </button>
@@ -242,6 +245,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                                                 formData.categoryType === type && 'active'
                                             )}
                                             onClick={() => setFormData({ ...formData, categoryType: type })}
+                                            aria-label={`Select ${CATEGORY_TYPE_INFO[type].label} category`}
                                         >
                                             <span className="cat-icon">{CATEGORY_TYPE_INFO[type].icon}</span>
                                             <span className="cat-label">{CATEGORY_TYPE_INFO[type].label}</span>
@@ -261,6 +265,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                                         value={formData.tripId}
                                         onChange={(e) => setFormData({ ...formData, tripId: e.target.value })}
                                         className="w-full bg-gray-800 text-white rounded-lg px-4 py-2 border border-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
+                                        aria-label="Select Trip"
                                     >
                                         <option value="">Select a trip...</option>
                                         {trips.map(trip => (

@@ -77,9 +77,10 @@ export function TripModal({ trip, onClose, userId, onSuccess }: TripModalProps) 
 
             onSuccess();
             onClose();
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Error saving trip:', err);
-            setError(err.message || 'Failed to save trip');
+            const error = err as { message?: string };
+            setError(error.message || 'Failed to save trip');
         } finally {
             setLoading(false);
         }

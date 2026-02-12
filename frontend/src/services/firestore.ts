@@ -13,7 +13,7 @@ import {
     setDoc
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { Transaction, Category, UserProfile, CategoryTypeBreakdown, Trip, RecurringTransaction } from '../types';
+import type { Transaction, Category, UserProfile, CategoryTypeBreakdown, Trip, RecurringTransaction, Loan } from '../types';
 
 const USERS_COLLECTION = 'users';
 
@@ -85,7 +85,7 @@ export async function addTransaction(
 
 export async function updateTransaction(transactionId: string, updates: Partial<Transaction>) {
     const txnRef = doc(db, 'transactions', transactionId);
-    await updateDoc(txnRef, updates as any);
+    await updateDoc(txnRef, updates);
 }
 
 export async function deleteTransaction(transactionId: string) {
@@ -152,7 +152,7 @@ export async function addCategory(
 
 export async function updateCategory(categoryId: string, updates: Partial<Category>) {
     const catRef = doc(db, 'categories', categoryId);
-    await updateDoc(catRef, updates as any);
+    await updateDoc(catRef, updates);
 }
 
 export async function deleteCategory(categoryId: string) {
@@ -204,7 +204,7 @@ export async function addTrip(
 
 export async function updateTrip(tripId: string, updates: Partial<Trip>) {
     const tripRef = doc(db, 'trips', tripId);
-    await updateDoc(tripRef, updates as any);
+    await updateDoc(tripRef, updates);
 }
 
 export async function deleteTrip(tripId: string) {
@@ -251,6 +251,60 @@ export async function getTripTransactions(userId: string, tripId: string): Promi
     const snapshot = await getDocs(q);
     const transactions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Transaction));
     return transactions.sort((a, b) => b.date - a.date);
+}
+
+// ==================== LOANS ====================
+
+export async function addLoan(
+    userId: string,
+    loan: Omit<Loan, 'id' | 'userId'>
+) {
+    const loanData = {
+        ...loan,
+        userId,
+        createdAt: Date.now()
+    };
+    const docRef = await addDoc(collection(db, 'loans'), loanData);
+    return { id: docRef.id, ...loanData };
+}
+
+export async function updateLoan(loanId: string, updates: Partial<Loan>) {
+    const loanRef = doc(db, 'loans', loanId);
+    await updateDoc(loanRef, updates);
+}
+
+export async function deleteLoan(loanId: string) {
+    const loanRef = doc(db, 'loans', loanId);
+    await deleteDoc(loanRef);
+}
+
+export async function getLoans(userId: string): Promise<Loan[]> {
+    const q = query(
+        collection(db, 'loans'),
+        where('userId', '==', userId)
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Loan));
+}
+
+export function subscribeToLoans(
+    userId: string,
+    callback: (loans: Loan[]) => void
+): Unsubscribe {
+    const q = query(
+        collection(db, 'loans'),
+        where('userId', '==', userId)
+    );
+
+    return onSnapshot(q, (snapshot) => {
+        const loans = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+        } as Loan));
+        // Sort by start date descending
+        loans.sort((a, b) => b.startDate - a.startDate);
+        callback(loans);
+    });
 }
 
 // ==================== HELPERS ====================
@@ -407,7 +461,7 @@ export function calculateNoSpendStreak(transactions: Transaction[]): number {
     }
 
     let streak = 0;
-    let checkDate = new Date(today);
+    const checkDate = new Date(today);
 
     // Count today (if no spend) + consecutive days backwards
     // We already checked today above, so we can start counting

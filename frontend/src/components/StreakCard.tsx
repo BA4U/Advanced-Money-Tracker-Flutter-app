@@ -107,7 +107,7 @@ export function StreakCard({ streak, userName }: StreakCardProps) {
                             animate={{ opacity: 1, x: 0 }}
                             exit={{ opacity: 0, x: 20 }}
                             className="badge-container"
-                            style={{ '--badge-color': badge.color } as any}
+                            style={{ '--badge-color': badge.color } as React.CSSProperties}
                         >
                             <span className="badge-icon">{badge.icon}</span>
                             <span className="badge-name">{badge.name}</span>

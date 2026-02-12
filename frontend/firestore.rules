@@ -54,6 +54,13 @@ service cloud.firestore {
       allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
     }
     
+    // Loans collection
+    match /loans/{loanId} {
+      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+    }
+    
     // Notifications collection
     match /notifications/{notificationId} {
       allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;

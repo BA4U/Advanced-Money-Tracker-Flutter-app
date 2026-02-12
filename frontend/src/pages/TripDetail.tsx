@@ -1,13 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Calendar, Wallet } from 'lucide-react';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { PieChart } from '../components/PieChart';
 import { TransactionModal } from '../components/TransactionModal';
-import { useAuth } from '../contexts/AuthContext';
-import { getTrips, getTripTransactions, calculateBalance, getCategoryTypeBreakdown } from '../services/firestore';
-import type { Trip, Transaction } from '../types';
+import { useAuth } from '../hooks/useAuth';
+import { getTrips, getTripTransactions, calculateBalance, getCategoryTypeBreakdown, getUserProfile } from '../services/firestore';
+import type { Trip, Transaction, UserProfile } from '../types';
 
 export function TripDetail() {
     const { id } = useParams<{ id: string }>();
@@ -19,10 +19,12 @@ export function TripDetail() {
     const [loading, setLoading] = useState(true);
     const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
     const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+    const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+    const [now] = useState(() => Date.now());
 
-    const currencySymbol = '$';
+    const currencySymbol = userProfile?.currency ? (userProfile.currency === 'INR' ? '₹' : '$') : '$';
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         if (!user || !id) return;
         try {
             // Fetch trip details - somewhat inefficient but accurate. optimizing later if needed
@@ -43,11 +45,14 @@ export function TripDetail() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [user, id, navigate]);
 
     useEffect(() => {
-        fetchData();
-    }, [user, id]);
+        if (user) {
+            getUserProfile(user.uid).then(setUserProfile);
+            fetchData();
+        }
+    }, [user, id, fetchData]);
 
     const handleTransactionSuccess = () => {
         fetchData(); // Refresh data
@@ -129,7 +134,7 @@ export function TripDetail() {
                     <div className="w-full bg-gray-800 h-1.5 rounded-full mt-3 overflow-hidden">
                         <div
                             className={`h-full rounded-full ${isOverBudget ? 'bg-red-500' : 'bg-blue-500'}`}
-                            style={{ width: `${percentUsed}%` }}
+                            style={{ width: `${percentUsed}%` } as React.CSSProperties}
                         />
                     </div>
                 </Card>
@@ -137,7 +142,7 @@ export function TripDetail() {
                 <Card className="p-4 bg-gray-900 border-gray-800">
                     <div className="text-sm text-gray-400 mb-1">Daily Average</div>
                     <div className="text-2xl font-bold text-blue-400">
-                        {currencySymbol}{(totalSpent / Math.max(1, (Date.now() - trip.startDate) / (1000 * 60 * 60 * 24))).toFixed(0)}
+                        {currencySymbol}{(totalSpent / Math.max(1, (now - trip.startDate) / (1000 * 60 * 60 * 24))).toFixed(0)}
                     </div>
                     <div className="mt-2 text-xs text-gray-500">
                         per day so far

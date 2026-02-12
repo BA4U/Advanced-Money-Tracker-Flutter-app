@@ -84,5 +84,27 @@
         "mute": "Mute Voice",
         "unmute": "Enable Voice",
         "subtitle": "Your personal wealth advisor"
+    },
+    "loans": {
+        "title": "Loans & EMI",
+        "subtitle": "Track your debts and clear them faster",
+        "addLoan": "Add Loan",
+        "noLoans": "You have no active loans. Track them here to stay on top of your EMIs.",
+        "aiAnalyze": "AI Analyze Financials",
+        "totalDebt": "Total Debt",
+        "monthlyEMI": "Monthly EMI",
+        "remaining": "Remaining",
+        "bank": "Bank",
+        "interest": "Interest",
+        "emiAmount": "EMI Amount",
+        "totalAmount": "Total Loan Amount",
+        "loanCategory": "Loan Category",
+        "housing": "Housing",
+        "vehicle": "Vehicle",
+        "education": "Education",
+        "personal": "Personal",
+        "business": "Business",
+        "other": "Other",
+        "aiDisclaimer": "AI Generator: This advice is for informational purposes only and is not perfect. Please consult with a financial advisor for critical decisions."
     }
 }

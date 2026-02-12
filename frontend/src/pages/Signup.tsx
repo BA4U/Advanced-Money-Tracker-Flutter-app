@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import './Auth.css';
@@ -27,11 +27,12 @@ export function Signup() {
             await signUp(email, password);
             console.log('[Signup] Signup successful');
             navigate('/');
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('[Signup] Error:', err);
             let errorMessage = 'Failed to create an account. ';
+            const error = err as { code?: string; message?: string };
 
-            switch (err.code) {
+            switch (error.code) {
                 case 'auth/email-already-in-use':
                     errorMessage += 'This email is already registered.';
                     break;
@@ -45,7 +46,7 @@ export function Signup() {
                     errorMessage += 'Email/Password sign-up is not enabled in Firebase Console.';
                     break;
                 default:
-                    errorMessage += err.message || 'Please try again.';
+                    errorMessage += error.message || 'Please try again.';
             }
 
             setError(errorMessage);

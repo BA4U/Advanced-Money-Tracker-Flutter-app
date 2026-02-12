@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Target, PiggyBank, Flag, Sparkles } from 'lucide-react';
+import { Plus, Target, PiggyBank, Flag } from 'lucide-react';
+import { NoData } from '../components/NoData';
 
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { GoalCard } from '../components/GoalCard';
 import { GoalModal } from '../components/GoalModal';
 
-import { getGoals, addGoal, updateGoal, deleteGoal } from '../services/goals';
+import { addGoal, updateGoal, deleteGoal, subscribeToGoals } from '../services/goals';
 import { getUserProfile, getCurrencySymbol } from '../services/firestore';
 
 import type { Goal, UserProfile } from '../types';
@@ -69,42 +70,50 @@ export function Goals() {
     return { totalTarget, totalSaved, remaining, pct, activeGoals: activeGoals.length, completedGoals };
   }, [goals]);
 
-  const refreshGoals = async () => {
-    if (!user) return;
-    const data = await getGoals(user.uid);
-    setGoals(data);
-  };
-
+  // No longer needed with subscriptions, but keeping a simple refresh for manual fallback if needed
+  // (though it's safer to just rely on the subscription)
   useEffect(() => {
     if (!user) return;
 
     let mounted = true;
+    setLoading(true);
+    setErrorMsg(null);
 
+    // 1. Subscribe to goals immediately for real-time updates
+    const unsubscribeGoals = subscribeToGoals(
+      user.uid,
+      (goalsData) => {
+        if (mounted) {
+          setGoals(goalsData);
+          setLoading(false); // Success! Hide loading state
+        }
+      },
+      (error) => {
+        console.error('Subscription error:', error);
+        if (mounted) {
+          setErrorMsg('Failed to sync goals. Please check your connection.');
+          setLoading(false);
+        }
+      }
+    );
+
+    // 2. Fetch profile in parallel
     (async () => {
-      setLoading(true);
-      setErrorMsg(null);
-
       try {
-        const [profile, goalsData] = await Promise.all([
-          getUserProfile(user.uid),
-          getGoals(user.uid),
-        ]);
-
-        if (!mounted) return;
-        setUserProfile(profile);
-        setGoals(goalsData);
+        const profile = await getUserProfile(user.uid);
+        if (mounted) {
+          setUserProfile(profile);
+        }
       } catch (err) {
-        console.error('Goals init error:', err);
-        if (!mounted) return;
-        setErrorMsg('Failed to load goals. Please try again.');
-      } finally {
-        if (!mounted) return;
-        setLoading(false);
+        console.error('Profile fetch error:', err);
+        // Profile is not critical for showing the goals themselves, 
+        // so we don't necessarily need to block or error the whole page.
       }
     })();
 
     return () => {
       mounted = false;
+      unsubscribeGoals();
     };
   }, [user]);
 
@@ -138,7 +147,7 @@ export function Goals() {
         await addGoal(user.uid, goalData);
       }
 
-      await refreshGoals();
+      // refreshGoals() is not needed anymore as subscription handles it
       handleCloseModal();
     } catch (err) {
       console.error('Save goal error:', err);
@@ -158,7 +167,7 @@ export function Goals() {
 
     try {
       await deleteGoal(goalId);
-      await refreshGoals();
+      // refreshGoals() is not needed anymore
     } catch (err) {
       console.error('Delete goal error:', err);
       setErrorMsg('Could not delete goal. Please try again.');
@@ -197,18 +206,13 @@ export function Goals() {
           <div className="goals-skeleton-card" />
         </div>
       ) : goals.length === 0 ? (
-        <Card className="goals-empty">
-          <div className="goals-empty-icon">
-            <Sparkles size={28} />
-          </div>
-          <h3>{t('goals.emptyTitle', { defaultValue: 'Start your first goal' })}</h3>
-          <p>
-            {t('goals.emptyDesc', { defaultValue: 'Create a target for a trip, emergency fund, or a big purchase. We’ll help you track progress cleanly.' })}
-          </p>
-          <button className="goals-secondary-btn" onClick={openCreate}>
-            {t('goals.createFirst', { defaultValue: 'Create First Goal' })}
-          </button>
-        </Card>
+        <NoData
+          icon={Target}
+          title={t('goals.emptyTitle', { defaultValue: 'No Goals Found' })}
+          description={t('goals.emptyDesc', { defaultValue: 'Create a target for a trip, emergency fund, or a big purchase. We’ll help you track progress cleanly.' })}
+          actionLabel={t('goals.createFirst', { defaultValue: 'Create New Goal' })}
+          onAction={openCreate}
+        />
       ) : (
         <>
           <div className="goals-summary-grid">
@@ -269,7 +273,7 @@ export function Goals() {
             <select
               className="goals-sort"
               value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as any)}
+              onChange={(e) => setSortMode(e.target.value as 'date' | 'target' | 'saved')}
             >
               <option value="date">Target date (soonest)</option>
               <option value="target">Target amount (high → low)</option>

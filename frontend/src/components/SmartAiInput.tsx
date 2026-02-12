@@ -1,12 +1,49 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Mic, Send, Sparkles, Loader2, Camera, CheckCircle } from 'lucide-react';
 import { Card } from './Card';
 import { parseTransactionNaturalLanguage, scanReceipt } from '../services/gemini';
+import type { Transaction } from '../types';
 import './SmartAiInput.css';
 
 interface SmartAiInputProps {
-    onComplete: (data: any) => void;
+    onComplete: (data: Partial<Transaction>) => void;
     currencySymbol: string;
+}
+
+// Basic types for Web Speech API
+interface SpeechRecognitionEvent {
+    results: {
+        [index: number]: {
+            [index: number]: {
+                transcript: string;
+            };
+        };
+    };
+}
+
+interface SpeechRecognitionErrorEvent {
+    error: string;
+    message?: string;
+}
+
+interface SpeechRecognition extends EventTarget {
+    continuous: boolean;
+    interimResults: boolean;
+    lang: string;
+    start: () => void;
+    stop: () => void;
+    onstart: ((this: SpeechRecognition, ev: Event) => void) | null;
+    onend: ((this: SpeechRecognition, ev: Event) => void) | null;
+    onerror: ((this: SpeechRecognition, ev: SpeechRecognitionErrorEvent) => void) | null;
+    onresult: ((this: SpeechRecognition, ev: SpeechRecognitionEvent) => void) | null;
+}
+
+declare global {
+    interface Window {
+        webkitSpeechRecognition: {
+            new(): SpeechRecognition;
+        };
+    }
 }
 
 const PLACEHOLDERS = [
@@ -23,67 +60,25 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
     const [isScanning, setIsScanning] = useState(false);
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
     const [showConfirmation, setShowConfirmation] = useState(false);
-    const [lastTransaction, setLastTransaction] = useState<any>(null);
-    const recognitionRef = useRef<any>(null);
+    const [lastTransaction, setLastTransaction] = useState<Partial<Transaction> | null>(null);
+    const recognitionRef = useRef<SpeechRecognition | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    // Rotate placeholders
-    useEffect(() => {
-        const interval = setInterval(() => {
-            setPlaceholderIndex(prev => (prev + 1) % PLACEHOLDERS.length);
-        }, 3000);
-        return () => clearInterval(interval);
-    }, []);
-
-    // Setup Speech Recognition
-    useEffect(() => {
-        if ('webkitSpeechRecognition' in window) {
-            // @ts-ignore
-            const recognition = new window.webkitSpeechRecognition();
-            recognition.continuous = false;
-            recognition.interimResults = false;
-            recognition.lang = 'en-US';
-
-            recognition.onstart = () => setIsListening(true);
-            recognition.onend = () => setIsListening(false);
-            recognition.onerror = (e: any) => {
-                console.error('Speech error:', e);
-                setIsListening(false);
-            };
-            recognition.onresult = (e: any) => {
-                const text = e.results[0][0].transcript;
-                setInputValue(text);
-                // Show transcribed text for 2 seconds before processing
-                setTimeout(() => {
-                    handleProcess(text);
-                }, 2000);
-            };
-
-            recognitionRef.current = recognition;
-        }
-    }, []);
-
-    const toggleListening = () => {
-        if (!recognitionRef.current) {
-            alert('Voice input not supported in this browser.');
-            return;
-        }
-        if (isListening) {
-            recognitionRef.current.stop();
-        } else {
-            recognitionRef.current.start();
-        }
-    };
-
-    const handleProcess = async (text: string) => {
+    // Move handleProcess up
+    const handleProcess = useCallback(async (text: string) => {
         if (!text.trim()) return;
         setIsProcessing(true);
         try {
             const data = await parseTransactionNaturalLanguage(text, currencySymbol);
             if (Object.keys(data).length > 0) {
-                setLastTransaction(data);
+                const transactionData = {
+                    ...data,
+                    date: data.date ? new Date(data.date).getTime() : Date.now()
+                } as Partial<Transaction>;
+
+                setLastTransaction(transactionData);
                 setShowConfirmation(true);
-                onComplete(data);
+                onComplete(transactionData);
 
                 // Auto-hide confirmation after 4 seconds
                 setTimeout(() => {
@@ -99,7 +94,56 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
         } finally {
             setIsProcessing(false);
         }
+    }, [currencySymbol, onComplete]);
+
+    // Rotate placeholders
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setPlaceholderIndex(prev => (prev + 1) % PLACEHOLDERS.length);
+        }, 3000);
+        return () => clearInterval(interval);
+    }, []);
+
+    // Setup Speech Recognition
+    useEffect(() => {
+        if ('webkitSpeechRecognition' in window) {
+            const recognition = new window.webkitSpeechRecognition();
+            recognition.continuous = false;
+            recognition.interimResults = false;
+            recognition.lang = 'en-US';
+
+            recognition.onstart = () => setIsListening(true);
+            recognition.onend = () => setIsListening(false);
+            recognition.onerror = (e: SpeechRecognitionErrorEvent) => {
+                console.error('Speech error:', e);
+                setIsListening(false);
+            };
+            recognition.onresult = (e: SpeechRecognitionEvent) => {
+                const text = e.results[0][0].transcript;
+                setInputValue(text);
+                // Show transcribed text for 2 seconds before processing
+                setTimeout(() => {
+                    handleProcess(text);
+                }, 2000);
+            };
+
+            recognitionRef.current = recognition;
+        }
+    }, [handleProcess]);
+
+    const toggleListening = () => {
+        if (!recognitionRef.current) {
+            alert('Voice input not supported in this browser.');
+            return;
+        }
+        if (isListening) {
+            recognitionRef.current.stop();
+        } else {
+            recognitionRef.current.start();
+        }
     };
+
+
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'Enter') handleProcess(inputValue);
@@ -114,7 +158,11 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
         try {
             const result = await scanReceipt(file);
             if (result) {
-                onComplete(result);
+                const formattedResult = {
+                    ...result,
+                    date: result.date ? new Date(result.date).getTime() : undefined
+                };
+                onComplete(formattedResult);
                 setInputValue(''); // Clear on success
             } else {
                 alert('Could not scan receipt. Please try again or enter manually.');
@@ -146,8 +194,13 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                         <Sparkles size={20} className="text-secondary" />
                     )}
                 </div>
+                <label htmlFor="smart-input" className="smart-ai-sr-only">Transaction description</label>
                 <input
+                    id="smart-input"
                     type="text"
+                    autoComplete="off"
+                    aria-label="Transaction description"
+                    title="Transaction description"
                     className="smart-text-input"
                     placeholder={isListening ? "Listening..." : isScanning ? "Scanning receipt..." : isProcessing ? "Analyzing..." : PLACEHOLDERS[placeholderIndex]}
                     value={inputValue}
@@ -160,14 +213,16 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                     type="file"
                     accept="image/*"
                     onChange={handleScanReceipt}
-                    style={{ display: 'none' }}
+                    className="smart-ai-hide"
+                    title="Upload receipt"
+                    aria-label="Upload receipt image"
                 />
                 <div className="action-buttons">
                     <button
                         className="icon-btn camera-btn"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isProcessing}
-                        title="Scan Receipt"
+                        aria-label="Scan Receipt"
                     >
                         {isScanning ? (
                             <Loader2 size={20} className="spin" />
@@ -179,7 +234,7 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                         className={`icon-btn mic-btn ${isListening ? 'listening' : ''}`}
                         onClick={toggleListening}
                         disabled={isProcessing}
-                        title="Use Voice"
+                        aria-label="Use Voice Input"
                     >
                         {isListening ? (
                             <div className="pulse-dot"></div>
@@ -192,6 +247,7 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                             className="icon-btn send-btn"
                             onClick={() => handleProcess(inputValue)}
                             disabled={isProcessing}
+                            aria-label="Process Transaction"
                         >
                             <Send size={18} />
                         </button>
@@ -209,7 +265,7 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                     </div>
                     <div className="confirmation-details">
                         <span className={`amount ${lastTransaction.type}`}>
-                            {lastTransaction.type === 'income' ? '+' : '-'}{formatAmount(lastTransaction.amount)}
+                            {lastTransaction.type === 'income' ? '+' : '-'}{formatAmount(lastTransaction.amount || 0)}
                         </span>
                         <span className="category-badge">{lastTransaction.category}</span>
                     </div>

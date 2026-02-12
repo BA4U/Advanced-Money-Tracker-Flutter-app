@@ -16,6 +16,7 @@ import { Goals } from './pages/Goals';
 import { Calendar } from './pages/Calendar';
 import { Trips } from './pages/Trips';
 import { TripDetail } from './pages/TripDetail';
+import { Loans } from './pages/Loans';
 
 function App() {
   return (
@@ -47,6 +48,7 @@ function App() {
             <Route path="calendar" element={<Calendar />} />
             <Route path="trips" element={<Trips />} />
             <Route path="trips/:id" element={<TripDetail />} />
+            <Route path="loans" element={<Loans />} />
           </Route>
 
           {/* Redirect unknown routes */}

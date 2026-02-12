@@ -1,6 +1,6 @@
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import { User, Calendar, LogOut } from 'lucide-react';
 import './Profile.css';

@@ -1,25 +1,48 @@
+/* Local Utilities to ensure visibility regardless of global state */
+.smart-ai-hide {
+    display: none !important;
+}
+
+.smart-ai-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+}
+
 .smart-ai-input-card {
-    padding: var(--spacing-sm) var(--spacing-md);
+    padding: 0 !important;
+    /* Managed by container */
     background: linear-gradient(145deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%);
     border: 1px solid rgba(255, 255, 255, 0.1);
     margin-bottom: var(--spacing-lg);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
 }
 
 .smart-input-container {
     display: flex;
     align-items: center;
-    gap: var(--spacing-md);
-    padding-right: var(--spacing-sm);
-    /* Prevent clipping */
+    padding: var(--spacing-sm) var(--spacing-md);
+    min-height: 60px;
+    gap: var(--spacing-sm);
     width: 100%;
-    overflow: hidden;
+    position: relative;
+    background: rgba(3, 7, 18, 0.4);
 }
 
 .ai-icon-wrapper {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--color-secondary);
+    color: var(--color-primary);
+    flex-shrink: 0;
+    z-index: 2;
 }
 
 .smart-text-input {
@@ -27,29 +50,26 @@
     background: transparent;
     border: none;
     color: var(--color-text-main);
-    font-size: 1rem;
+    font-size: 1.05rem;
     padding: var(--spacing-sm) 0;
     outline: none;
     min-width: 0;
-    /* Allow input to shrink on mobile */
+    z-index: 2;
 }
 
 .smart-text-input::placeholder {
     color: var(--color-text-muted);
-    opacity: 0.7;
-    transition: opacity 0.3s ease;
+    opacity: 0.6;
+    transition: all 0.3s ease;
 }
-
-
 
 .action-buttons {
     display: flex;
     align-items: center;
-    gap: var(--spacing-sm);
+    gap: var(--spacing-xs);
     flex-shrink: 0;
-    /* Prevent buttons from shrinking/getting cut off */
-    padding-right: 4px;
-    /* Extra breathing room */
+    z-index: 2;
+    padding-left: var(--spacing-sm);
 }
 
 .icon-btn {
@@ -58,22 +78,18 @@
     color: var(--color-text-muted);
     cursor: pointer;
     padding: 8px;
-    border-radius: 50%;
-    transition: all 0.2s ease;
+    border-radius: var(--radius-md);
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     display: flex;
     align-items: center;
     justify-content: center;
-    /* Mobile visibility fix */
-    color: var(--color-text-main) !important;
-    opacity: 1 !important;
-    min-width: 44px;
-    /* Touch target size */
-    min-height: 44px;
+    min-width: 40px;
+    min-height: 40px;
 }
 
-.icon-btn:hover {
+.icon-btn:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.1);
-    color: var(--color-text-main);
+    color: var(--color-primary);
 }
 
 .icon-btn.listening {
@@ -83,159 +99,82 @@
 
 .send-btn {
     background: var(--color-primary);
-    color: white;
-    box-shadow: 0 0 10px rgba(var(--color-primary-rgb), 0.3);
+    color: white !important;
+    border-radius: var(--radius-md);
+    margin-left: 4px;
 }
 
-.send-btn:hover {
-    background: var(--color-primary-dark);
-    transform: scale(1.05);
+.send-btn:hover:not(:disabled) {
+    background: var(--color-primary-glow);
+    filter: brightness(1.1);
 }
 
-.camera-btn {
-    color: var(--color-secondary);
-    transition: all 0.3s ease;
-}
-
-.camera-btn:hover {
-    color: var(--color-primary);
-    background: rgba(139, 92, 246, 0.1);
-    transform: scale(1.05);
-}
-
-.camera-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
+.camera-btn,
 .mic-btn {
     color: var(--color-secondary) !important;
-    transition: all 0.3s ease;
-}
-
-.mic-btn:hover {
-    color: var(--color-primary) !important;
-    background: rgba(139, 92, 246, 0.1);
-    transform: scale(1.05);
 }
 
 .pulse-dot {
-    width: 12px;
-    height: 12px;
+    width: 10px;
+    height: 10px;
     background-color: var(--color-expense);
     border-radius: 50%;
-    animation: pulse 1.5s infinite;
+    animation: pulse 1s infinite alternate;
 }
 
-.smart-ai-input-card.listening-active {
-    border-color: rgba(239, 68, 68, 0.5);
-    /* var(--color-expense) with opacity */
-    box-shadow: 0 0 15px rgba(239, 68, 68, 0.15);
+@keyframes pulse {
+    from {
+        opacity: 1;
+        transform: scale(1);
+    }
+
+    to {
+        opacity: 0.5;
+        transform: scale(1.2);
+    }
 }
 
-.listening-indicator-text {
-    font-size: 0.8rem;
-    color: var(--color-expense);
-    text-align: center;
-    margin-top: var(--spacing-xs);
-    font-weight: 500;
-    animation: pulse 2s infinite;
-}
-
-/* Confirmation Message */
-.confirmation-message {
-    margin-top: var(--spacing-md);
-    padding: var(--spacing-md);
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(16, 185, 129, 0.05) 100%);
-    border: 1px solid rgba(16, 185, 129, 0.3);
-    border-radius: 12px;
-    animation: slideDown 0.3s ease-out;
-}
-
-.confirmation-header {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-xs);
-    color: var(--color-income);
-    font-weight: 600;
-    font-size: 0.9rem;
-    margin-bottom: var(--spacing-sm);
-}
-
-.confirmation-icon {
-    color: var(--color-income);
-}
-
-.confirmation-details {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-md);
-    margin-bottom: var(--spacing-xs);
-}
-
-.confirmation-details .amount {
-    font-size: 1.25rem;
-    font-weight: 700;
-}
-
-.confirmation-details .amount.income {
-    color: var(--color-income);
-}
-
-.confirmation-details .amount.expense {
-    color: var(--color-expense);
-}
-
-.category-badge {
-    padding: 4px 12px;
-    background: rgba(139, 92, 246, 0.15);
-    color: var(--color-secondary);
-    border-radius: 12px;
-    font-size: 0.75rem;
-    font-weight: 600;
-}
-
-.confirmation-note {
-    color: var(--color-text-muted);
-    font-size: 0.85rem;
-    margin-top: var(--spacing-xs);
-    font-style: italic;
-}
-
-@keyframes slideDown {
+/* Animations for placeholders */
+@keyframes fadeInSlide {
     from {
         opacity: 0;
-        transform: translateY(-10px);
+        transform: translateX(5px);
     }
 
     to {
         opacity: 1;
-        transform: translateY(0);
+        transform: translateX(0);
     }
 }
 
-/* Mobile Responsive Adjustments */
-@media (max-width: 480px) {
-    .smart-input-container {
-        gap: var(--spacing-xs) !important;
-        padding-right: 2px !important;
-    }
+.listening-indicator-text {
+    font-size: 0.75rem;
+    color: var(--color-expense);
+    text-align: center;
+    padding: 4px 0;
+    font-weight: 600;
+}
 
-    .smart-text-input {
-        font-size: 0.9rem !important;
+/* Response/Confirmation UI */
+.confirmation-message {
+    padding: var(--spacing-md);
+    background: rgba(16, 185, 129, 0.05);
+    border-top: 1px solid rgba(16, 185, 129, 0.1);
+}
+
+/* Mobile optimizations */
+@media (max-width: 600px) {
+    .smart-input-container {
+        padding: var(--spacing-xs) var(--spacing-sm);
     }
 
     .action-buttons {
-        gap: 2px !important;
+        gap: 2px;
     }
 
     .icon-btn {
-        padding: 4px !important;
-        min-width: 40px !important;
-        min-height: 40px !important;
-    }
-
-    .ai-icon-wrapper {
-        margin-left: -4px !important;
+        min-width: 36px;
+        min-height: 36px;
+        padding: 6px;
     }
 }

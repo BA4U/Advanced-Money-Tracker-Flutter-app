@@ -110,22 +110,22 @@
 .goals-skeleton-card {
   height: 180px;
   border-radius: 24px;
-  background: rgba(255, 255, 255, 0.06);
+  background: linear-gradient(90deg,
+      rgba(255, 255, 255, 0.03) 25%,
+      rgba(255, 255, 255, 0.08) 50%,
+      rgba(255, 255, 255, 0.03) 75%);
+  background-size: 200% 100%;
   border: 1px solid rgba(255, 255, 255, 0.06);
-  animation: pulse 1.25s ease-in-out infinite;
+  animation: shimmer 1.5s infinite linear;
 }
 
-@keyframes pulse {
+@keyframes shimmer {
   0% {
-    opacity: 0.55;
-  }
-
-  50% {
-    opacity: 0.85;
+    background-position: 200% 0;
   }
 
   100% {
-    opacity: 0.55;
+    background-position: -200% 0;
   }
 }
 
@@ -329,205 +329,233 @@
   font-weight: 600;
 }
 
-/* Modal (Goals) */
+/* Redesigned Modal (Goals) */
 .goal-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(11, 15, 25, 0.62);
-  backdrop-filter: blur(10px);
-  display: grid;
-  place-items: center;
-  z-index: 1000;
-  padding: 24px;
+  background: rgba(3, 7, 18, 0.85);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  padding: 3rem 1.5rem;
+  /* Increased top/bottom safety margin */
 }
 
 .goal-modal {
-  width: min(860px, 96vw);
-  border-radius: 26px;
-  background: #0b1220;
-  /* solid dark background */
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.45);
+  width: min(440px, 100%);
+  max-height: min(640px, calc(100vh - 6rem));
+  background: #0d111b;
+  /* Deep dark background from mockup */
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 28px;
   overflow: hidden;
-}
-
-.goal-modal-header {
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--spacing-md);
-  padding: 22px 22px 10px 22px;
+  flex-direction: column;
 }
 
-.goal-modal-header h2 {
+.goal-modal-header.centered {
+  padding: 1.5rem 1.5rem 0.75rem 1.5rem;
+  text-align: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.main-title {
+  color: #3688FB;
+  /* Vivid Sky Blue from mockup */
+  font-size: 2rem;
+  font-weight: 800;
   margin: 0;
-  font-size: 1.4rem;
-  font-weight: 900;
-  color: var(--color-text);
+  letter-spacing: -0.025em;
 }
 
-.goal-modal-header p {
-  margin: 0.35rem 0 0 0;
+.goal-modal-close-icon {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.25rem;
+  background: transparent;
+  border: none;
   color: var(--color-text-muted);
-  font-weight: 600;
-}
-
-.goal-modal-close {
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--color-text);
-  border-radius: 12px;
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
   cursor: pointer;
-  transition: filter 0.15s ease, transform 0.15s ease;
+  padding: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  transition: background 0.2s;
 }
 
-.goal-modal-close:hover {
-  filter: brightness(1.1);
-}
-
-.goal-modal-close:active {
-  transform: scale(0.98);
+.goal-modal-close-icon:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--color-text);
 }
 
 .goal-modal-body {
-  padding: 14px 22px 22px 22px;
+  padding: 0.5rem 2rem 2rem 2rem;
+  overflow-y: auto;
+  flex: 1;
 }
 
-/* Modal form grid */
-.goal-form {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px 20px;
-}
-
-.goal-field.full {
-  grid-column: 1 / -1;
-}
-
-.goal-field {
-  width: 100%;
-}
-
-.goal-field .goal-select,
-.goal-money-input {
-  width: 100%;
-}
-
-/* Labels */
-.goal-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  margin-bottom: 12px;
-  /* more breathing room */
-  line-height: 1.2;
-}
-
-.goal-input {
-  width: 100%;
-  height: 48px;
-  padding: 0 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.95);
-  text-align: left;
-  box-sizing: border-box;
-  line-height: 48px;
-  font-size: 0.95rem;
-}
-
-/* Better placeholder visibility + spacing */
-.goal-input::placeholder {
-  color: rgba(255, 255, 255, 0.45);
-  opacity: 1;
-}
-
-/* Date input needs extra right padding due to calendar icon */
-.goal-input[type="date"] {
-  padding-right: 44px;
-  line-height: normal;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.goal-input:focus {
-  border-color: rgba(0, 163, 255, 0.55);
-  box-shadow: 0 0 0 3px rgba(0, 163, 255, 0.12);
-}
-
-/* Money input */
-.goal-money-input {
-  display: grid;
-  grid-template-columns: 44px 1fr;
-  align-items: stretch;
-}
-
-.goal-currency {
-  height: 46px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px 0 0 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-right: none;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.75);
-}
-
-.goal-money-input .goal-input {
-  height: 46px;
-  border-radius: 0 12px 12px 0;
-  padding-left: 14px;
-}
-
-/* Help text */
-.goal-help {
-  margin-top: 8px;
-  font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.55);
-  line-height: 1.35;
-}
-
-.goal-error {
-  margin-top: 4px;
-  font-size: 0.85rem;
-  font-weight: 800;
-  color: #fecaca;
-}
-
-/* Footer */
-.goal-modal-footer {
+.goal-form-vertical {
   display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 10px;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0 22px 22px 22px;
 }
 
-/* Responsive */
-@media (max-width: 800px) {
-  .goal-form {
-    grid-template-columns: 1fr;
+.goal-field-v {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.goal-label-centered {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #F9FAFB;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: flex-start;
+}
+
+.goal-input-wrapper.full-w {
+  width: 100%;
+}
+
+.goal-input-dark,
+.goal-select-dark,
+.goal-input-wrapper-dark {
+  width: 100%;
+  padding: 0.85rem;
+  background: #0B0F19;
+  border: 1px solid #374151;
+  border-radius: 12px;
+  color: #F9FAFB;
+  font-size: 1rem;
+  transition: border-color 0.2s;
+}
+
+.goal-input-wrapper-dark {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 1rem;
+}
+
+.goal-currency-prefix {
+  color: #9CA3AF;
+  font-weight: 600;
+  font-size: 1.1rem;
+}
+
+.goal-input-inner {
+  background: transparent;
+  border: none;
+  color: #F9FAFB;
+  font-size: 1rem;
+  padding: 1rem 0;
+  width: 100%;
+  outline: none;
+}
+
+.goal-input-dark {
+  text-align: left;
+}
+
+.goal-input-dark:focus,
+.goal-select-dark:focus,
+.goal-input-wrapper-dark:focus-within {
+  outline: none;
+  border-color: #3688FB;
+  background: #1c2336;
+  box-shadow: 0 0 0 2px rgba(54, 136, 251, 0.2);
+}
+
+.goal-select-dark {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  padding: 0.85rem 1.25rem;
+  color: #F9FAFB;
+  font-size: 1rem;
+  outline: none;
+  transition: all 0.2s;
+  cursor: pointer;
+  appearance: none;
+  text-align: left;
+  text-align-last: left;
+}
+
+.goal-modal-footer-centered {
+  display: flex;
+  gap: 1.5rem;
+  justify-content: center;
+  margin-top: 0.5rem;
+}
+
+.goal-btn-yellow {
+  background: #deb44d;
+  /* Golden yellow from mockup */
+  color: #000;
+  font-weight: 800;
+  font-size: 1.125rem;
+  padding: 1rem 2rem;
+  border-radius: 16px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex: 1;
+  box-shadow: 0 4px 12px rgba(222, 180, 77, 0.2);
+}
+
+.goal-btn-yellow:hover {
+  filter: brightness(1.1);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(222, 180, 77, 0.3);
+}
+
+.goal-btn-yellow:active {
+  transform: translateY(0);
+}
+
+.goal-error-centered {
+  color: #FB5113;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .goal-modal {
+    width: 100%;
+    border-radius: 24px 24px 0 0;
+    position: fixed;
+    bottom: 0;
+  }
+
+  .main-title {
+    font-size: 1.75rem;
+  }
+
+  .goal-modal-body {
+    padding: 1rem 1.25rem 2rem 1.25rem;
+  }
+
+  .goal-label-centered {
+    font-size: 1.125rem;
+  }
+
+  .goal-input-dark {
+    padding: 0.875rem 1rem;
   }
 }
 
-.goal-btn-cancel {
-  border-radius: 999px;
-  padding: 0.75rem 1.1rem;
-}
-
-.goal-btn-save {
-  border-radius: 999px;
-  padding: 0.75rem 1.1rem;
-  background: linear-gradient(135deg, #f5d76e, #d4af37);
-  color: #0b0f19;
-  font-weight: 900;
-}
 
 /* Horizontal goals list */
 .goals-list {

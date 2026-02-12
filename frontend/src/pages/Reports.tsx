@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '../components/Card';
 import { Dropdown } from '../components/Dropdown';
 import { BarChart3, TrendingUp, Download, Share2 } from 'lucide-react';
 
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { subscribeToTransactions, calculateBalance, getUserProfile, getCurrencySymbol } from '../services/firestore';
 import { generatePDF } from '../utils/pdfExport';
 import { CalendarCharts } from './CalendarCharts';
@@ -15,8 +15,6 @@ export function Reports() {
     const { t } = useTranslation();
     const { user } = useAuth();
     const [transactions, setTransactions] = useState<Transaction[]>([]);
-    const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
-    const [balance, setBalance] = useState({ income: 0, expense: 0, total: 0 });
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
     // Filters
@@ -36,10 +34,8 @@ export function Reports() {
         return () => unsubscribe();
     }, [user]);
 
-    const [previousBalance, setPreviousBalance] = useState({ income: 0, expense: 0, total: 0 });
-
-    // Apply Filters & Calculate Comparisons
-    useEffect(() => {
+    // Derived State using useMemo
+    const processedData = useMemo(() => {
         let result = [...transactions];
         let previousResult = [...transactions];
 
@@ -76,22 +72,22 @@ export function Reports() {
         }
 
         // Calculate Previous Balance
+        let prevBalance = { income: 0, expense: 0, total: 0 };
         if (previousStart && previousEnd) {
+            const pStart = previousStart.getTime(); // Copy to primitive to safely use in closure if needed, though mostly fine here
+            const pEnd = previousEnd.getTime();
             previousResult = previousResult.filter(t =>
-                t.date >= previousStart!.getTime() && t.date < previousEnd!.getTime()
+                t.date >= pStart && t.date < pEnd
             );
-            // Apply other filters to previous data too (optional, but good for consistent comparison)
+            // Apply other filters to previous data too
             if (filterType !== 'all') {
                 previousResult = previousResult.filter(t => t.type === filterType);
             }
             if (selectedCategory !== 'all') {
                 previousResult = previousResult.filter(t => t.category === selectedCategory);
             }
-            setPreviousBalance(calculateBalance(previousResult));
-        } else {
-            setPreviousBalance({ income: 0, expense: 0, total: 0 });
+            prevBalance = calculateBalance(previousResult);
         }
-
 
         // 2. Type Filter
         if (filterType !== 'all') {
@@ -103,9 +99,14 @@ export function Reports() {
             result = result.filter(t => t.category === selectedCategory);
         }
 
-        setFilteredTransactions(result);
-        setBalance(calculateBalance(result));
+        return {
+            filteredTransactions: result,
+            balance: calculateBalance(result),
+            previousBalance: prevBalance
+        };
     }, [transactions, dateRange, filterType, selectedCategory]);
+
+    const { filteredTransactions, balance, previousBalance } = processedData;
 
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
 
@@ -226,7 +227,7 @@ export function Reports() {
             <Card className="filter-bar animate-fade-in">
                 <div className="filter-group">
                     <label>{t('reports.timeRange', { defaultValue: 'Time Range' })}</label>
-                    <select value={dateRange} onChange={(e) => setDateRange(e.target.value as any)}>
+                    <select value={dateRange} onChange={(e) => setDateRange(e.target.value as 'week' | 'month' | 'year' | 'all')}>
                         <option value="week">{t('reports.last7Days', { defaultValue: 'Last 7 Days' })}</option>
                         <option value="month">{t('reports.thisMonth', { defaultValue: 'This Month' })}</option>
                         <option value="year">{t('reports.thisYear', { defaultValue: 'This Year' })}</option>
@@ -235,7 +236,7 @@ export function Reports() {
                 </div>
                 <div className="filter-group">
                     <label>{t('reports.type', { defaultValue: 'Type' })}</label>
-                    <select value={filterType} onChange={(e) => setFilterType(e.target.value as any)}>
+                    <select value={filterType} onChange={(e) => setFilterType(e.target.value as 'all' | 'income' | 'expense')}>
                         <option value="all">{t('reports.allTransactions', { defaultValue: 'All Transactions' })}</option>
                         <option value="income">{t('reports.incomeOnly', { defaultValue: 'Income Only' })}</option>
                         <option value="expense">{t('reports.expenseOnly', { defaultValue: 'Expense Only' })}</option>
@@ -328,7 +329,7 @@ export function Reports() {
                                             <div className="flex items-center gap-2">
                                                 <div
                                                     className="w-2 h-2 rounded-full"
-                                                    style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` }}
+                                                    style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}` } as React.CSSProperties}
                                                 />
                                                 <span className="font-semibold text-sm group-hover:text-primary transition-colors">
                                                     {cat.name}

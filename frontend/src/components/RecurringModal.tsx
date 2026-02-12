@@ -40,13 +40,14 @@ export function RecurringModal({ rule, onClose, userId, currencySymbol }: Recurr
             return;
         }
 
-        const data: any = {
+        const data = {
             amount: formData.amount,
             category: formData.category || 'General',
             description: formData.description || 'Recurring Payment',
             type: formData.type,
             frequency: formData.frequency,
             nextDueDate: nextDueDate,
+            startDate: new Date(formData.startDate).getTime(),
             active: true
         };
 
@@ -61,10 +62,11 @@ export function RecurringModal({ rule, onClose, userId, currencySymbol }: Recurr
             await checkAndProcessRecurringTransactions(userId);
 
             onClose();
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error saving scheduled item:', error);
             // Show the actual error message from Firestore
-            alert(`Failed to save scheduled item: ${error.message || 'Unknown error'}`);
+            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+            alert(`Failed to save scheduled item: ${errorMessage}`);
         }
     };
 
@@ -73,7 +75,7 @@ export function RecurringModal({ rule, onClose, userId, currencySymbol }: Recurr
             <div className="modal-card" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-header">
                     <h2>{rule ? 'Edit Scheduled Item' : 'New Scheduled Item'}</h2>
-                    <button className="modal-close" onClick={onClose}>
+                    <button className="modal-close" onClick={onClose} aria-label="Close Modal">
                         <X size={24} />
                     </button>
                 </div>
@@ -135,8 +137,9 @@ export function RecurringModal({ rule, onClose, userId, currencySymbol }: Recurr
                         <label className="input-label">Frequency</label>
                         <select
                             className="input-field"
+                            aria-label="Select Frequency"
                             value={formData.frequency}
-                            onChange={(e) => setFormData({ ...formData, frequency: e.target.value as any })}
+                            onChange={(e) => setFormData({ ...formData, frequency: e.target.value as 'daily' | 'weekly' | 'monthly' | 'yearly' })}
                             style={{ width: '100%', padding: '12px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', borderRadius: '12px' }}
                         >
                             <option value="weekly">Weekly</option>

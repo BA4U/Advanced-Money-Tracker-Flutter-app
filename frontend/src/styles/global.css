@@ -118,3 +118,49 @@ select:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+/* ================================
+   UTILITY CLASSES
+   ================================ */
+
+.hidden {
+    display: none !important;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+}
+
+.spin {
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.text-secondary {
+    color: var(--color-secondary) !important;
+}
+
+.text-income {
+    color: var(--color-income) !important;
+}
+
+.text-expense {
+    color: var(--color-expense) !important;
+}

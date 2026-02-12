@@ -6,7 +6,8 @@ import {
     doc,
     query,
     getDocs,
-    where
+    where,
+    onSnapshot
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { Goal } from '../types';
@@ -66,3 +67,28 @@ export const getGoals = async (userId: string): Promise<Goal[]> => {
         throw error;
     }
 };
+
+export function subscribeToGoals(
+    userId: string,
+    onNext: (goals: Goal[]) => void,
+    onError?: (error: any) => void
+): () => void {
+    const q = query(
+        collection(db, GOALS_COLLECTION),
+        where('userId', '==', userId)
+    );
+
+    return onSnapshot(q, (snapshot) => {
+        const goals = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+        } as Goal));
+
+        // Sort client-side
+        goals.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        onNext(goals);
+    }, (error) => {
+        console.error("Error subscribing to goals:", error);
+        if (onError) onError(error);
+    });
+}

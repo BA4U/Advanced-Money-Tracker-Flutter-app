@@ -188,27 +188,26 @@ export function GoalModal({
       aria-label={isEdit ? 'Edit goal' : 'Create goal'}
     >
       <div className="goal-modal">
-        <div className="goal-modal-header">
-          <div>
-            <h2>{isEdit ? 'Edit Financial Goal' : 'New Financial Goal'}</h2>
-            <p>Set a target and track progress with clarity.</p>
+        <div className="goal-modal-header centered">
+          <div className="title-section">
+            <h1 className="main-title">{isEdit ? 'Edit financial goal' : 'New financial goal'}</h1>
           </div>
 
-          <button className="goal-modal-close" onClick={onClose} aria-label="Close" type="button">
-            <X size={18} />
+          <button className="goal-modal-close-icon" onClick={onClose} aria-label="Close" type="button">
+            <X size={20} />
           </button>
         </div>
 
         <div className="goal-modal-body">
-          <form className="goal-form" onSubmit={handleSubmit}>
+          <form className="goal-form-vertical" onSubmit={handleSubmit}>
             {/* Goal name */}
-            <div className="goal-field full">
-              <label className="goal-label">
-                <Target size={16} />
-                Goal Name
+            <div className="goal-field-v">
+              <label className="goal-label-centered" htmlFor="goal-name">
+                <Target size={18} /> Goal name
               </label>
               <input
-                className="goal-input"
+                id="goal-name"
+                className="goal-input-dark"
                 value={form.name}
                 onChange={setField('name')}
                 placeholder="e.g., Dream Vacation"
@@ -219,56 +218,50 @@ export function GoalModal({
             </div>
 
             {/* Target amount */}
-            <div className="goal-field">
-              <label className="goal-label">
-                <Target size={16} />
-                Target Amount
+            <div className="goal-field-v">
+              <label className="goal-label-centered" htmlFor="target-amount">
+                <Target size={18} /> Target amount
               </label>
-
-              <div className="goal-money-input">
-                <span className="goal-currency">{currencySymbol}</span>
+              <div className="goal-input-wrapper-dark full-w">
+                <span className="goal-currency-prefix">{currencySymbol}</span>
                 <input
-                  className="goal-input"
+                  id="target-amount"
+                  className="goal-input-inner"
                   inputMode="decimal"
+                  placeholder="0.00"
                   value={form.targetAmount}
                   onChange={setField('targetAmount')}
-                  placeholder="0"
                   required
                 />
               </div>
-
-              <div className="goal-help">Total amount you want to reach</div>
             </div>
 
             {/* Saved so far */}
-            <div className="goal-field">
-              <label className="goal-label">
-                <PiggyBank size={16} />
-                Saved So Far
+            <div className="goal-field-v">
+              <label className="goal-label-centered" htmlFor="saved-amount">
+                <PiggyBank size={18} /> saved amount
               </label>
-
-              <div className="goal-money-input">
-                <span className="goal-currency">{currencySymbol}</span>
+              <div className="goal-input-wrapper-dark full-w">
+                <span className="goal-currency-prefix">{currencySymbol}</span>
                 <input
-                  className="goal-input"
+                  id="saved-amount"
+                  className="goal-input-inner"
                   inputMode="decimal"
+                  placeholder="0.00"
                   value={form.currentSaved}
                   onChange={setField('currentSaved')}
-                  placeholder="0"
                 />
               </div>
-
-              <div className="goal-help">How much you already saved</div>
             </div>
 
             {/* Category */}
-            <div className="goal-field">
-              <label className="goal-label">
-                <Tag size={16} />
-                Category
+            <div className="goal-field-v">
+              <label className="goal-label-centered" htmlFor="goal-category">
+                <Tag size={18} /> Category
               </label>
               <select
-                className="goal-select"
+                id="goal-category"
+                className="goal-select-dark"
                 value={form.category}
                 onChange={setField('category')}
               >
@@ -279,14 +272,14 @@ export function GoalModal({
               </select>
             </div>
 
-            {/* Target date */}
-            <div className="goal-field">
-              <label className="goal-label">
-                <Calendar size={16} />
-                Target Date
+            {/* Target Date */}
+            <div className="goal-field-v">
+              <label className="goal-label-centered" htmlFor="target-date">
+                <Calendar size={18} /> Target date
               </label>
               <input
-                className="goal-input"
+                id="target-date"
+                className="goal-input-dark"
                 type="date"
                 value={form.targetDate}
                 onChange={setField('targetDate')}
@@ -296,16 +289,16 @@ export function GoalModal({
 
             {/* Error */}
             {error && (
-              <div className="goal-field full">
-                <div className="goal-error">{error}</div>
+              <div className="goal-field-v">
+                <div className="goal-error-centered">{error}</div>
               </div>
             )}
 
-            {/* Footer */}
-            <div className="goal-modal-footer full">
+            {/* Footer Buttons */}
+            <div className="goal-modal-footer-centered">
               <Button
                 type="button"
-                className="goal-btn-cancel"
+                className="goal-btn-yellow"
                 onClick={onClose}
                 disabled={submitting}
               >
@@ -314,10 +307,10 @@ export function GoalModal({
 
               <Button
                 type="submit"
-                className="goal-btn-save"
+                className="goal-btn-yellow"
                 disabled={submitting}
               >
-                {submitting ? 'Saving…' : isEdit ? 'Save Changes' : 'Save Goal'}
+                {submitting ? 'Saving…' : isEdit ? 'Update Goal' : 'Save Goal'}
               </Button>
             </div>
           </form>

@@ -5,7 +5,7 @@ export interface UserProfile {
     email: string | null;
     displayName: string | null;
     photoURL: string | null;
-    currency: 'USD' | 'EUR' | 'GBP' | 'INR';
+    currency: 'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY';
     notificationsEnabled: boolean;
     budgetAlerts: boolean;
     monthlySavingsGoal?: number;
@@ -92,6 +92,25 @@ export interface Goal {
     currentSaved?: number;
     notes?: string;
     category?: 'general' | 'trip' | 'emergency' | 'purchase';
+    createdBy?: string;
+    createdByName?: string;
+    createdByRole?: string;
+}
+
+export interface Loan {
+    id?: string;
+    userId: string;
+    name: string;
+    category: 'Housing' | 'Vehicle' | 'Education' | 'Personal' | 'Business' | 'Other';
+    totalAmount: number;
+    remainingAmount: number;
+    emiAmount: number;
+    interestRate: number;
+    startDate: number; // timestamp
+    endDate: number; // timestamp
+    bankName?: string;
+    notes?: string;
+    createdAt: number;
     createdBy?: string;
     createdByName?: string;
     createdByRole?: string;

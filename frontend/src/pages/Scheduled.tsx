@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, Pencil, RefreshCw } from 'lucide-react';
 import { Button } from '../components/Button';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { getRecurringTransactions, deleteRecurringTransaction } from '../services/automation';
 import { getCurrencySymbol, getUserProfile } from '../services/firestore';
 import { RecurringModal } from '../components/RecurringModal';
@@ -17,20 +17,22 @@ export function Scheduled() {
     const [editingRule, setEditingRule] = useState<RecurringTransaction | null>(null);
     const [currencySymbol, setCurrencySymbol] = useState('₹');
 
-    const loadRules = async () => {
+    const loadRules = useCallback(async () => {
         if (!user) return;
         const data = await getRecurringTransactions(user.uid);
         setRules(data);
-    };
+    }, [user]);
 
     useEffect(() => {
-        if (user) {
-            loadRules();
-            getUserProfile(user.uid).then(p => {
+        const init = async () => {
+            if (user) {
+                await loadRules();
+                const p = await getUserProfile(user.uid);
                 if (p) setCurrencySymbol(getCurrencySymbol(p.currency));
-            });
-        }
-    }, [user]);
+            }
+        };
+        init();
+    }, [user, loadRules]);
 
     const handleDelete = async (id: string) => {
         if (confirm('Are you sure you want to delete this scheduled item?')) {

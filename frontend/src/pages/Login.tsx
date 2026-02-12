@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import './Auth.css';
@@ -20,11 +20,12 @@ export function Login() {
             await signIn(email, password);
             console.log('[Login] Login successful, navigating to dashboard');
             navigate('/');
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('[Login] Error:', err);
+            const errorObj = err as { code?: string; message?: string };
             let errorMessage = 'Failed to login. ';
 
-            switch (err.code) {
+            switch (errorObj.code) {
                 case 'auth/invalid-email':
                     errorMessage += 'Invalid email address.';
                     break;
@@ -44,7 +45,7 @@ export function Login() {
                     errorMessage += 'Email/Password sign-in is not enabled. Please check Firebase Console.';
                     break;
                 default:
-                    errorMessage += err.message || 'Please try again.';
+                    errorMessage += errorObj.message || 'Please try again.';
             }
 
             setError(errorMessage);
@@ -58,16 +59,17 @@ export function Login() {
             await signInWithGoogle();
             console.log('[Login] Google sign in successful');
             navigate('/');
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('[Login] Google error:', err);
+            const errorObj = err as { code?: string; message?: string };
             let errorMessage = 'Google Sign In failed. ';
 
-            if (err.code === 'auth/popup-closed-by-user') {
+            if (errorObj.code === 'auth/popup-closed-by-user') {
                 errorMessage += 'Sign-in popup was closed.';
-            } else if (err.code === 'auth/operation-not-allowed') {
+            } else if (errorObj.code === 'auth/operation-not-allowed') {
                 errorMessage += 'Google sign-in is not enabled in Firebase Console.';
             } else {
-                errorMessage += err.message || 'Please try again.';
+                errorMessage += errorObj.message || 'Please try again.';
             }
 
             setError(errorMessage);

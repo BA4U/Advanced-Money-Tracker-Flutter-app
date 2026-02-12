@@ -5,7 +5,7 @@ import {
     TrendingUp,
     TrendingDown,
 } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { PieChart } from '../components/PieChart';
@@ -48,7 +48,7 @@ export function Dashboard() {
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [showAddModal, setShowAddModal] = useState(false);
     const [modalType, setModalType] = useState<'income' | 'expense' | undefined>(undefined);
-    const [voiceData, setVoiceData] = useState<any>(null); // Store parsed voice data
+    const [voiceData, setVoiceData] = useState<Partial<Transaction> | undefined>(undefined); // Store parsed voice data
     const [showReportModal, setShowReportModal] = useState(false);
     const [timeRange, setTimeRange] = useState<'week' | 'month' | 'all'>('month');
     const [recurringRules, setRecurringRules] = useState<RecurringTransaction[]>([]);
@@ -59,17 +59,17 @@ export function Dashboard() {
 
     const handleAddIncome = () => {
         setModalType('income');
-        setVoiceData(null);
+        setVoiceData(undefined);
         setShowAddModal(true);
     };
 
     const handleAddExpense = () => {
         setModalType('expense');
-        setVoiceData(null);
+        setVoiceData(undefined);
         setShowAddModal(true);
     };
 
-    const handleVoiceTransaction = async (data: any) => {
+    const handleVoiceTransaction = async (data: Partial<Transaction> & { type?: string; category?: string; amount?: number; note?: string; date?: string | number }) => {
         // Auto-save if we have the minimum required fields
         if (data.amount && data.category && data.type) {
             try {
@@ -88,7 +88,7 @@ export function Dashboard() {
                 await addTransaction(user!.uid, newTxn);
 
                 // Let's reset state just in case
-                setVoiceData(null);
+                setVoiceData(undefined);
                 setModalType(undefined);
                 setShowAddModal(false);
 
@@ -152,7 +152,7 @@ export function Dashboard() {
             unsubCategories();
             unsubTxns();
         };
-    }, [user?.uid]);
+    }, [user]);
 
     // Keyboard shortcut: Ctrl+N to add new transaction
     useEffect(() => {
@@ -232,13 +232,18 @@ export function Dashboard() {
                     <p className="balance-label">{t('dashboard.totalBalance')}</p>
 
                     {projection && (
-                        <div className="projection-alert animate-fade-in delay-50">
-                            <span className="projection-icon">🔮</span>
+                        <div className={clsx(
+                            'projection-alert animate-fade-in delay-50',
+                            projection.projectedSavings > 0 ? 'projection-success' : 'projection-warning'
+                        )}>
+                            <span className="projection-icon">
+                                {projection.projectedSavings > 0 ? '🔮' : '⚠️'}
+                            </span>
                             <span className="projection-text">
                                 {projection.projectedSavings > 0 ? (
-                                    <>At this rate, you'll save <strong>{currencySymbol}{projection.projectedSavings.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong> by month end 🎉</>
+                                    <>At this rate, you'll save <span className="highlight">{currencySymbol}{projection.projectedSavings.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span> by month end 🎉</>
                                 ) : (
-                                    <>At this rate, you'll overspend by <strong className="text-danger">{currencySymbol}{Math.abs(projection.projectedSavings).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong> ⚠️</>
+                                    <>At this rate, you'll overspend by <span className="highlight-danger">{currencySymbol}{Math.abs(projection.projectedSavings).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span> 🛑</>
                                 )}
                             </span>
                         </div>
@@ -393,7 +398,10 @@ export function Dashboard() {
                         onClose={() => setShowAddModal(false)}
                         userId={user!.uid}
                         initialType={modalType}
-                        initialData={voiceData}
+                        initialData={voiceData ? {
+                            ...voiceData,
+                            date: voiceData.date ? new Date(voiceData.date).toISOString().split('T')[0] : undefined
+                        } : undefined}
                         currencySymbol={currencySymbol}
                     />
                 )

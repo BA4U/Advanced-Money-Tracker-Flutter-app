@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Send, Bot, User, Mic, Square, Volume2, VolumeX, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -7,7 +7,7 @@ import { getFinancialAdvice } from '../services/gemini';
 import { subscribeToTransactions, getUserProfile, getCurrencySymbol } from '../services/firestore';
 import { getGoals } from '../services/goals';
 import { subscribeToRecurringTransactions } from '../services/automation';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import type { Transaction, UserProfile, Goal, RecurringTransaction } from '../types';
 
 interface Message {
@@ -86,7 +86,33 @@ export function AICoach() {
     const startListening = () => {
         if (!voiceSupported) return;
 
-        const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        interface CustomSpeechRecognition extends EventTarget {
+            continuous: boolean;
+            interimResults: boolean;
+            lang: string;
+            start: () => void;
+            onstart: () => void;
+            onend: () => void;
+            onresult: (event: {
+                results: {
+                    [key: number]: {
+                        [key: number]: { transcript: string }
+                    }
+                }
+            }) => void;
+            onerror: (event: { error: string }) => void;
+        }
+
+        const SpeechRecognition = ((window as unknown) as {
+            SpeechRecognition?: new () => CustomSpeechRecognition;
+            webkitSpeechRecognition?: new () => CustomSpeechRecognition;
+        }).SpeechRecognition ||
+            ((window as unknown) as {
+                SpeechRecognition?: new () => CustomSpeechRecognition;
+                webkitSpeechRecognition?: new () => CustomSpeechRecognition;
+            }).webkitSpeechRecognition;
+
+        if (!SpeechRecognition) return;
         const recognition = new SpeechRecognition();
 
         recognition.continuous = false;
@@ -96,12 +122,18 @@ export function AICoach() {
         recognition.onstart = () => setIsListening(true);
         recognition.onend = () => setIsListening(false);
 
-        recognition.onresult = (event: any) => {
+        recognition.onresult = (event: {
+            results: {
+                [key: number]: {
+                    [key: number]: { transcript: string }
+                }
+            }
+        }) => {
             const transcript = event.results[0][0].transcript;
             setInput(prev => prev + (prev ? ' ' : '') + transcript);
         };
 
-        recognition.onerror = (event: any) => {
+        recognition.onerror = (event: { error: string }) => {
             console.error('Speech recognition error', event.error);
             setIsListening(false);
         };
@@ -110,7 +142,7 @@ export function AICoach() {
     };
 
     // Text-to-Speech Helper
-    const speakText = (text: string, force: boolean = false) => {
+    const speakText = useCallback((text: string, force: boolean = false) => {
         if (!('speechSynthesis' in window)) return;
         if (!isVoiceEnabled && !force) return;
 
@@ -121,11 +153,11 @@ export function AICoach() {
             return;
         }
 
-        // Strip markdown symbols AND emojis for cleaner speech
         const cleanText = text
             .replace(/[*#_`]/g, '')
             .replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '') // Basic emoji range
-            .replace(/[^\x00-\x7F\u0900-\u097F\s,.?!]/g, ''); // Keep English, Devanagari (Hindi), punctuation, and whitespace
+            // eslint-disable-next-line no-misleading-character-class
+            .replace(/[^\x20-\x7F\u0900-\u097F\s,.?!]/gu, ''); // Keep English, Devanagari (Hindi), punctuation, and whitespace
 
         const utterance = new SpeechSynthesisUtterance(cleanText);
 
@@ -142,7 +174,7 @@ export function AICoach() {
 
         setIsSpeaking(true);
         window.speechSynthesis.speak(utterance);
-    };
+    }, [isVoiceEnabled, isSpeaking, userProfile]);
 
     const handleSend = async () => {
         if (!input.trim() || loading) return;
@@ -194,7 +226,7 @@ export function AICoach() {
                 speakText(lastMessage.content);
             }
         }
-    }, [messages, loading]);
+    }, [messages, loading, speakText]);
 
     const handleKeyPress = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -287,7 +319,7 @@ export function AICoach() {
 
                 <div className="input-area-wrapper">
                     <div className="input-area">
-                        {true && ( /* Always show mic for now, handle support check gracefully */
+                        {voiceSupported && ( /* Only show mic if supported */
                             <button
                                 type="button"
                                 className={`mic-btn ${isListening ? 'listening' : ''}`}

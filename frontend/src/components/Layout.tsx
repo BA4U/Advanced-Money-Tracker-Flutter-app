@@ -14,9 +14,10 @@ import {
     MessageSquare,
     CalendarDays,
     Settings as SettingsIcon,
+    Landmark,
 } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import clsx from 'clsx';
 import './Layout.css';
 
@@ -42,6 +43,7 @@ export function Layout() {
         { icon: Target, label: t('nav.goals'), path: '/goals' },
         { icon: ClipboardList, label: t('nav.reports'), path: '/reports' },
         { icon: CalendarDays, label: 'Calendar', path: '/calendar' },
+        { icon: Landmark, label: t('loans.title', { defaultValue: 'Loans & EMI' }), path: '/loans' },
         { icon: MessageSquare, label: t('nav.aiCoach'), path: '/ai-coach' },
         { icon: SettingsIcon, label: t('nav.settings'), path: '/settings' },
     ];

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { getUserProfile, updateUserProfile, getTransactions, createUserProfile, getCurrencySymbol } from '../services/firestore';
 import { updateProfile } from 'firebase/auth';
 import { Bell, Download, Check, Languages, Play } from 'lucide-react';
@@ -13,11 +13,10 @@ import type { UserProfile } from '../types';
 export function Settings() {
     const { t, i18n } = useTranslation();
     const { user } = useAuth();
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const [, setProfile] = useState<UserProfile | null>(null);
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
-    const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP' | 'INR'>('INR');
+    const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY'>('INR');
     const [budgetAlerts, setBudgetAlerts] = useState(true);
     const [language, setLanguage] = useState('en');
     const [preferredVoiceURI, setPreferredVoiceURI] = useState('');
@@ -230,9 +229,7 @@ export function Settings() {
                                 <label className="input-label">{t('settings.currency')}</label>
                                 <select
                                     className="input"
-                                    value={currency}
-                                    onChange={(e) => setCurrency(e.target.value as any)}
-                                >
+                                    onChange={(e) => setCurrency(e.target.value as 'INR' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'AUD' | 'CAD' | 'CNY')}>
                                     <option value="USD">USD ($)</option>
                                     <option value="EUR">EUR (€)</option>
                                     <option value="GBP">GBP (£)</option>

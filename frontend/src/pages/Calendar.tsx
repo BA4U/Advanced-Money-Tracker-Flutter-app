@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Card } from '../components/Card';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../hooks/useAuth';
 import { subscribeToTransactions, getCurrencySymbol, getUserProfile } from '../services/firestore';
 import { subscribeToRecurringTransactions } from '../services/automation';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';

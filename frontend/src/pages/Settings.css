@@ -30,12 +30,15 @@
 
 .settings-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
     gap: var(--spacing-lg);
+    align-items: start;
 }
 
 .settings-card {
     padding: var(--spacing-xl);
+    max-width: 600px;
+    /* Prevent over-stretching on wide screens */
 }
 
 .settings-section {

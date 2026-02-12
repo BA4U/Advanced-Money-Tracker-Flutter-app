@@ -34,7 +34,8 @@ export async function getRecurringTransactions(userId: string): Promise<Recurrin
 
 export async function updateRecurringTransaction(id: string, updates: Partial<RecurringTransaction>) {
     const docRef = doc(db, RECURRING_COLLECTION, id);
-    await updateDoc(docRef, updates as any);
+    // Use type assertion for firestore update compatibility without using any for the whole object
+    await updateDoc(docRef, updates as Record<string, unknown>);
 }
 
 export async function deleteRecurringTransaction(id: string) {

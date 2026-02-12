@@ -1,5 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import type { Transaction } from '../types';
+import type { Transaction, Goal, RecurringTransaction, Loan } from '../types';
 
 const API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
 
@@ -24,10 +24,11 @@ export async function getFinancialAdvice(
     userMessage: string,
     transactions: Transaction[],
     balance: { income: number; expense: number; total: number },
-    goals: any[] = [],
-    recurring: any[] = [],
+    goals: Goal[] = [],
+    recurring: RecurringTransaction[] = [],
     currencySymbol: string = '$',
-    language: string = 'en'
+    language: string = 'en',
+    loans: Loan[] = []
 ): Promise<string> {
     if (!genAI) {
         return getMockResponse(userMessage, balance, transactions, currencySymbol);
@@ -35,7 +36,7 @@ export async function getFinancialAdvice(
 
     try {
         // Build prompt once
-        const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol);
+        const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
         const languageName = language === 'hi' ? 'Hindi' : 'English';
         const prompt = `You are a friendly, concise AI financial coach. The user's currency is ${currencySymbol}.
         
@@ -67,7 +68,7 @@ Keep it encouraging but VERY concise (under 200 words). Respond entirely in ${la
         for (const modelName of models) {
             try {
                 return await generateAdvice(modelName, prompt);
-            } catch (error: any) {
+            } catch (error: unknown) {
                 console.warn(`Gemini API error with model ${modelName}:`, error);
                 errors.push(`${modelName}: ${error instanceof Error ? error.message : String(error)}`);
             }
@@ -76,7 +77,7 @@ Keep it encouraging but VERY concise (under 200 words). Respond entirely in ${la
         // If we get here, all models failed
         throw new Error(`All models failed. Details:\n${errors.join('\n')}`);
 
-    } catch (error) {
+    } catch (error: unknown) {
         console.error('Final Gemini API error:', error);
         // Debugging: Return the actual error to the user to pinpoint the issue
         const errorMessage = error instanceof Error ? error.message : String(error);
@@ -87,9 +88,10 @@ Keep it encouraging but VERY concise (under 200 words). Respond entirely in ${la
 function buildFinancialContext(
     transactions: Transaction[],
     balance: { income: number; expense: number; total: number },
-    goals: any[],
-    recurring: any[],
-    currencySymbol: string
+    goals: Goal[],
+    recurring: RecurringTransaction[],
+    currencySymbol: string,
+    loans: Loan[] = []
 ): string {
     const categoryBreakdown = transactions
         .filter(t => t.type === 'expense')
@@ -112,6 +114,10 @@ function buildFinancialContext(
         ? recurring.map(r => `- ${r.description}: ${currencySymbol}${r.amount} (${r.frequency})`).join('\n')
         : 'No recurring expenses tracked.';
 
+    const loansSummary = loans.length > 0
+        ? loans.map(l => `- ${l.name}: ${currencySymbol}${l.remainingAmount} / ${currencySymbol}${l.totalAmount} (EMI: ${currencySymbol}${l.emiAmount})`).join('\n')
+        : 'No active loans tracked.';
+
     return `
 - Total Balance: ${currencySymbol}${balance.total.toFixed(2)}
 - Income: ${currencySymbol}${balance.income.toFixed(2)}
@@ -124,6 +130,9 @@ ${goalsSummary}
 
 Fixed Expenses (Recurring):
 ${recurringSummary}
+
+Active Loans & EMIs:
+${loansSummary}
   `.trim();
 }
 
@@ -151,9 +160,23 @@ function getMockResponse(
 }
 
 // Fallback parser using Regex if AI fails
-function parseLocally(text: string): any {
+function parseLocally(text: string): {
+    amount?: number;
+    category?: string;
+    type?: 'income' | 'expense';
+    note?: string;
+    date?: string;
+    isRecurring?: boolean;
+} {
     const textLower = text.toLowerCase();
-    const result: any = { note: text };
+    const result: {
+        amount?: number;
+        category?: string;
+        type?: 'income' | 'expense';
+        note?: string;
+        date?: string;
+        isRecurring?: boolean;
+    } = { note: text, type: 'expense' };
 
     // 1. Extract Amount
     const amountMatch = text.match(/[\d,]+(\.\d{2})?/);
@@ -166,8 +189,6 @@ function parseLocally(text: string): any {
         result.type = 'expense';
     } else if (textLower.match(/\b(earned|income|salary|deposit|received|sold|got|transfer|transferred)\b/)) {
         result.type = 'income';
-    } else {
-        result.type = 'expense'; // Default
     }
 
     // 3. Extract Category (Enhanced keyword matching)

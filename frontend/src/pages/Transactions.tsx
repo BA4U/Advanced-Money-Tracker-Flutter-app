@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Pencil, Trash2, ArrowUpDown, ArrowUp, ArrowDown, RefreshCw, MoreVertical } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import { Plus, Pencil, Trash2, ArrowUpDown, ArrowUp, ArrowDown, MoreVertical, Receipt } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/Button';
 import { TransactionModal } from '../components/TransactionModal';
 import {
@@ -14,6 +14,7 @@ import type { Transaction, UserProfile } from '../types';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 import clsx from 'clsx';
 import './Transactions.css';
+import { NoData } from '../components/NoData';
 
 export function Transactions() {
     const { t } = useTranslation();
@@ -69,12 +70,15 @@ export function Transactions() {
             return sortOrder === 'desc' ? -comparison : comparison;
         });
 
-    const groupTransactionsByDate = (txns: Transaction[]) => {
-        const groups: { [key: string]: Transaction[] } = {};
-        const today = new Date().toLocaleDateString();
-        const yesterday = new Date(Date.now() - 86400000).toLocaleDateString();
+    const groupedTransactions = useMemo(() => {
+        if (sortBy !== 'date') return null;
 
-        txns.forEach(txn => {
+        const groups: { [key: string]: Transaction[] } = {};
+        const now = new Date();
+        const today = now.toLocaleDateString();
+        const yesterday = new Date(now.getTime() - 86400000).toLocaleDateString();
+
+        sortedTransactions.forEach(txn => {
             const date = new Date(txn.date).toLocaleDateString();
             let label = date;
             if (date === today) label = t('common.today', { defaultValue: 'Today' });
@@ -88,9 +92,7 @@ export function Transactions() {
             date,
             items
         }));
-    };
-
-    const groupedTransactions = sortBy === 'date' ? groupTransactionsByDate(sortedTransactions) : null;
+    }, [sortedTransactions, sortBy, t]);
 
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
 
@@ -136,7 +138,8 @@ export function Transactions() {
                     <select
                         className="sort-select"
                         value={sortBy}
-                        onChange={(e) => setSortBy(e.target.value as any)}
+                        onChange={(e) => setSortBy(e.target.value as 'date' | 'amount' | 'description')}
+                        aria-label="Sort transactions"
                     >
                         <option value="date">{t('transactions.date', { defaultValue: 'Date' })}</option>
                         <option value="amount">{t('transactions.amount', { defaultValue: 'Amount' })}</option>
@@ -153,22 +156,18 @@ export function Transactions() {
 
             <div className="transactions-list">
                 {sortedTransactions.length === 0 ? (
-                    <div className="empty-state">
-                        <p>{t('dashboard.noTransactions')}</p>
-                    </div>
+                    <NoData
+                        icon={Receipt}
+                        title={t('transactions.emptyTitle', { defaultValue: 'No Transactions Found' })}
+                        description={t('transactions.emptyDesc', { defaultValue: 'Start tracking your money by adding your first income or expense.' })}
+                        actionLabel={t('transactions.addTransaction', { defaultValue: 'Add Transaction' })}
+                        onAction={handleAdd}
+                    />
                 ) : groupedTransactions ? (
                     groupedTransactions.map(group => (
                         <div key={group.date} className="date-group">
                             <div className="date-group-header">
                                 <span className="date-label">{group.date}</span>
-                                <div className="header-actions-wrapper mobile-only">
-                                    <button className="header-icon-btn" title="Refresh">
-                                        <RefreshCw size={16} />
-                                    </button>
-                                    <button className="header-icon-btn plus" title="Add" onClick={handleAdd}>
-                                        <Plus size={16} />
-                                    </button>
-                                </div>
                                 <span className="date-count">{group.items.length} {t('transactions.count', { count: group.items.length, defaultValue: group.items.length === 1 ? 'Transaction' : 'Transactions' })}</span>
                             </div>
                             {group.items.map(txn => (
@@ -232,7 +231,7 @@ function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDe
                     color: txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
                         ? CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].color
                         : 'inherit'
-                }}>
+                } as React.CSSProperties}>
                     {txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
                         ? CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].icon
                         : '💸'}

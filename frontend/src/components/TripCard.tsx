@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Trash2, Edit2, MapPin, Calendar } from 'lucide-react';
 import { Card } from './Card';
 import type { Trip } from '../types';
@@ -21,13 +21,15 @@ export function TripCard({ trip, spent, currencySymbol, onEdit, onDelete, onView
     const remaining = trip.budget - spent;
     const isOverBudget = remaining < 0;
 
+    // Fix: Move Date.now() to state to keep render pure
+    const [now] = useState(() => Date.now());
+
     const daysLeft = useMemo(() => {
-        const now = Date.now();
         const end = trip.endDate;
         if (now > end) return 0;
         const diff = end - now;
         return Math.ceil(diff / (1000 * 60 * 60 * 24));
-    }, [trip.endDate]);
+    }, [trip.endDate, now]);
 
     return (
         <Card className="relative group bg-gray-900 border-gray-800 hover:border-gray-700 transition-all">
@@ -35,12 +37,14 @@ export function TripCard({ trip, spent, currencySymbol, onEdit, onDelete, onView
                 <button
                     onClick={(e) => { e.stopPropagation(); onEdit(trip); }}
                     className="p-2 bg-gray-800 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700"
+                    aria-label="Edit Trip"
                 >
                     <Edit2 size={14} />
                 </button>
                 <button
-                    onClick={(e) => { e.stopPropagation(); trip.id && onDelete(trip.id); }}
+                    onClick={(e) => { e.stopPropagation(); if (trip.id) onDelete(trip.id); }}
                     className="p-2 bg-gray-800 rounded-lg text-red-400 hover:text-red-300 hover:bg-red-900/20"
+                    aria-label="Delete Trip"
                 >
                     <Trash2 size={14} />
                 </button>
