@@ -96,7 +96,7 @@ export function LoanModal({
             await onSave({
                 name: form.name.trim(),
                 bankName: form.bankName.trim(),
-                category: form.category as any,
+                category: form.category as Loan['category'],
                 totalAmount: total,
                 remainingAmount: remaining,
                 emiAmount: emi,
@@ -107,6 +107,7 @@ export function LoanModal({
             });
             onClose();
         } catch (err) {
+            console.error('Failed to save loan:', err);
             setError('Failed to save loan. Please try again.');
         } finally {
             setSubmitting(false);

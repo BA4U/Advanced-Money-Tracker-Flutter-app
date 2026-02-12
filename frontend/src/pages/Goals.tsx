@@ -76,8 +76,6 @@ export function Goals() {
     if (!user) return;
 
     let mounted = true;
-    setLoading(true);
-    setErrorMsg(null);
 
     // 1. Subscribe to goals immediately for real-time updates
     const unsubscribeGoals = subscribeToGoals(

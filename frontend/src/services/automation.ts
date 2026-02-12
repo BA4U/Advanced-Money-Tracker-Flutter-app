@@ -65,61 +65,78 @@ export function subscribeToRecurringTransactions(
 
 // --- Automation Logic ---
 
-export async function checkAndProcessRecurringTransactions(userId: string): Promise<string[]> {
+export async function checkAndProcessRecurringTransactions(
+    userId: string,
+    onError?: (error: Error) => void
+): Promise<string[]> {
     const processedItems: string[] = [];
     const now = Date.now();
 
-    // Get active recurring rules for THIS user
-    const q = query(
-        collection(db, RECURRING_COLLECTION),
-        where('userId', '==', userId),
-        where('active', '==', true)
-    );
+    try {
+        // Get active recurring rules for THIS user
+        const q = query(
+            collection(db, RECURRING_COLLECTION),
+            where('userId', '==', userId),
+            where('active', '==', true)
+        );
 
-    const snapshot = await getDocs(q);
-    const rules = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as RecurringTransaction));
+        const snapshot = await getDocs(q);
+        const rules = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as RecurringTransaction));
 
-    for (const rule of rules) {
-        // If due date is in the past or today
-        if (rule.nextDueDate <= now) {
+        for (const rule of rules) {
+            let currentNextDueDate = rule.nextDueDate;
+            let processedCount = 0;
+            const MAX_CATCH_UP = 50; // Safety break
 
-            // 1. Create the Transaction
-            const newTxn: Omit<Transaction, 'id' | 'userId'> = {
-                amount: rule.amount,
-                category: rule.category,
-                type: rule.type,
-                categoryType: rule.type === 'income' ? 'need' : 'need', // Default to 'need' for auto-expenses (must match CategoryType)
-                note: `(Auto) ${rule.description}`,
-                date: rule.nextDueDate // Use the due date as transaction date (even if late)
-            };
+            // Use a while loop to "catch up" if multiple dates were missed
+            while (currentNextDueDate <= now && processedCount < MAX_CATCH_UP) {
+                // 1. Create the Transaction
+                const newTxn: Omit<Transaction, 'id' | 'userId'> = {
+                    amount: rule.amount,
+                    category: rule.category,
+                    type: rule.type,
+                    // Fix: Income shouldn't be 'need', but Transaction type requires a CategoryType
+                    // We use 'savings' for income as a reasonable financial default if forced, 
+                    // or 'need' for expenses.
+                    categoryType: rule.type === 'income' ? 'savings' : 'need',
+                    note: `(Auto) ${rule.description}`,
+                    date: currentNextDueDate // Use the due date as transaction date
+                };
 
-            await addTransaction(rule.userId, newTxn);
-            processedItems.push(`${rule.description} (${rule.amount})`);
+                await addTransaction(rule.userId, newTxn);
+                processedItems.push(`${rule.description} (${rule.amount})`);
 
-            // 2. Calculate Next Due Date
-            const nextDate = new Date(rule.nextDueDate);
-
-            switch (rule.frequency) {
-                case 'daily':
-                    nextDate.setDate(nextDate.getDate() + 1);
-                    break;
-                case 'weekly':
-                    nextDate.setDate(nextDate.getDate() + 7);
-                    break;
-                case 'monthly':
-                    nextDate.setMonth(nextDate.getMonth() + 1);
-                    break;
-                case 'yearly':
-                    nextDate.setFullYear(nextDate.getFullYear() + 1);
-                    break;
+                // 2. Calculate Next Due Date
+                const nextDate = new Date(currentNextDueDate);
+                switch (rule.frequency) {
+                    case 'daily':
+                        nextDate.setDate(nextDate.getDate() + 1);
+                        break;
+                    case 'weekly':
+                        nextDate.setDate(nextDate.getDate() + 7);
+                        break;
+                    case 'monthly':
+                        nextDate.setMonth(nextDate.getMonth() + 1);
+                        break;
+                    case 'yearly':
+                        nextDate.setFullYear(nextDate.getFullYear() + 1);
+                        break;
+                }
+                currentNextDueDate = nextDate.getTime();
+                processedCount++;
             }
 
-            // 3. Update the Rule
-            await updateRecurringTransaction(rule.id!, {
-                nextDueDate: nextDate.getTime(),
-                lastProcessed: Date.now()
-            });
+            // 3. Update the Rule if it was processed
+            if (processedCount > 0) {
+                await updateRecurringTransaction(rule.id!, {
+                    nextDueDate: currentNextDueDate,
+                    lastProcessed: Date.now()
+                });
+            }
         }
+    } catch (error) {
+        console.error("Error processing recurring transactions:", error);
+        if (onError) onError(error as Error);
     }
 
     return processedItems;

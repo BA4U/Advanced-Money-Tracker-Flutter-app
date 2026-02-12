@@ -68,6 +68,26 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
     return null;
 }
 
+export function subscribeToUserProfile(
+    userId: string,
+    onNext: (profile: UserProfile) => void,
+    onError?: (error: Error) => void
+): Unsubscribe {
+    const userRef = doc(db, USERS_COLLECTION, userId);
+    return onSnapshot(userRef, (doc) => {
+        if (doc.exists()) {
+            const data = doc.data();
+            onNext({
+                ...data,
+                currency: data.currency || 'INR'
+            } as UserProfile);
+        }
+    }, (error) => {
+        console.error("Error subscribing to user profile:", error);
+        if (onError) onError(error as Error);
+    });
+}
+
 // ==================== TRANSACTIONS ====================
 
 export async function addTransaction(

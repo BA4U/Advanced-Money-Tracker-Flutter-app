@@ -18,19 +18,19 @@ import { StreakCard } from '../components/StreakCard';
 import {
     addTransaction,
     getCategoryTypeBreakdown,
-    getUserProfile,
     getCurrencySymbol,
     getProjectedEOMBalance,
     subscribeToTransactions,
     calculateBalance,
     subscribeToCategories,
-    calculateNoSpendStreak
+    calculateNoSpendStreak,
+    subscribeToUserProfile
 } from '../services/firestore';
 import {
     checkAndProcessRecurringTransactions,
     getRecurringTransactions
 } from '../services/automation';
-import { getGoals } from '../services/goals';
+import { subscribeToGoals } from '../services/goals';
 import { checkBudgetAlerts } from '../services/budgetMonitor';
 
 import type { Transaction, UserProfile, RecurringTransaction, Goal, Category } from '../types';
@@ -122,24 +122,19 @@ export function Dashboard() {
     useEffect(() => {
         if (!user) return;
 
-        // Fetch user profile for currency settings
-        getUserProfile(user.uid).then(setUserProfile);
-
         // Fetch recurring rules for Analytics
         getRecurringTransactions(user.uid).then(setRecurringRules);
 
         // Run automation check
         checkAndProcessRecurringTransactions(user.uid).then(processed => {
             if (processed.length > 0) {
-                // Ideally show a toast here
                 console.log('Processed recurring transactions:', processed);
             }
         });
 
-        // Fetch goals
-        getGoals(user.uid).then(setGoals);
-
-        // Subscribe to categories for budget monitoring
+        // Subscriptions
+        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
+        const unsubGoals = subscribeToGoals(user.uid, setGoals);
         const unsubCategories = subscribeToCategories(user.uid, setCategories);
 
         const unsubTxns = subscribeToTransactions(user.uid, (txns: Transaction[]) => {
@@ -149,6 +144,8 @@ export function Dashboard() {
         });
 
         return () => {
+            unsubProfile();
+            unsubGoals();
             unsubCategories();
             unsubTxns();
         };

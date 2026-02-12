@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
     Plus,
@@ -19,8 +20,8 @@ import {
 import { Card } from '../components/Card';
 import { NoData } from '../components/NoData';
 import { useAuth } from '../hooks/useAuth';
-import { subscribeToLoans, deleteLoan, getUserProfile, getCurrencySymbol, subscribeToTransactions, addLoan, updateLoan } from '../services/firestore';
-import { getGoals } from '../services/goals';
+import { subscribeToLoans, deleteLoan, getCurrencySymbol, subscribeToTransactions, addLoan, updateLoan, subscribeToUserProfile } from '../services/firestore';
+import { subscribeToGoals } from '../services/goals';
 import { subscribeToRecurringTransactions } from '../services/automation';
 import { getFinancialAdvice } from '../services/gemini';
 import { LoanModal } from '../components/LoanModal';
@@ -29,7 +30,7 @@ import ReactMarkdown from 'react-markdown';
 import type { Loan, UserProfile, Transaction, Goal, RecurringTransaction } from '../types';
 import './Loans.css';
 
-const CATEGORY_ICONS: Record<string, any> = {
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
     'Housing': Home,
     'Vehicle': Car,
     'Education': GraduationCap,
@@ -66,14 +67,15 @@ export function Loans() {
 
         const unsubTxns = subscribeToTransactions(user.uid, setTransactions);
         const unsubRecurring = subscribeToRecurringTransactions(user.uid, setRecurring);
-
-        getUserProfile(user.uid).then(setUserProfile);
-        getGoals(user.uid).then(setGoals);
+        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
+        const unsubGoals = subscribeToGoals(user.uid, setGoals);
 
         return () => {
             unsubLoans();
             unsubTxns();
             unsubRecurring();
+            unsubProfile();
+            unsubGoals();
         };
     }, [user]);
 

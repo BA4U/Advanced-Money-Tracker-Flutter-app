@@ -71,7 +71,7 @@ export const getGoals = async (userId: string): Promise<Goal[]> => {
 export function subscribeToGoals(
     userId: string,
     onNext: (goals: Goal[]) => void,
-    onError?: (error: any) => void
+    onError?: (error: Error) => void
 ): () => void {
     const q = query(
         collection(db, GOALS_COLLECTION),
