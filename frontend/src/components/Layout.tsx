@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
 import { useAuth } from '../hooks/useAuth';
+import { APP_VERSION } from '../version';
 import clsx from 'clsx';
 import './Layout.css';
 
@@ -94,6 +95,9 @@ export function Layout() {
                             <p className="user-name">{user?.displayName || 'User'}</p>
                             <p className="user-email">{user?.email}</p>
                         </div>
+                    </div>
+                    <div className="app-version-display">
+                        <span>v{APP_VERSION}</span>
                     </div>
                     <button className="logout-btn" onClick={handleLogout}>
                         <LogOut size={20} />

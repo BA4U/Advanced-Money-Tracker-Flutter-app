@@ -147,6 +147,17 @@
     text-overflow: ellipsis;
 }
 
+.app-version-display {
+    padding: 2px 8px;
+    font-size: 0.7rem;
+    color: var(--color-text-muted);
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 4px;
+    align-self: flex-start;
+    margin-left: var(--spacing-sm);
+    opacity: 0.6;
+}
+
 .logout-btn {
     display: flex;
     align-items: center;
