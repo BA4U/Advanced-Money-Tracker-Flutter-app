@@ -11,8 +11,11 @@ export interface WorkspaceMember {
     userId: string;
     email: string;
     displayName?: string;
+    invitedBy?: string;
+    invitedByName?: string;
     role: WorkspaceRole;
     joinedAt: number;
+    status?: 'pending' | 'accepted';
     permissions?: WorkspacePermissions;
 }
 
@@ -37,6 +40,12 @@ export interface Invitation {
     used?: boolean;
     expiresAt?: number;
     createdAt: number;
+}
+
+export interface ResolvedInvitee {
+    uid: string;
+    email: string;
+    displayName: string;
 }
 
 // Permission helpers

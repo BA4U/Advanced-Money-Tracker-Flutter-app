@@ -2,12 +2,7 @@
   max-width: 1200px;
   margin: 0 auto;
   color: var(--color-text);
-}
-
-@media (min-width: 768px) {
-  .goals-page {
-    padding: var(--spacing-md);
-  }
+  padding: 0;
 }
 
 /* Header */
@@ -16,8 +11,8 @@
   flex-direction: row;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
+  gap: 1rem;
+  margin-bottom: 2rem;
   flex-wrap: wrap;
 }
 

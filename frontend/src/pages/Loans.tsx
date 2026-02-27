@@ -40,6 +40,15 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
     'Other': CreditCard
 };
 
+const LOAN_TAG_COLORS: Record<string, string> = {
+    'Housing': '#3688FB',
+    'Vehicle': '#10B981',
+    'Education': '#8B5CF6',
+    'Personal': '#F59E0B',
+    'Business': '#EC4899',
+    'Other': '#6B7280'
+};
+
 export function Loans() {
     const { t } = useTranslation();
     const { user } = useAuth();
@@ -234,8 +243,20 @@ export function Loans() {
                                         <Icon size={24} />
                                     </div>
                                     <div className="loan-details">
-                                        <h3>{loan.name}</h3>
-                                        <p>{loan.bankName} • {loan.category}</p>
+                                        <div className="loan-name-row">
+                                            <h3>{loan.name}</h3>
+                                            <span 
+                                                className="loan-type-tag"
+                                                style={{
+                                                    background: `${LOAN_TAG_COLORS[loan.category] || LOAN_TAG_COLORS['Other']}22`,
+                                                    color: LOAN_TAG_COLORS[loan.category] || LOAN_TAG_COLORS['Other'],
+                                                    borderColor: LOAN_TAG_COLORS[loan.category] || LOAN_TAG_COLORS['Other']
+                                                }}
+                                            >
+                                                {loan.category}
+                                            </span>
+                                        </div>
+                                        <p>{loan.bankName}</p>
                                     </div>
                                 </div>
                                 <div className="loan-stats">

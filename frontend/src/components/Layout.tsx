@@ -12,7 +12,6 @@ import {
     Repeat,
     ClipboardList,
     MessageSquare,
-    CalendarDays,
     Settings as SettingsIcon,
     Landmark,
 } from 'lucide-react';
@@ -44,7 +43,6 @@ export function Layout() {
         { icon: Repeat, label: t('nav.automation'), path: '/scheduled' },
         { icon: Target, label: t('nav.goals'), path: '/goals' },
         { icon: ClipboardList, label: t('nav.reports'), path: '/reports' },
-        { icon: CalendarDays, label: 'Calendar', path: '/calendar' },
         { icon: Landmark, label: t('loans.title', { defaultValue: 'Loans & EMI' }), path: '/loans' },
         { icon: MessageSquare, label: t('nav.aiCoach'), path: '/ai-coach' },
         { icon: SettingsIcon, label: t('nav.settings'), path: '/settings' },

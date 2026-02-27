@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Plus, ChevronDown, Check, Building2 } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import './WorkspaceSwitcher.css';
 
 export function WorkspaceSwitcher() {
+    const { user } = useAuth();
     const {
         workspaces,
         activeWorkspace,
         switchWorkspace,
         createWorkspace,
-        loading,
-        currentUserRole
+        loading
     } = useWorkspace();
     const [isOpen, setIsOpen] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
@@ -32,6 +33,14 @@ export function WorkspaceSwitcher() {
     }
 
     if (workspaces.length === 0) return null;
+
+    const getWorkspaceRoleLabel = (workspace: { ownerId: string; members: Record<string, { role?: string }> }) => {
+        if (!user) return 'Member';
+        if (workspace.ownerId === user.uid) return 'Owner';
+        const role = workspace.members?.[user.uid]?.role || workspace.members?.[user.email || '']?.role;
+        if (!role) return 'Member';
+        return role.charAt(0).toUpperCase() + role.slice(1);
+    };
 
     const handleCreate = async () => {
         if (newName.trim()) {
@@ -75,11 +84,7 @@ export function WorkspaceSwitcher() {
                             </div>
                             <div className="workspace-info">
                                 <span className="workspace-name">{ws.name}</span>
-                                <span className="workspace-role">
-                                    {ws.ownerId === activeWorkspace?.ownerId && ws.id === activeWorkspace?.id
-                                        ? currentUserRole
-                                        : 'Member'}
-                                </span>
+                                <span className="workspace-role">{getWorkspaceRoleLabel(ws)}</span>
                             </div>
                             {ws.id === activeWorkspace?.id && <Check size={14} className="workspace-active-check" />}
                         </button>

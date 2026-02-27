@@ -139,6 +139,29 @@
     color: #6b7280;
 }
 
+.invite-accept-btn {
+    margin-top: 0.6rem;
+    border: 1px solid rgba(54, 136, 251, 0.4);
+    background: rgba(54, 136, 251, 0.15);
+    color: #cfe3ff;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 0.35rem 0.65rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.invite-accept-btn:hover:not(:disabled) {
+    background: rgba(54, 136, 251, 0.25);
+    color: #ffffff;
+}
+
+.invite-accept-btn:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
 .unread-dot {
     width: 8px;
     height: 8px;

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
@@ -9,14 +10,23 @@ import { InviteTeamModal } from '../components/InviteTeamModal';
 import { getUserProfile, updateUserProfile, createUserProfile } from '../services/firestore';
 import { updateProfile } from 'firebase/auth';
 import { useToast } from '../contexts/ToastContext';
-import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3 } from 'lucide-react';
+import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield } from 'lucide-react';
 import './Settings.css';
 import type { UserProfile } from '../types';
+import type { Workspace } from '../types/workspace';
 
 export function Settings() {
     const { t, i18n } = useTranslation();
+    const location = useLocation();
     const { user } = useAuth();
-    const { activeWorkspace, isOwner, currentUserRole, invitedWorkspaces } = useWorkspace();
+    const {
+        activeWorkspace,
+        isOwner,
+        currentUserRole,
+        invitedWorkspaces,
+        pendingInvitedWorkspaces,
+        acceptWorkspaceInvitation
+    } = useWorkspace();
     const [, setProfile] = useState<UserProfile | null>(null);
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
@@ -28,6 +38,7 @@ export function Settings() {
     const [loading, setLoading] = useState(false);
     const [saved, setSaved] = useState(false);
     const [showInviteModal, setShowInviteModal] = useState(false);
+    const [acceptingWorkspaceId, setAcceptingWorkspaceId] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -128,6 +139,7 @@ export function Settings() {
     const getRoleIcon = (role: string) => {
         switch (role) {
             case 'owner': return <Crown size={14} />;
+            case 'admin': return <Shield size={14} />;
             case 'editor': return <Edit3 size={14} />;
             case 'viewer': return <Eye size={14} />;
             default: return null;
@@ -137,11 +149,50 @@ export function Settings() {
     const getRoleLabel = (role: string) => {
         switch (role) {
             case 'owner': return 'Owner';
+            case 'admin': return 'Admin';
             case 'editor': return 'Editor';
             case 'viewer': return 'Viewer';
             default: return 'Unknown';
         }
     };
+
+    const getWorkspaceRole = (workspace: Workspace) => {
+        if (!user) return 'viewer';
+        return workspace.members?.[user.uid]?.role
+            || workspace.members?.[user.email || '']?.role
+            || 'viewer';
+    };
+
+    const getWorkspaceMember = (workspace: Workspace) => {
+        if (!user) return null;
+        return workspace.members?.[user.uid] || workspace.members?.[user.email || ''] || null;
+    };
+
+    const getInviterName = (workspace: Workspace) => {
+        const member = getWorkspaceMember(workspace);
+        return member?.invitedByName || 'Workspace owner';
+    };
+
+    const handleAcceptInvitation = async (workspaceId: string) => {
+        try {
+            setAcceptingWorkspaceId(workspaceId);
+            await acceptWorkspaceInvitation(workspaceId);
+            showToast('Invitation accepted. You can now switch to this workspace.', 'success');
+        } catch (error) {
+            console.error('Failed to accept invitation:', error);
+            showToast('Failed to accept invitation. Please try again.', 'error');
+        } finally {
+            setAcceptingWorkspaceId(null);
+        }
+    };
+
+    useEffect(() => {
+        const params = new URLSearchParams(location.search);
+        const inviteWorkspaceId = params.get('inviteWorkspace');
+        if (!inviteWorkspaceId || !pendingInvitedWorkspaces.some(ws => ws.id === inviteWorkspaceId)) return;
+        if (acceptingWorkspaceId) return;
+        handleAcceptInvitation(inviteWorkspaceId);
+    }, [location.search, pendingInvitedWorkspaces]);
 
     return (
         <div className="settings-page">
@@ -159,31 +210,36 @@ export function Settings() {
                 <div className="settings-main">
                     <Card className="settings-card profile-card">
                         <div className="profile-header">
-                            <div className="profile-avatar-wrapper" onClick={() => fileInputRef.current?.click()}>
-                                {photoURL ? (
-                                    <img src={photoURL} alt="Profile" className="profile-avatar-img" />
-                                ) : (
-                                    <div className="profile-avatar-placeholder">
-                                        {displayName ? displayName.charAt(0).toUpperCase() : 'U'}
+                            <div className="profile-avatar-section">
+                                <div className="profile-avatar-wrapper" onClick={() => fileInputRef.current?.click()}>
+                                    {photoURL ? (
+                                        <img src={photoURL} alt="Profile" className="profile-avatar-img" />
+                                    ) : (
+                                        <div className="profile-avatar-placeholder">
+                                            {displayName ? displayName.charAt(0).toUpperCase() : 'U'}
+                                        </div>
+                                    )}
+                                    <div className="avatar-edit-overlay">
+                                        <Edit3 size={14} />
                                     </div>
-                                )}
-                                <div className="avatar-edit-overlay">📷</div>
-                            </div>
-                            <input
-                                type="file"
-                                ref={fileInputRef}
-                                className="hidden-file-input"
-                                accept="image/*"
-                                onChange={handleFileChange}
-                                title="Change Profile Picture"
-                            />
-                            <div className="profile-info">
-                                <Input
-                                    value={displayName}
-                                    onChange={(e) => setDisplayName(e.target.value)}
-                                    placeholder="Your name"
-                                    className="name-input"
+                                </div>
+                                <input
+                                    type="file"
+                                    ref={fileInputRef}
+                                    className="hidden-file-input"
+                                    accept="image/*"
+                                    onChange={handleFileChange}
                                 />
+                            </div>
+                            <div className="profile-info">
+                                <div className="profile-name-row">
+                                    <Input
+                                        value={displayName}
+                                        onChange={(e) => setDisplayName(e.target.value)}
+                                        placeholder="Your name"
+                                        className="name-input"
+                                    />
+                                </div>
                                 <span className="profile-email">{user?.email}</span>
                             </div>
                         </div>
@@ -310,6 +366,40 @@ export function Settings() {
                                         <div key={ws.id} className="invited-item">
                                             <Building2 size={14} />
                                             <span>{ws.name}</span>
+                                            <span className="workspace-role-chip">{getRoleLabel(getWorkspaceRole(ws))}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </Card>
+                    )}
+
+                    {pendingInvitedWorkspaces.length > 0 && (
+                        <Card className="settings-card">
+                            <div className="settings-section">
+                                <div className="section-header">
+                                    <UserPlus size={20} />
+                                    <h3>Pending Invitations</h3>
+                                </div>
+                                <div className="invited-list">
+                                    {pendingInvitedWorkspaces.map(ws => (
+                                        <div key={ws.id} className="invited-item">
+                                            <div className="invited-item-meta">
+                                                <div className="invited-item-title">
+                                                    <Building2 size={14} />
+                                                    <span>{ws.name}</span>
+                                                </div>
+                                                <span className="invited-by">Invited by {getInviterName(ws)}</span>
+                                            </div>
+                                            <span className="workspace-role-chip">{getRoleLabel(getWorkspaceRole(ws))}</span>
+                                            <Button
+                                                size="sm"
+                                                variant="primary"
+                                                onClick={() => ws.id && handleAcceptInvitation(ws.id)}
+                                                disabled={acceptingWorkspaceId === ws.id}
+                                            >
+                                                {acceptingWorkspaceId === ws.id ? 'Accepting...' : 'Accept'}
+                                            </Button>
                                         </div>
                                     ))}
                                 </div>

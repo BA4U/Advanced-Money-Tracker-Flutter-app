@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Pencil, Trash2, ArrowUpDown, ArrowUp, ArrowDown, MoreVertical, Receipt } from 'lucide-react';
+import { Plus, Pencil, Trash2, ArrowUpDown, ArrowUp, ArrowDown, Receipt } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Button } from '../components/Button';
@@ -28,7 +28,6 @@ export function Transactions() {
     const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
     const [sortBy, setSortBy] = useState<'date' | 'amount' | 'description'>('date');
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
-    const [activeTxnId, setActiveTxnId] = useState<string | null>(null);
 
     useEffect(() => {
         if (!user) return;
@@ -178,8 +177,7 @@ export function Transactions() {
                                     key={txn.id}
                                     txn={txn}
                                     currencySymbol={currencySymbol}
-                                    isActive={activeTxnId === txn.id}
-                                    onToggle={() => setActiveTxnId(activeTxnId === txn.id ? null : txn.id!)}
+                                    isActive={false}
                                     onEdit={() => handleEdit(txn)}
                                     onDelete={() => handleDelete(txn.id!)}
                                 />
@@ -192,8 +190,7 @@ export function Transactions() {
                             key={txn.id}
                             txn={txn}
                             currencySymbol={currencySymbol}
-                            isActive={activeTxnId === txn.id}
-                            onToggle={() => setActiveTxnId(activeTxnId === txn.id ? null : txn.id!)}
+                            isActive={false}
                             onEdit={() => handleEdit(txn)}
                             onDelete={() => handleDelete(txn.id!)}
                         />
@@ -216,13 +213,12 @@ export function Transactions() {
 interface TransactionItemProps {
     txn: Transaction;
     currencySymbol: string;
-    isActive: boolean;
-    onToggle: () => void;
+    isActive?: boolean;
     onEdit: () => void;
     onDelete: () => void;
 }
 
-function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDelete }: TransactionItemProps) {
+function TransactionItem({ txn, currencySymbol, isActive, onEdit, onDelete }: TransactionItemProps) {
 
     return (
         <div className={clsx('transaction-row', isActive && 'active')}>
@@ -242,7 +238,21 @@ function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDe
             </div>
 
             <div className="txn-info-section">
-                <span className="main-text">{txn.category}</span>
+                <div className="txn-name-row">
+                    <span className="main-text">{txn.category}</span>
+                    {txn.categoryType && txn.type === 'expense' && (
+                        <span 
+                            className="category-tag"
+                            style={{
+                                background: `${CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.color}22`,
+                                color: CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.color,
+                                borderColor: CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.color
+                            }}
+                        >
+                            {txn.categoryType}
+                        </span>
+                    )}
+                </div>
                 <span className="sub-text">{txn.note || 'No note'}</span>
             </div>
 
@@ -264,19 +274,6 @@ function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDe
                 <button className="action-icon-btn delete" onClick={() => onDelete()} title="Delete">
                     <Trash2 size={18} />
                 </button>
-            </div>
-
-            {/* Mobile Actions (Ellipsis) */}
-            <div className="txn-actions-mobile mobile-only">
-                <button className="ellipsis-btn" onClick={onToggle} title="Actions">
-                    <MoreVertical size={20} />
-                </button>
-                {isActive && (
-                    <div className="mobile-action-menu">
-                        <button onClick={(e) => { e.stopPropagation(); onEdit(); }}>Edit</button>
-                        <button className="delete" onClick={(e) => { e.stopPropagation(); onDelete(); }}>Delete</button>
-                    </div>
-                )}
             </div>
         </div>
     );

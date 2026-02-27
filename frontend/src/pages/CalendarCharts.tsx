@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Card } from '../components/Card';
-import { TrendingUp, AlertCircle, Lightbulb } from 'lucide-react';
+import { TrendingUp } from 'lucide-react';
 import type { Transaction } from '../types';
 import './CalendarCharts.css';
 
@@ -84,10 +84,10 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
     // 2. SVG Area Chart points with Smoothing
     const { pathData, lineData, gridLines, activeColor, points } = useMemo(() => {
         const width = 1000;
-        const height = 220;
-        const paddingLeft = 50; // Reduced for mobile
-        const paddingBottom = 35;
-        const paddingTop = 20;
+        const height = 250;
+        const paddingLeft = 55;
+        const paddingBottom = 40;
+        const paddingTop = 25;
         const chartWidth = width - paddingLeft - 20;
         const chartHeight = height - paddingTop - paddingBottom;
 
@@ -143,51 +143,6 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
         }
     }, [timeRange, dailyData.length]);
 
-    // Financial Tips Logic
-    const tips = useMemo(() => {
-        const start = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
-        const end = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0, 23, 59, 59);
-
-        const monthTxns = transactions.filter(t => {
-            const d = new Date(t.date);
-            return d >= start && d <= end;
-        });
-
-        const totalExpense = monthTxns
-            .filter(t => t.type === 'expense')
-            .reduce((sum, t) => sum + t.amount, 0);
-
-        const investmentTotal = monthTxns
-            .filter(t => t.categoryType === 'investment')
-            .reduce((sum, t) => sum + t.amount, 0);
-
-        const items = [];
-        if (investmentTotal < totalExpense * 0.1 && totalExpense > 0) {
-            items.push({
-                icon: TrendingUp,
-                title: "Boost Investments",
-                text: "Your current investments are below 10% of spending. Try to automate a small transfer to your portfolio this week.",
-                color: "#10B981"
-            });
-        }
-        if (totalExpense > 50000) {
-            items.push({
-                icon: AlertCircle,
-                title: "High Spend Alert",
-                text: "You've crossed significant spending thresholds this month. Review your 'Wants' category to find potential savings.",
-                color: "#F59E0B"
-            });
-        }
-        items.push({
-            icon: Lightbulb,
-            title: "Smart Tip",
-            text: "Tracking daily helps reduce impulsive buys by 15% on average. Great job staying consistent!",
-            color: "#3688FB"
-        });
-
-        return items;
-    }, [transactions, currentDate]);
-
     return (
         <div className="calendar-charts-section">
             <Card className="chart-card wide-card">
@@ -227,10 +182,10 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                 </div>
 
                 <div className="trend-chart-container" onClick={() => setSelectedDay(null)}>
-                    <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="area-chart">
+                    <svg viewBox="0 0 1000 250" preserveAspectRatio="xMidYMid meet" className="area-chart">
                         <defs>
                             <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor={activeColor} stopOpacity="0.2" />
+                                <stop offset="0%" stopColor={activeColor} stopOpacity="0.25" />
                                 <stop offset="100%" stopColor={activeColor} stopOpacity="0" />
                             </linearGradient>
                             <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
@@ -252,7 +207,7 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                             d={lineData}
                             fill="none"
                             stroke={activeColor}
-                            strokeWidth="3"
+                            strokeWidth="4"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                             style={{ filter: 'url(#glow)' }}
@@ -274,7 +229,7 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                                     <circle
                                         cx={p.x}
                                         cy={p.y}
-                                        r={selectedDay === i ? "6" : "4"}
+                                        r={selectedDay === i ? "8" : "5"}
                                         fill={selectedDay === i ? activeColor : "white"}
                                         stroke={activeColor}
                                         strokeWidth="2"
@@ -318,26 +273,6 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                     </div>
                 </div>
             </Card>
-
-            <div className="side-column">
-                <Card className="tips-card">
-                    <div className="tips-header">
-                        <TrendingUp size={18} />
-                        <h4>Financial Intelligence</h4>
-                    </div>
-                    <div className="tips-list">
-                        {tips.map((tip, i) => (
-                            <div key={i} className="tip-item" style={{ borderLeftColor: tip.color }}>
-                                <tip.icon size={16} />
-                                <div className="tip-content">
-                                    <h6>{tip.title}</h6>
-                                    <p>{tip.text}</p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </Card>
-            </div>
         </div>
     );
 }

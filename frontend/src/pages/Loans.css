@@ -2,6 +2,7 @@
     max-width: 1200px;
     margin: 0 auto;
     color: var(--color-text);
+    padding: 0;
 }
 
 .loans-header {
@@ -9,17 +10,17 @@
     flex-direction: row;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--spacing-lg);
-    margin-bottom: var(--spacing-xl);
+    gap: 1.5rem;
+    margin-bottom: 2rem;
     flex-wrap: wrap;
 }
 
 .loans-title h1 {
     margin: 0;
-    font-size: 2.25rem;
+    font-size: 2rem;
     line-height: 1.1;
     font-weight: 700;
-    color: var(--color-primary);
+    color: var(--color-text);
 }
 
 .loans-title p {
@@ -351,6 +352,25 @@
     margin: 2px 0 0 0;
     font-size: 0.85rem;
     color: var(--color-text-muted);
+}
+
+.loan-name-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.loan-type-tag {
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 0.35rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid;
+    letter-spacing: 0.5px;
+    box-shadow: 0 0 3px currentColor;
+    margin-left: 0.5rem;
 }
 
 .loan-stats {

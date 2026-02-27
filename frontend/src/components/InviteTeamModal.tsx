@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { X, Eye, Edit3, Shield, Loader2 } from 'lucide-react';
 import { Button } from './Button';
 import { Input } from './Input';
@@ -18,7 +18,7 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
     const { user } = useAuth();
     const { showToast } = useToast();
 
-    const [email, setEmail] = useState('');
+    const [memberName, setMemberName] = useState('');
     const [role, setRole] = useState<WorkspaceRole>('editor');
     const [permissions, setPermissions] = useState<WorkspacePermissions>({
         transactions: true,
@@ -31,23 +31,48 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
     const handleInvite = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        if (!email.trim() || !activeWorkspace) return;
-
-        if (email.trim().toLowerCase() === user?.email?.toLowerCase()) {
-            showToast('You cannot invite yourself to your own workspace.', 'warning');
-            return;
-        }
+        if (!memberName.trim() || !activeWorkspace) return;
 
         setLoading(true);
         try {
-            await addMember(activeWorkspace.id!, email.trim(), role, permissions);
-            showToast(`Invitation sent to ${email}`, 'success');
+            const invitee = await addMember(activeWorkspace.id!, memberName.trim(), role, permissions);
+
+            // Try to send an email invitation using EmailJS
+            if (import.meta.env.VITE_EMAILJS_SERVICE_ID && import.meta.env.VITE_EMAILJS_TEMPLATE_ID) {
+                try {
+                    const emailjs = await import('@emailjs/browser');
+                    const inviteTitle = `${invitee.displayName}, you are invited to join ${activeWorkspace.name}`;
+                    await emailjs.default.send(
+                        import.meta.env.VITE_EMAILJS_SERVICE_ID,
+                        import.meta.env.VITE_EMAILJS_TEMPLATE_ID,
+                        {
+                            to_email: invitee.email,
+                            to_name: invitee.displayName,
+                            invitee_name: invitee.displayName,
+                            subject: inviteTitle,
+                            email_subject: inviteTitle,
+                            invite_title: inviteTitle,
+                            workspace_name: activeWorkspace.name,
+                            role: role,
+                            inviter_name: user?.displayName || user?.email || 'A team member',
+                            invite_link: window.location.origin
+                        },
+                        import.meta.env.VITE_EMAILJS_PUBLIC_KEY
+                    );
+                } catch (emailError) {
+                    console.error('Failed to send email:', emailError);
+                    showToast('Member added but failed to send email notification.', 'warning');
+                }
+            }
+
+            showToast(`Invitation sent to ${memberName}`, 'success');
             onClose();
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Error sending invite:', error);
-            const errorMessage = error.code === 'permission-denied'
+            const errorObj = error as { code?: string; message?: string };
+            const errorMessage = errorObj.code === 'permission-denied'
                 ? 'Permission denied. You might not have access to manage this workspace.'
-                : error.message || 'Failed to send invite. Please try again.';
+                : errorObj.message || 'Failed to send invite. Please try again.';
             showToast(errorMessage, 'error');
         } finally {
             setLoading(false);
@@ -72,13 +97,13 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
                 <form onSubmit={handleInvite} className="invite-form-container">
                     <div className="input-wrapper">
                         <label className="input-label flex items-center gap-2">
-                            <span className="text-blue-400">✉</span> EMAIL ADDRESS
+                            <span className="text-blue-400">#</span> MEMBER NAME
                         </label>
                         <Input
-                            type="email"
-                            placeholder="colleague@email.com"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
+                            type="text"
+                            placeholder="Exact display name (e.g., Amit Sharma)"
+                            value={memberName}
+                            onChange={(e) => setMemberName(e.target.value)}
                             className="bg-gray-800/50"
                             required
                         />
@@ -158,7 +183,7 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
                         <Button type="button" variant="ghost" onClick={onClose} className="px-8 border border-white/10 text-white rounded-lg">
                             Cancel
                         </Button>
-                        <Button type="submit" variant="primary" disabled={loading || !email.trim()} className="px-8 rounded-lg">
+                        <Button type="submit" variant="primary" disabled={loading || !memberName.trim()} className="px-8 rounded-lg">
                             {loading ? <Loader2 className="animate-spin" size={20} /> : 'Send Invite'}
                         </Button>
                     </div>

@@ -14,45 +14,28 @@ service cloud.firestore {
     }
 
     // Helper: User has access to the workspace
-    // The collection documents store the workspace ID in the `userId` field.
     function hasWorkspaceAccess(workspaceId, requiredRole) {
-      // Direct personal workspace access
       let isPersonal = request.auth.uid == workspaceId;
-      
-      // If it's your own personal workspace, you are admin
-      if (isPersonal) return true;
+      let workspace = isPersonal ? null : get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
+      let role = isPersonal ? 'owner' : (
+        workspace == null ? null : (
+          workspace.ownerId == request.auth.uid ? 'owner' : (
+            workspace.members != null ? (
+              request.auth.uid in workspace.members ? workspace.members[request.auth.uid].role : (
+                request.auth.token.email != null && request.auth.token.email in workspace.members ? workspace.members[request.auth.token.email].role : null
+              )
+            ) : null
+          )
+        )
+      );
 
-      // Otherwise, lookup the workspace document
-      let workspace = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
-      
-      if (workspace == null) return false;
-      if (workspace.ownerId == request.auth.uid) return true;
-      
-      // Check membership by email or uid
-      let memberStrEmail = request.auth.token.email;
-      let memberStrUid = request.auth.uid;
-      
-      let role = null;
-      if (workspace.members != null) {
-        if (workspace.members[memberStrEmail] != null) {
-          role = workspace.members[memberStrEmail].role;
-        } else if (workspace.members[memberStrUid] != null) {
-          role = workspace.members[memberStrUid].role;
-        }
-      }
-
-      if (role == null) return false;
-      
-      if (requiredRole == 'admin') {
-        return role == 'admin';
-      }
-      if (requiredRole == 'editor') {
-         return role == 'admin' || role == 'editor';
-      }
-      if (requiredRole == 'viewer') {
-         return role == 'admin' || role == 'editor' || role == 'viewer';
-      }
-      return false;
+      return (role == 'owner' || role == 'admin') ? true : (
+        requiredRole == 'admin' ? false : (
+          requiredRole == 'editor' ? (role == 'editor') : (
+            requiredRole == 'viewer' ? (role == 'editor' || role == 'viewer') : false
+          )
+        )
+      );
     }
 
     // Users collection
@@ -119,7 +102,9 @@ service cloud.firestore {
     match /workspaces/{workspaceId} {
       allow read: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'viewer');
       allow create: if isSignedIn();
-      allow update: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'admin');
+      allow update: if isSignedIn()
+                    && resource.data.ownerId == request.auth.uid
+                    && request.resource.data.ownerId == resource.data.ownerId;
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
     

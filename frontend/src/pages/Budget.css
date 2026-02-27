@@ -1,22 +1,26 @@
 .budget-page {
     max-width: 1200px;
     margin: 0 auto;
+    padding: 0;
 }
 
-@media (max-width: 768px) {
-    .budget-page {
-        padding: var(--spacing-sm);
-    }
+.page-header {
+    margin-bottom: 2rem;
+}
+
+.page-header h1 {
+    color: var(--color-text);
 }
 
 .categories-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: var(--spacing-lg);
+    gap: 1.5rem;
+    margin-top: 1.5rem;
 }
 
 .category-card {
-    padding: var(--spacing-lg);
+    padding: 1.5rem;
 }
 
 .category-header {

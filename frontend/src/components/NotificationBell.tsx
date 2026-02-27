@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useToast } from '../contexts/ToastContext';
 import {
     getUserNotifications,
     markNotificationAsRead,
@@ -13,10 +15,13 @@ import './NotificationBell.css';
 
 export function NotificationBell() {
     const { user } = useAuth();
+    const { acceptWorkspaceInvitation, switchWorkspace } = useWorkspace();
+    const { showToast } = useToast();
     const navigate = useNavigate();
     const [isOpen, setIsOpen] = useState(false);
     const [notifications, setNotifications] = useState<Notification[]>([]);
     const [unreadCount, setUnreadCount] = useState(0);
+    const [acceptingNotificationId, setAcceptingNotificationId] = useState<string | null>(null);
     const dropdownRef = useRef<HTMLDivElement>(null);
 
     // Close dropdown when clicking outside
@@ -45,6 +50,38 @@ export function NotificationBell() {
             getUserNotifications(user.uid).then(setNotifications);
         }
     }, [isOpen, user]);
+
+    const getInviteWorkspaceId = (notification: Notification): string | null => {
+        if (notification.type !== 'invite' || !notification.link) return null;
+        try {
+            const url = new URL(notification.link, window.location.origin);
+            return url.searchParams.get('inviteWorkspace');
+        } catch {
+            return null;
+        }
+    };
+
+    const handleAcceptInvite = async (notification: Notification, event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        const workspaceId = getInviteWorkspaceId(notification);
+        if (!workspaceId) return;
+
+        try {
+            setAcceptingNotificationId(notification.id);
+            await acceptWorkspaceInvitation(workspaceId);
+            await markNotificationAsRead(notification.id);
+            setNotifications(prev => prev.map(n =>
+                n.id === notification.id ? { ...n, read: true } : n
+            ));
+            switchWorkspace(workspaceId);
+            showToast('Invitation accepted. Workspace added to your switcher.', 'success');
+        } catch (error) {
+            console.error('Failed to accept workspace invitation:', error);
+            showToast('Could not accept invitation. Please try from Settings.', 'error');
+        } finally {
+            setAcceptingNotificationId(null);
+        }
+    };
 
     const handleNotificationClick = async (notification: Notification) => {
         if (!notification.read) {
@@ -114,6 +151,15 @@ export function NotificationBell() {
                                         <span className="notification-date">
                                             {new Date(notification.createdAt as number).toLocaleDateString()}
                                         </span>
+                                        {getInviteWorkspaceId(notification) && (
+                                            <button
+                                                className="invite-accept-btn"
+                                                onClick={(e) => handleAcceptInvite(notification, e)}
+                                                disabled={acceptingNotificationId === notification.id}
+                                            >
+                                                {acceptingNotificationId === notification.id ? 'Accepting...' : 'Accept Invite'}
+                                            </button>
+                                        )}
                                     </div>
                                     {!notification.read && <div className="unread-dot" />}
                                 </div>

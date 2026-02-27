@@ -14,7 +14,6 @@ import { Settings } from './pages/Settings';
 import { Profile } from './pages/Profile';
 import { Scheduled } from './pages/Scheduled';
 import { Goals } from './pages/Goals';
-import { Calendar } from './pages/Calendar';
 import { Trips } from './pages/Trips';
 import { TripDetail } from './pages/TripDetail';
 import { Loans } from './pages/Loans';
@@ -50,7 +49,6 @@ function App() {
                 <Route path="profile" element={<Profile />} />
                 <Route path="scheduled" element={<Scheduled />} />
                 <Route path="goals" element={<Goals />} />
-                <Route path="calendar" element={<Calendar />} />
                 <Route path="trips" element={<Trips />} />
                 <Route path="trips/:id" element={<TripDetail />} />
                 <Route path="loans" element={<Loans />} />

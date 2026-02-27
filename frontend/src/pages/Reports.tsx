@@ -2,22 +2,28 @@ import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '../components/Card';
 import { Dropdown } from '../components/Dropdown';
-import { BarChart3, TrendingUp, Download, Share2 } from 'lucide-react';
-
+import { BarChart3, TrendingUp, Download, Share2, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { subscribeToTransactions, calculateBalance, getUserProfile, getCurrencySymbol } from '../services/firestore';
+import { subscribeToRecurringTransactions } from '../services/automation';
 import { generatePDF } from '../utils/pdfExport';
 import { CalendarCharts } from './CalendarCharts';
-import type { Transaction, UserProfile } from '../types';
+import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+import type { Transaction, UserProfile, RecurringTransaction, CategoryType } from '../types';
 import './Reports.css';
+import './Calendar.css';
 
 export function Reports() {
     const { t } = useTranslation();
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
     const [transactions, setTransactions] = useState<Transaction[]>([]);
+    const [recurringRules, setRecurringRules] = useState<RecurringTransaction[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+    const [calendarDate, setCalendarDate] = useState(new Date());
+    const [viewMode, setViewMode] = useState<'trend' | 'calendar'>('calendar');
+    const [selectedDayData, setSelectedDayData] = useState<{ date: Date; transactions: Transaction[]; totalExpense: number; totalIncome: number } | null>(null);
 
     // Filters
     const [dateRange, setDateRange] = useState<'week' | 'month' | 'year' | 'all'>('month');
@@ -34,7 +40,14 @@ export function Reports() {
             setTransactions(txns);
         });
 
-        return () => unsubscribe();
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, (rules) => {
+            setRecurringRules(rules);
+        });
+
+        return () => {
+            unsubscribe();
+            unsubRecurring();
+        };
     }, [user, activeWorkspace?.id]);
 
     // Derived State using useMemo
@@ -128,6 +141,121 @@ export function Reports() {
         .map(([name, amount]) => ({ name, amount }))
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 5);
+
+    // Calendar Logic
+    const getDaysInMonth = (date: Date) => {
+        const year = date.getFullYear();
+        const month = date.getMonth();
+        const days = [];
+        const firstDayOfMonth = new Date(year, month, 1);
+        const startingDayOfWeek = firstDayOfMonth.getDay();
+
+        for (let i = 0; i < startingDayOfWeek; i++) {
+            const day = new Date(year, month, -i);
+            days.unshift({ date: day, isCurrentMonth: false });
+        }
+
+        const lastDayOfMonth = new Date(year, month + 1, 0);
+        for (let i = 1; i <= lastDayOfMonth.getDate(); i++) {
+            days.push({ date: new Date(year, month, i), isCurrentMonth: true });
+        }
+
+        const totalSlots = Math.ceil(days.length / 7) * 7;
+        const remainingSlots = totalSlots - days.length;
+
+        for (let i = 1; i <= remainingSlots; i++) {
+            days.push({ date: new Date(year, month + 1, i), isCurrentMonth: false });
+        }
+
+        return days;
+    };
+
+    const calendarDays = useMemo(() => {
+        const rawDays = getDaysInMonth(calendarDate);
+        const today = new Date();
+        const todayTime = new Date().setHours(0, 0, 0, 0);
+
+        return rawDays.map(dayInfo => {
+            const dayStart = new Date(dayInfo.date);
+            dayStart.setHours(0, 0, 0, 0);
+            const dayTime = dayStart.getTime();
+
+            const dayEnd = new Date(dayInfo.date);
+            dayEnd.setHours(23, 59, 59, 999);
+
+            const dayTxns = transactions.filter(t => {
+                const tDate = new Date(t.date);
+                return tDate >= dayStart && tDate <= dayEnd;
+            });
+
+            const dayExpenses = dayTxns.filter(t => t.type === 'expense');
+            const dayIncomes = dayTxns.filter(t => t.type === 'income');
+
+            const dayRecurring: RecurringTransaction[] = [];
+            if (dayTime > todayTime) {
+                recurringRules.forEach(rule => {
+                    if (!rule.active) return;
+                    const nextDue = new Date(rule.nextDueDate);
+                    nextDue.setHours(0, 0, 0, 0);
+                    if (nextDue.getTime() === dayTime) {
+                        dayRecurring.push(rule);
+                    }
+                });
+            }
+
+            const totalExpense = dayExpenses.reduce((sum, t) => sum + t.amount, 0);
+            const totalIncome = dayIncomes.reduce((sum, t) => sum + t.amount, 0);
+
+            const breakdown: Record<CategoryType, number> = {
+                need: 0, want: 0, investment: 0, savings: 0
+            };
+
+            dayExpenses.forEach(t => {
+                if (t.categoryType && CATEGORY_TYPE_INFO[t.categoryType]) {
+                    breakdown[t.categoryType] += t.amount;
+                } else {
+                    breakdown['need'] += t.amount;
+                }
+            });
+
+            return {
+                ...dayInfo,
+                isToday: dayInfo.date.getDate() === today.getDate() &&
+                    dayInfo.date.getMonth() === today.getMonth() &&
+                    dayInfo.date.getFullYear() === today.getFullYear(),
+                transactions: dayTxns,
+                recurring: dayRecurring,
+                totalExpense,
+                totalIncome,
+                breakdown
+            };
+        });
+    }, [calendarDate, transactions, recurringRules]);
+
+    const monthNames = ["January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    ];
+
+    const currentMonthSummary = useMemo(() => {
+        const start = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1);
+        const end = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 0, 23, 59, 59);
+
+        const monthTxns = transactions.filter(t => {
+            const tDate = new Date(t.date);
+            return tDate >= start && tDate <= end;
+        });
+
+        const income = monthTxns.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+        const expense = monthTxns.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
+
+        return { income, expense, balance: income - expense };
+    }, [calendarDate, transactions]);
+
+    const handleDayClick = (dayData: { date: Date; transactions: Transaction[]; totalExpense: number; totalIncome: number }) => {
+        if (dayData.transactions.length > 0 || dayData.totalExpense > 0 || dayData.totalIncome > 0) {
+            setSelectedDayData(dayData);
+        }
+    };
 
     const handleExport = () => {
         if (filteredTransactions.length === 0) return;
@@ -256,44 +384,181 @@ export function Reports() {
                 </div>
             </Card>
 
-            <CalendarCharts
-                transactions={transactions}
-                currentDate={new Date()}
-                currencySymbol={currencySymbol}
-            />
+            {/* View Toggle */}
+            <div className="view-toggle-container">
+                <div className="view-toggle">
+                    <button 
+                        className={viewMode === 'calendar' ? 'active' : ''} 
+                        onClick={() => setViewMode('calendar')}
+                    >
+                        Calendar
+                    </button>
+                    <button 
+                        className={viewMode === 'trend' ? 'active' : ''} 
+                        onClick={() => setViewMode('trend')}
+                    >
+                        Trend
+                    </button>
+                </div>
+            </div>
+
+            {viewMode === 'trend' ? (
+                <CalendarCharts
+                    transactions={transactions}
+                    currentDate={new Date()}
+                    currencySymbol={currencySymbol}
+                />
+            ) : (
+                <div className="calendar-view">
+                    <div className="calendar-summary-section">
+                        <div className="summary-card-small">
+                            <span className="summary-label">Monthly Income</span>
+                            <span className="summary-amount income">
+                                {currencySymbol}{((currentMonthSummary?.income) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                        </div>
+                        <div className="summary-card-small">
+                            <span className="summary-label">Monthly Expenses</span>
+                            <span className="summary-amount expense">
+                                {currencySymbol}{((currentMonthSummary?.expense) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                        </div>
+                        <div className="summary-card-small">
+                            <span className="summary-label">Remaining Balance</span>
+                            <span className="summary-amount">
+                                {currencySymbol}{((currentMonthSummary?.balance) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                        </div>
+                    </div>
+
+                    <Card className="calendar-container">
+                        <div className="calendar-header-controls">
+                            <button onClick={() => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1))} className="calendar-nav-btn">
+                                <ChevronLeft size={24} />
+                            </button>
+                            <div className="current-month">
+                                {monthNames[calendarDate.getMonth()]} {calendarDate.getFullYear()}
+                            </div>
+                            <button onClick={() => setCalendarDate(new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1))} className="calendar-nav-btn">
+                                <ChevronRight size={24} />
+                            </button>
+                        </div>
+
+                        <div className="calendar-grid">
+                            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+                                <div key={day} className="weekday-header">{day}</div>
+                            ))}
+
+                            {calendarDays.map((day, idx) => (
+                                <div
+                                    key={idx}
+                                    className={`calendar-cell ${day.isCurrentMonth ? '' : 'other-month'} ${day.isToday ? 'today' : ''} ${day.totalExpense > 0 || day.totalIncome > 0 ? 'has-data' : ''}`}
+                                    onClick={() => handleDayClick(day)}
+                                >
+                                    <div className="day-number">
+                                        <span>{day.date.getDate()}</span>
+                                    </div>
+
+                                    {(day.totalExpense > 0 || day.totalIncome > 0) && (
+                                        <div className="daily-summary">
+                                            <div className="daily-amounts">
+                                                {day.totalIncome > 0 && (
+                                                    <div className="daily-income">
+                                                        +{currencySymbol}{((day.totalIncome) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                                    </div>
+                                                )}
+                                                {day.totalExpense > 0 && (
+                                                    <div className="daily-expense">
+                                                        -{currencySymbol}{((day.totalExpense) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="category-bars">
+                                                {(Object.keys(day.breakdown) as CategoryType[]).map(type => {
+                                                    if (day.breakdown[type] > 0) {
+                                                        const percentage = Math.min((day.breakdown[type] / day.totalExpense) * 100, 100);
+                                                        const catInfo = CATEGORY_TYPE_INFO[type] || CATEGORY_TYPE_INFO['need'];
+                                                        return (
+                                                            <div
+                                                                key={type}
+                                                                className="category-bar"
+                                                                style={{
+                                                                    backgroundColor: catInfo.color,
+                                                                    width: `${percentage}%`
+                                                                }}
+                                                                title={`${catInfo.label}: ${currencySymbol}${day.breakdown[type]}`}
+                                                            />
+                                                        );
+                                                    }
+                                                    return null;
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {day.recurring.length > 0 && (
+                                        <div className="recurring-preview">
+                                            {day.recurring.map(rule => (
+                                                <div key={rule.id} className="recurring-item" title={`Upcoming: ${rule.description} (${currencySymbol}${rule.amount})`}>
+                                                    <span className="recurring-dot" style={{ backgroundColor: rule.type === 'income' ? '#10B981' : '#EF4444' }}></span>
+                                                    <span className="recurring-amount">{currencySymbol}{rule.amount}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </Card>
+                </div>
+            )}
+
+            {selectedDayData && (
+                <div className="day-popup-overlay" onClick={() => setSelectedDayData(null)}>
+                    <div className="day-popup" onClick={(e) => e.stopPropagation()}>
+                        <div className="day-popup-header">
+                            <h3>{selectedDayData.date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h3>
+                            <button className="close-btn" onClick={() => setSelectedDayData(null)}>
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <div className="day-popup-summary">
+                            <div className="summary-item income">
+                                <span>Income</span>
+                                <span>+{currencySymbol}{selectedDayData.totalIncome.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div className="summary-item expense">
+                                <span>Expense</span>
+                                <span>-{currencySymbol}{selectedDayData.totalExpense.toLocaleString('en-IN')}</span>
+                            </div>
+                        </div>
+                        <div className="day-popup-transactions">
+                            {selectedDayData.transactions.length > 0 ? (
+                                selectedDayData.transactions.map((t, idx) => (
+                                    <div key={idx} className="popup-txn-row">
+                                        <div className="txn-info">
+                                            <span className="txn-category">{t.category}</span>
+                                            {t.note && <span className="txn-note">{t.note}</span>}
+                                        </div>
+                                        <span className={`txn-amount ${t.type}`}>
+                                            {t.type === 'income' ? '+' : '-'}{currencySymbol}{t.amount.toLocaleString('en-IN')}
+                                        </span>
+                                    </div>
+                                ))
+                            ) : (
+                                <p className="no-txns">No transactions on this day</p>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <div className="reports-grid animate-fade-in delay-100">
-                {/* Summary Cards */}
-                <Card className="summary-card">
-                    <div className="card-header">
-                        <TrendingUp className="card-icon income" />
-                        <span>Total Income</span>
-                    </div>
-                    <p className="card-value text-income">{currencySymbol}{((balance?.income) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                    {dateRange !== 'all' && (
-                        <div className={`trend-indicator ${balance.income >= previousBalance.income ? 'positive' : 'negative'}`}>
-                            {balance.income >= previousBalance.income ? '↑' : '↓'} {amountDiff(balance.income, previousBalance.income)} vs prev
-                        </div>
-                    )}
-                </Card>
-
-                <Card className="summary-card">
-                    <div className="card-header">
-                        <TrendingUp className="card-icon expense" style={{ transform: 'rotate(180deg)' }} />
-                        <span>Total Expenses</span>
-                    </div>
-                    <p className="card-value text-expense">{currencySymbol}{((balance?.expense) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-                    {dateRange !== 'all' && (
-                        <div className={`trend-indicator ${balance.expense <= previousBalance.expense ? 'positive' : 'negative'}`}>
-                            {balance.expense >= previousBalance.expense ? '↑' : '↓'} {amountDiff(balance.expense, previousBalance.expense)} vs prev
-                        </div>
-                    )}
-                </Card>
-
+                {/* Net Savings Card */}
                 <Card className="summary-card">
                     <div className="card-header">
                         <BarChart3 className="card-icon" />
-                        <span>Total Savings</span>
+                        <span>Net Savings</span>
                     </div>
                     <p className="card-value" style={{ color: (balance?.total || 0) >= 0 ? '#10b981' : '#ef4444' }}>
                         {currencySymbol}{((balance?.total) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -303,6 +568,18 @@ export function Reports() {
                             {(balance?.total || 0) >= (previousBalance?.total || 0) ? '↑' : '↓'} {amountDiff((balance?.total || 0), (previousBalance?.total || 0))} vs prev
                         </div>
                     )}
+                </Card>
+
+                {/* Quick Stats - Transactions Count */}
+                <Card className="summary-card">
+                    <div className="card-header">
+                        <TrendingUp className="card-icon" />
+                        <span>Transactions</span>
+                    </div>
+                    <p className="card-value">{filteredTransactions.length}</p>
+                    <div className="trend-indicator positive">
+                        {filteredTransactions.length > 0 ? 'Showing filtered results' : 'No transactions found'}
+                    </div>
                 </Card>
 
                 {/* Category Breakdown */}
@@ -366,14 +643,10 @@ export function Reports() {
 
                 {/* Monthly Trend */}
                 <Card className="chart-card">
-                    <h3>Transaction Summary</h3>
+                    <h3>Average Transaction</h3>
                     <div className="trend-stats">
                         <div className="trend-item">
-                            <span className="trend-label">Total Transactions</span>
-                            <span className="trend-value">{filteredTransactions.length}</span>
-                        </div>
-                        <div className="trend-item">
-                            <span className="trend-label">Average Transaction</span>
+                            <span className="trend-label">Average Amount</span>
                             <span className="trend-value">
                                 {currencySymbol}{filteredTransactions.length > 0
                                     ? ((Math.abs(balance.income) + Math.abs(balance.expense)) / filteredTransactions.length).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -381,8 +654,8 @@ export function Reports() {
                             </span>
                         </div>
                         <div className="trend-item">
-                            <span className="trend-label">This Selection</span>
-                            <span className="trend-value">{filteredTransactions.length} txns</span>
+                            <span className="trend-label">Period</span>
+                            <span className="trend-value">{dateRange === 'week' ? 'Last 7 Days' : dateRange === 'month' ? 'This Month' : dateRange === 'year' ? 'This Year' : 'All Time'}</span>
                         </div>
                     </div>
                 </Card>
