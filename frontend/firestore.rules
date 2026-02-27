@@ -13,6 +13,20 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Helper: Legacy ownership fallback when ownerId is missing
+    function isLegacyOwnerMember(workspace) {
+      return workspace.members != null && (
+        (
+          request.auth.uid in workspace.members
+          && workspace.members[request.auth.uid].role == 'owner'
+        ) || (
+          request.auth.token.email != null
+          && request.auth.token.email in workspace.members
+          && workspace.members[request.auth.token.email].role == 'owner'
+        )
+      );
+    }
+
     // Helper: User has access to the workspace
     function hasWorkspaceAccess(workspaceId, requiredRole) {
       let isPersonal = request.auth.uid == workspaceId;
@@ -102,9 +116,19 @@ service cloud.firestore {
     match /workspaces/{workspaceId} {
       allow read: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'viewer');
       allow create: if isSignedIn();
-      allow update: if isSignedIn()
-                    && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId;
+      allow update: if isSignedIn() && (
+                    (
+                      (resource.data.ownerId == request.auth.uid || isLegacyOwnerMember(resource.data))
+                      && request.resource.data.ownerId == resource.data.ownerId
+                    ) || (
+                      resource.data.ownerId == null
+                      && request.resource.data.ownerId == request.auth.uid
+                      && (
+                        workspaceId.matches('^' + request.auth.uid + '(_.*)?$')
+                        || isLegacyOwnerMember(resource.data)
+                      )
+                    )
+                  );
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
     

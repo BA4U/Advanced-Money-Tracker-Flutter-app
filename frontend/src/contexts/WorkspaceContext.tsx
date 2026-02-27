@@ -35,8 +35,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
     const activeWorkspace = [...workspaces, ...invitedWorkspaces].find(w => w.id === activeWorkspaceId) || null;
 
-    const isOwner = activeWorkspace?.ownerId === user?.uid;
-    const userRole = activeWorkspace?.members?.[user?.uid || '']?.role || activeWorkspace?.members?.[user?.email || '']?.role;
+    const getWorkspaceMemberRole = (workspace: Workspace | null | undefined): WorkspaceRole | null => {
+        if (!workspace || !user) return null;
+        const email = user.email || '';
+        return workspace.members?.[user.uid]?.role
+            || (email ? workspace.members?.[email]?.role : undefined)
+            || null;
+    };
+
+    const canManageWorkspace = (workspace: Workspace | null | undefined): boolean => {
+        if (!workspace || !user) return false;
+        if (workspace.ownerId === user.uid) return true;
+        // Legacy fallback: some old documents may represent ownership via membership role.
+        return getWorkspaceMemberRole(workspace) === 'owner';
+    };
+
+    const isOwner = canManageWorkspace(activeWorkspace);
+    const userRole = getWorkspaceMemberRole(activeWorkspace);
     const isEditor = isOwner || userRole === 'admin' || userRole === 'editor';
     const currentUserRole = isOwner ? 'owner' : (userRole || null);
 
@@ -200,24 +215,34 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!user) throw new Error('Must be logged in');
         const allWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingInvitedWorkspaces];
         const currentWorkspace = allWorkspaces.find(w => w.id === workspaceId);
+        const canCurrentUserManage = canManageWorkspace(currentWorkspace);
 
-        if (currentWorkspace && currentWorkspace.ownerId !== user.uid) {
+        if (currentWorkspace && !canCurrentUserManage) {
             throw new Error('Only the workspace owner can update workspace settings.');
         }
 
-        if (currentWorkspace && updates.ownerId && updates.ownerId !== currentWorkspace.ownerId) {
+        if (currentWorkspace && currentWorkspace.ownerId && updates.ownerId && updates.ownerId !== currentWorkspace.ownerId) {
             throw new Error('Owner access is immutable unless ownership transfer is explicitly implemented.');
         }
 
-        await setDoc(doc(db, 'workspaces', workspaceId), updates, { merge: true });
+        if (!currentWorkspace?.ownerId && updates.ownerId && updates.ownerId !== user.uid) {
+            throw new Error('Owner access is immutable unless ownership transfer is explicitly implemented.');
+        }
+
+        const updatesWithOwnerId: Partial<Workspace> = {
+            ...updates,
+            ownerId: currentWorkspace?.ownerId || updates.ownerId || user.uid
+        };
+
+        await setDoc(doc(db, 'workspaces', workspaceId), updatesWithOwnerId, { merge: true });
         setWorkspaces(workspaces.map(w =>
-            w.id === workspaceId ? { ...w, ...updates } : w
+            w.id === workspaceId ? { ...w, ...updatesWithOwnerId } : w
         ));
         setInvitedWorkspaces(invitedWorkspaces.map(w =>
-            w.id === workspaceId ? { ...w, ...updates } : w
+            w.id === workspaceId ? { ...w, ...updatesWithOwnerId } : w
         ));
         setPendingInvitedWorkspaces(pendingInvitedWorkspaces.map(w =>
-            w.id === workspaceId ? { ...w, ...updates } : w
+            w.id === workspaceId ? { ...w, ...updatesWithOwnerId } : w
         ));
     };
 
@@ -276,7 +301,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const allWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingInvitedWorkspaces];
         const workspace = allWorkspaces.find(w => w.id === workspaceId);
         if (!workspace) throw new Error('Workspace not found.');
-        if (workspace.ownerId !== user.uid) throw new Error('Only the workspace owner can invite members.');
+        if (!canManageWorkspace(workspace)) throw new Error('Only the workspace owner can invite members.');
 
         const invitee = await resolveInviteeByName(memberName);
         if (invitee.uid === user.uid) throw new Error('You cannot invite yourself.');
@@ -319,8 +344,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const allWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingInvitedWorkspaces];
         const workspace = allWorkspaces.find(w => w.id === workspaceId);
         if (!workspace) throw new Error('Workspace not found.');
-        if (workspace.ownerId !== user.uid) throw new Error('Only the workspace owner can remove members.');
-        if (userId === workspace.ownerId) throw new Error('Owner access is immutable until explicit ownership transfer.');
+        if (!canManageWorkspace(workspace)) throw new Error('Only the workspace owner can remove members.');
+        const ownerEmailKey = user.email || '';
+        if (userId === workspace.ownerId || (!workspace.ownerId && (userId === user.uid || (ownerEmailKey && userId === ownerEmailKey)))) {
+            throw new Error('Owner access is immutable until explicit ownership transfer.');
+        }
 
         const { [userId]: _, ...remainingMembers } = workspace.members;
         await updateWorkspace(workspaceId, { members: remainingMembers });

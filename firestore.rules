@@ -15,6 +15,20 @@ service cloud.firestore {
          get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.invitedBy == ownerId);
     }
 
+    // Helper: Legacy ownership fallback when ownerId is missing
+    function isLegacyOwnerMember(workspace) {
+      return workspace.members != null && (
+        (
+          request.auth.uid in workspace.members
+          && workspace.members[request.auth.uid].role == 'owner'
+        ) || (
+          request.auth.token.email != null
+          && request.auth.token.email in workspace.members
+          && workspace.members[request.auth.token.email].role == 'owner'
+        )
+      );
+    }
+
     // Helper: Check if user has at least Editor role in a workspace
     function isWorkspaceEditor(ownerId) {
        return request.auth.uid == ownerId ||
@@ -46,9 +60,19 @@ service cloud.firestore {
         request.auth.uid in resource.data.members ||
         (request.auth.token.email != null && request.auth.token.email in resource.data.members)
       );
-      allow update: if isSignedIn()
-                    && resource.data.ownerId == request.auth.uid
-                    && request.resource.data.ownerId == resource.data.ownerId;
+      allow update: if isSignedIn() && (
+                    (
+                      (resource.data.ownerId == request.auth.uid || isLegacyOwnerMember(resource.data))
+                      && request.resource.data.ownerId == resource.data.ownerId
+                    ) || (
+                      resource.data.ownerId == null
+                      && request.resource.data.ownerId == request.auth.uid
+                      && (
+                        workspaceId.matches('^' + request.auth.uid + '(_.*)?$')
+                        || isLegacyOwnerMember(resource.data)
+                      )
+                    )
+                  );
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
     
