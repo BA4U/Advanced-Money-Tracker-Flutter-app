@@ -4,6 +4,7 @@ import { Plus, Target, PiggyBank, Flag } from 'lucide-react';
 import { NoData } from '../components/NoData';
 
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Card } from '../components/Card';
 import { GoalCard } from '../components/GoalCard';
 import { GoalModal } from '../components/GoalModal';
@@ -19,6 +20,7 @@ type ModalMode = 'create' | 'edit';
 export function Goals() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
 
   const [goals, setGoals] = useState<Goal[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -77,9 +79,11 @@ export function Goals() {
 
     let mounted = true;
 
+    const workspaceId = activeWorkspace?.id || user.uid;
+
     // 1. Subscribe to goals immediately for real-time updates
     const unsubscribeGoals = subscribeToGoals(
-      user.uid,
+      workspaceId,
       (goalsData) => {
         if (mounted) {
           setGoals(goalsData);
@@ -113,7 +117,7 @@ export function Goals() {
       mounted = false;
       unsubscribeGoals();
     };
-  }, [user]);
+  }, [user, activeWorkspace?.id]);
 
   const openCreate = () => {
     setModalMode('create');
@@ -142,7 +146,8 @@ export function Goals() {
       if (modalMode === 'edit' && editingGoal?.id) {
         await updateGoal(editingGoal.id, goalData);
       } else {
-        await addGoal(user.uid, goalData);
+        const workspaceId = activeWorkspace?.id || user.uid;
+        await addGoal(workspaceId, goalData);
       }
 
       // refreshGoals() is not needed anymore as subscription handles it

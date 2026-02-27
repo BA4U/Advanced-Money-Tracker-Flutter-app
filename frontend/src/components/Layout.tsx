@@ -17,6 +17,7 @@ import {
     Landmark,
 } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useAuth } from '../hooks/useAuth';
 import { APP_VERSION } from '../version';
 import clsx from 'clsx';
@@ -66,6 +67,9 @@ export function Layout() {
                         <img src="/logo.png" alt="AMT Logo" className="logo-image" />
                         <span className="logo-text">Advanced Money Tracker</span>
                     </div>
+                    <div className="workspace-container">
+                        <WorkspaceSwitcher />
+                    </div>
                 </div>
 
                 <nav className="sidebar-nav">
@@ -110,7 +114,10 @@ export function Layout() {
             <main className="main-content">
                 <div className="top-bar">
                     <div className="breadcrumb">
-                        {/* Dynamic breadcrumb could go here */}
+                        {/* Mobile-only workspace switcher */}
+                        <div className="mobile-workspace-switcher">
+                            <WorkspaceSwitcher />
+                        </div>
                     </div>
                     <div className="top-bar-actions">
                         <NotificationBell />

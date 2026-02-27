@@ -6,12 +6,14 @@ import { Card } from '../components/Card';
 import { PieChart } from '../components/PieChart';
 import { TransactionModal } from '../components/TransactionModal';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { getTrips, getTripTransactions, calculateBalance, getCategoryTypeBreakdown, getUserProfile } from '../services/firestore';
 import type { Trip, Transaction, UserProfile } from '../types';
 
 export function TripDetail() {
     const { id } = useParams<{ id: string }>();
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const navigate = useNavigate();
 
     const [trip, setTrip] = useState<Trip | null>(null);
@@ -27,8 +29,10 @@ export function TripDetail() {
     const fetchData = useCallback(async () => {
         if (!user || !id) return;
         try {
+            const workspaceId = activeWorkspace?.id || user.uid;
+
             // Fetch trip details - somewhat inefficient but accurate. optimizing later if needed
-            const allTrips = await getTrips(user.uid);
+            const allTrips = await getTrips(workspaceId);
             const currentTrip = allTrips.find(t => t.id === id);
 
             if (!currentTrip) {
@@ -38,14 +42,14 @@ export function TripDetail() {
             setTrip(currentTrip);
 
             // Fetch transactions
-            const tripTransactions = await getTripTransactions(user.uid, id);
+            const tripTransactions = await getTripTransactions(workspaceId, id);
             setTransactions(tripTransactions);
         } catch (error) {
             console.error('Error fetching trip details:', error);
         } finally {
             setLoading(false);
         }
-    }, [user, id, navigate]);
+    }, [user, id, navigate, activeWorkspace?.id]);
 
     useEffect(() => {
         if (user) {
@@ -213,7 +217,7 @@ export function TripDetail() {
                         setIsTransactionModalOpen(false);
                         setEditingTransaction(null);
                     }}
-                    userId={user.uid}
+                    userId={activeWorkspace?.id || user.uid}
                     defaultTripId={trip.id} // We will add this prop to TransactionModal
                     currencySymbol={currencySymbol}
                     onSuccess={handleTransactionSuccess}

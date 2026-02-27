@@ -8,9 +8,51 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    // Helper: Verify data ownership
+    // Helper: Verify data ownership (Personal Profile only)
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Helper: User has access to the workspace
+    // The collection documents store the workspace ID in the `userId` field.
+    function hasWorkspaceAccess(workspaceId, requiredRole) {
+      // Direct personal workspace access
+      let isPersonal = request.auth.uid == workspaceId;
+      
+      // If it's your own personal workspace, you are admin
+      if (isPersonal) return true;
+
+      // Otherwise, lookup the workspace document
+      let workspace = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
+      
+      if (workspace == null) return false;
+      if (workspace.ownerId == request.auth.uid) return true;
+      
+      // Check membership by email or uid
+      let memberStrEmail = request.auth.token.email;
+      let memberStrUid = request.auth.uid;
+      
+      let role = null;
+      if (workspace.members != null) {
+        if (workspace.members[memberStrEmail] != null) {
+          role = workspace.members[memberStrEmail].role;
+        } else if (workspace.members[memberStrUid] != null) {
+          role = workspace.members[memberStrUid].role;
+        }
+      }
+
+      if (role == null) return false;
+      
+      if (requiredRole == 'admin') {
+        return role == 'admin';
+      }
+      if (requiredRole == 'editor') {
+         return role == 'admin' || role == 'editor';
+      }
+      if (requiredRole == 'viewer') {
+         return role == 'admin' || role == 'editor' || role == 'viewer';
+      }
+      return false;
     }
 
     // Users collection
@@ -21,54 +63,67 @@ service cloud.firestore {
     
     // Transactions collection
     match /transactions/{transactionId} {
-      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
     // Categories collection
     match /categories/{categoryId} {
-      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
     // Recurring Transactions collection
     match /recurring_transactions/{ruleId} {
-      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
     // Goals collection
     match /goals/{goalId} {
-      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
     // Trips collection
     match /trips/{tripId} {
-      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
     // Loans collection
     match /loans/{loanId} {
-      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
-    // Notifications collection
+    // Notifications collection (usually scoped to a specific user, so let's keep it to their auth.uid or workspace if they receive workspace notifications... actually notifications are usually per user)
     match /notifications/{notificationId} {
       allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn(); 
     }
     
-    // Workspaces / Invites / Groups (Deprecated)
-    match /workspaces/{id} { allow read, write: if false; }
+    // Workspaces collection
+    match /workspaces/{workspaceId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'viewer');
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'admin');
+      allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+    
+    // Invites / Groups (Deprecated)
     match /invites/{id} { allow read, write: if false; }
     match /group/{id} { allow read, write: if false; }
   }

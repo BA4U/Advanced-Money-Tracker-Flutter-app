@@ -84,9 +84,9 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
     // 2. SVG Area Chart points with Smoothing
     const { pathData, lineData, gridLines, activeColor, points } = useMemo(() => {
         const width = 1000;
-        const height = 200;
-        const paddingLeft = 60; // Increased for mobile Y-axis labels
-        const paddingBottom = 30;
+        const height = 220;
+        const paddingLeft = 50; // Reduced for mobile
+        const paddingBottom = 35;
         const paddingTop = 20;
         const chartWidth = width - paddingLeft - 20;
         const chartHeight = height - paddingTop - paddingBottom;
@@ -242,8 +242,8 @@ export function CalendarCharts({ transactions, currentDate }: CalendarChartsProp
                         {/* Grid Lines */}
                         {gridLines.map((g, i) => (
                             <g key={i} className="grid-group">
-                                <line x1="60" y1={g.y} x2="980" y2={g.y} className="grid-line" />
-                                <text x="50" y={g.y + 4} className="grid-label" textAnchor="end">{g.label}</text>
+                                <line x1="50" y1={g.y} x2="980" y2={g.y} className="grid-line" />
+                                <text x="42" y={g.y + 4} className="grid-label" textAnchor="end">{g.label}</text>
                             </g>
                         ))}
 

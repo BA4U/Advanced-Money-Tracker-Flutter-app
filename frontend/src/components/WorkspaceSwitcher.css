@@ -1,0 +1,236 @@
+.workspace-switcher {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-right: 16px;
+}
+
+/* Backdrop for mobile tap-outside-to-close */
+.workspace-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1990;
+    /* Just below the menu */
+    background: rgba(0, 0, 0, 0.4);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+}
+
+/* No-switch state (single workspace) */
+.workspace-no-switch .workspace-toggle {
+    cursor: default;
+}
+
+/* Active workspace indicator dot */
+.workspace-active-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #22c55e;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.workspace-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(0, 163, 255, 0.12);
+    border: 1px solid rgba(0, 163, 255, 0.3);
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+    color: #FFFFFF;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.workspace-toggle:hover {
+    background: rgba(0, 163, 255, 0.15);
+    border-color: rgba(0, 163, 255, 0.4);
+    box-shadow: 0 4px 12px rgba(0, 163, 255, 0.1);
+}
+
+.workspace-toggle-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: rgba(0, 163, 255, 0.2);
+    color: #00A3FF;
+}
+
+.workspace-toggle-name {
+    font-weight: 500;
+    font-size: 0.9rem;
+    max-width: 150px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.workspace-chevron {
+    color: var(--text-secondary);
+    transition: transform 0.2s;
+}
+
+.workspace-chevron.open {
+    transform: rotate(180deg);
+}
+
+.workspace-menu {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    width: 280px;
+    background: #0d111b;
+    /* Darker background for better contrast */
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 16px;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+    z-index: 2000;
+    /* Much higher to stay on top of everything */
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.workspace-menu-header {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.5);
+    font-weight: 700;
+    padding: 10px 12px 6px;
+    letter-spacing: 0.8px;
+}
+
+.workspace-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.2s ease;
+    width: 100%;
+}
+
+.workspace-menu-item:hover {
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 0.05);
+}
+
+.workspace-menu-item.active {
+    background: linear-gradient(145deg, rgba(0, 163, 255, 0.1), rgba(0, 163, 255, 0.02));
+    border: 1px solid rgba(0, 163, 255, 0.3);
+}
+
+.workspace-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    color: #F9FAFB;
+}
+
+.workspace-menu-item.active .workspace-icon {
+    color: #00A3FF;
+    background: rgba(0, 163, 255, 0.15);
+    box-shadow: inset 0 0 0 1px rgba(0, 163, 255, 0.3);
+}
+
+.workspace-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    overflow: hidden;
+}
+
+.workspace-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #ffffff;
+    /* Explicit white for contrast */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.workspace-role {
+    font-size: 0.75rem;
+    color: rgba(255, 255, 255, 0.6);
+    /* Brighter muted color */
+    text-transform: capitalize;
+}
+
+@media (max-width: 768px) {
+    .workspace-toggle-name {
+        max-width: 100px;
+        font-size: 0.8rem;
+    }
+
+    .workspace-menu {
+        position: fixed;
+        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+        right: 16px;
+        left: 16px;
+        width: auto;
+        z-index: 10000;
+        border-radius: 16px;
+        box-shadow: 0 -4px 40px rgba(0, 0, 0, 0.8);
+        background: #0d111b;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+}
+
+@media (max-width: 360px) {
+    .workspace-toggle-name {
+        max-width: 80px;
+    }
+}
+
+/* Skeleton loading state */
+@keyframes ws-pulse {
+
+    0%,
+    100% {
+        opacity: 0.4;
+    }
+
+    50% {
+        opacity: 0.8;
+    }
+}
+
+.workspace-toggle--skeleton {
+    pointer-events: none;
+    cursor: default;
+}
+
+.workspace-skeleton-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.12);
+    animation: ws-pulse 1.5s ease infinite;
+}
+
+.workspace-skeleton-text {
+    display: inline-block;
+    width: 80px;
+    height: 14px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.1);
+    animation: ws-pulse 1.5s ease infinite 0.3s;
+}

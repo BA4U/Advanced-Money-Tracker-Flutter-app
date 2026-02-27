@@ -122,3 +122,21 @@ export function subscribeToUnreadNotifications(userId: string, callback: (count:
         callback(snapshot.size);
     });
 }
+
+// Send a global notification to all registered users
+export async function sendGlobalNotification(
+    title: string,
+    message: string,
+    type: 'invite' | 'system' | 'alert' = 'system',
+    link?: string
+): Promise<void> {
+    const usersRef = collection(db, 'users');
+    const usersSnap = await getDocs(usersRef);
+
+    // Send to all users concurrently
+    const batchPromises = usersSnap.docs.map(userDoc =>
+        createNotification(userDoc.id, type, title, message, link)
+    );
+
+    await Promise.all(batchPromises);
+}

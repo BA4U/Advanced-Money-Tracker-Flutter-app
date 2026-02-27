@@ -57,6 +57,7 @@
     border-radius: 9999px;
     background: color-mix(in srgb, var(--badge-color), transparent 85%);
     color: var(--badge-color);
+    border: 1px solid rgba(255, 255, 255, 0.1);
     border: 1px solid color-mix(in srgb, var(--badge-color), transparent 70%);
     font-size: 0.75rem;
     font-weight: 600;

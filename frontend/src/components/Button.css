@@ -124,3 +124,29 @@
     transform: translateY(-1px);
     box-shadow: 0 6px 15px rgba(239, 68, 68, 0.4);
 }
+
+/* Mobile Button Improvements */
+@media (max-width: 480px) {
+    .btn {
+        min-height: 44px;
+        touch-action: manipulation;
+    }
+
+    .btn-sm {
+        padding: 0.5rem 0.875rem;
+        font-size: 0.8rem;
+        min-height: 40px;
+    }
+
+    .btn-md {
+        padding: 0.625rem 1.25rem;
+        font-size: 0.9rem;
+        min-height: 44px;
+    }
+
+    .btn-lg {
+        padding: 0.875rem 1.75rem;
+        font-size: 1rem;
+        min-height: 48px;
+    }
+}

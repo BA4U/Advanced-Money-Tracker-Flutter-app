@@ -8,6 +8,7 @@ import { subscribeToTransactions, getUserProfile, getCurrencySymbol } from '../s
 import { getGoals } from '../services/goals';
 import { subscribeToRecurringTransactions } from '../services/automation';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import type { Transaction, UserProfile, Goal, RecurringTransaction } from '../types';
 
 interface Message {
@@ -18,6 +19,7 @@ interface Message {
 export function AICoach() {
     const { t } = useTranslation();
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const [messages, setMessages] = useState<Message[]>([
         { role: 'assistant', content: t('aiCoach.welcome', { defaultValue: "Hello! I'm your AI financial coach. I can help analyze your spending, goals, and fixed expenses. Ask me anything!" }) }
     ]);
@@ -57,26 +59,28 @@ export function AICoach() {
     useEffect(() => {
         if (!user) return;
 
+        const workspaceId = activeWorkspace?.id || user.uid;
+
         // 1. Transactions Subscription
-        const unsubTxns = subscribeToTransactions(user.uid, (data) => {
+        const unsubTxns = subscribeToTransactions(workspaceId, (data) => {
             setTransactions(data);
         });
 
         // 2. Fixed Expenses Subscription
-        const unsubRecurring = subscribeToRecurringTransactions(user.uid, (data) => {
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, (data) => {
             setRecurring(data);
         });
 
         // 3. One-time fetches
         getUserProfile(user.uid).then(setUserProfile);
-        getGoals(user.uid).then(setGoals);
+        getGoals(workspaceId).then(setGoals);
 
         return () => {
             unsubTxns();
             unsubRecurring();
             window.speechSynthesis.cancel(); // Stop speaking on unmount
         };
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     const currencySymbol = useMemo(() => {
         return getCurrencySymbol(userProfile?.currency || 'INR');

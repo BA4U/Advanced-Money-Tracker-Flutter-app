@@ -4,25 +4,25 @@ export const CATEGORY_TYPE_INFO = {
     need: {
         label: 'Need',
         icon: '🏠',
-        color: '#EF4444', // Red
+        color: '#EF4444',
         description: 'Essential expenses (rent, food, utilities)'
     },
     want: {
         label: 'Want',
         icon: '🎮',
-        color: '#F59E0B', // Amber
+        color: '#F59E0B',
         description: 'Non-essential desires (entertainment, dining out)'
     },
     investment: {
         label: 'Investment',
         icon: '📈',
-        color: '#10B981', // Green
+        color: '#10B981',
         description: 'Long-term wealth building (stocks, real estate)'
     },
     savings: {
         label: 'Savings',
         icon: '💰',
-        color: '#3B82F6', // Blue
+        color: '#3B82F6',
         description: 'Emergency fund, future goals'
     }
 } as const;

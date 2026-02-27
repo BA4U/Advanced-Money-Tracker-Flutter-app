@@ -1,4 +1,11 @@
-export type WorkspaceRole = 'owner' | 'editor' | 'viewer' | 'commenter';
+export type WorkspaceRole = 'owner' | 'admin' | 'editor' | 'viewer' | 'commenter';
+
+export interface WorkspacePermissions {
+    transactions: boolean;
+    goals: boolean;
+    budgets: boolean;
+    loans: boolean;
+}
 
 export interface WorkspaceMember {
     userId: string;
@@ -6,6 +13,7 @@ export interface WorkspaceMember {
     displayName?: string;
     role: WorkspaceRole;
     joinedAt: number;
+    permissions?: WorkspacePermissions;
 }
 
 export interface Workspace {
@@ -33,19 +41,19 @@ export interface Invitation {
 
 // Permission helpers
 export function canEdit(role: WorkspaceRole): boolean {
-    return role === 'owner' || role === 'editor';
+    return role === 'owner' || role === 'admin' || role === 'editor';
 }
 
 export function canDelete(role: WorkspaceRole): boolean {
-    return role === 'owner' || role === 'editor';
+    return role === 'owner' || role === 'admin' || role === 'editor';
 }
 
 export function canInvite(role: WorkspaceRole): boolean {
-    return role === 'owner';
+    return role === 'owner' || role === 'admin';
 }
 
 export function canManageMembers(role: WorkspaceRole): boolean {
-    return role === 'owner';
+    return role === 'owner' || role === 'admin';
 }
 
 export function canUseAICoach(): boolean {

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Pencil, Trash2, ArrowUpDown, ArrowUp, ArrowDown, MoreVertical, Receipt } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Button } from '../components/Button';
 import { TransactionModal } from '../components/TransactionModal';
 import {
@@ -19,6 +20,7 @@ import { NoData } from '../components/NoData';
 export function Transactions() {
     const { t } = useTranslation();
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [showModal, setShowModal] = useState(false);
@@ -33,12 +35,13 @@ export function Transactions() {
 
         getUserProfile(user.uid).then(setUserProfile);
 
-        const unsubscribe = subscribeToTransactions(user.uid, (txns) => {
+        const workspaceId = activeWorkspace?.id || user.uid;
+        const unsubscribe = subscribeToTransactions(workspaceId, (txns) => {
             setTransactions(txns);
         });
 
         return () => unsubscribe();
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     const handleAdd = () => {
         setEditingTxn(null);
@@ -202,7 +205,7 @@ export function Transactions() {
                 <TransactionModal
                     transaction={editingTxn}
                     onClose={() => setShowModal(false)}
-                    userId={user!.uid}
+                    userId={activeWorkspace?.id || user!.uid}
                     currencySymbol={currencySymbol}
                 />
             )}
@@ -249,7 +252,7 @@ function TransactionItem({ txn, currencySymbol, isActive, onToggle, onEdit, onDe
                     {txn.type === 'income' ? 'Income' : 'Expense'}
                 </span>
                 <span className={clsx('amount-value', txn.type === 'income' ? 'income' : 'expense')}>
-                    {txn.type === 'income' ? '+' : '-'}{currencySymbol}{txn.amount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    {txn.type === 'income' ? '+' : '-'}{currencySymbol}{((txn.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                 </span>
             </div>
 

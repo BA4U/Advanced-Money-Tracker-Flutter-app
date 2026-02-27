@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Card } from '../components/Card';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { subscribeToTransactions, getCurrencySymbol, getUserProfile } from '../services/firestore';
 import { subscribeToRecurringTransactions } from '../services/automation';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
@@ -21,6 +22,7 @@ interface DayData {
 
 export function Calendar() {
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const [currentDate, setCurrentDate] = useState(new Date());
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [recurringRules, setRecurringRules] = useState<RecurringTransaction[]>([]);
@@ -31,11 +33,13 @@ export function Calendar() {
 
         getUserProfile(user.uid).then(setUserProfile);
 
-        const unsubTxns = subscribeToTransactions(user.uid, (txns) => {
+        const workspaceId = activeWorkspace?.id || user.uid;
+
+        const unsubTxns = subscribeToTransactions(workspaceId, (txns) => {
             setTransactions(txns);
         });
 
-        const unsubRecurring = subscribeToRecurringTransactions(user.uid, (rules) => {
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, (rules) => {
             setRecurringRules(rules);
         });
 
@@ -43,7 +47,7 @@ export function Calendar() {
             unsubTxns();
             unsubRecurring();
         };
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
 
@@ -199,19 +203,19 @@ export function Calendar() {
                 <div className="summary-card">
                     <span className="summary-label">Monthly Income</span>
                     <span className="summary-amount income">
-                        {currencySymbol}{currentMonthSummary.income.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol}{((currentMonthSummary?.income) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                 </div>
                 <div className="summary-card">
                     <span className="summary-label">Monthly Expenses</span>
                     <span className="summary-amount expense">
-                        {currencySymbol}{currentMonthSummary.expense.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol}{((currentMonthSummary?.expense) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                 </div>
                 <div className="summary-card">
                     <span className="summary-label">Remaining Balance</span>
                     <span className="summary-amount">
-                        {currencySymbol}{currentMonthSummary.balance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol}{((currentMonthSummary?.balance) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                 </div>
             </div>
@@ -248,12 +252,12 @@ export function Calendar() {
                                     <div className="daily-amounts">
                                         {day.totalIncome > 0 && (
                                             <div className="daily-income">
-                                                +{currencySymbol}{day.totalIncome.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                                +{currencySymbol}{((day.totalIncome) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                                             </div>
                                         )}
                                         {day.totalExpense > 0 && (
                                             <div className="daily-expense">
-                                                -{currencySymbol}{day.totalExpense.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                                -{currencySymbol}{((day.totalExpense) || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                                             </div>
                                         )}
                                     </div>

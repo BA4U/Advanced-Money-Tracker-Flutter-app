@@ -227,12 +227,12 @@ export function generatePDF(
     doc.rect(0, pageHeight - 25, pageWidth, 25, 'F');
 
     // Brand Line
-    doc.setDrawColor(251, 81, 19); // Burning Orange
+    doc.setDrawColor(0, 163, 255); // Azure Blue
     doc.setLineWidth(1);
     doc.line(20, pageHeight - 20, pageWidth - 20, pageHeight - 20);
 
-    addText('AI OPERATOR PREMIERE', 20, pageHeight - 12, 10, 'bold', 'left', [251, 81, 19]);
-    addText('POWERED BY ADVANCED MONEY TRACKER', pageWidth / 2, pageHeight - 12, 8, 'normal', 'center', [150, 150, 150]);
+    addText('ADVANCED MONEY TRACKER PREMIUM', 20, pageHeight - 12, 10, 'bold', 'left', [0, 163, 255]);
+    addText('CLARITY FOR YOUR CAPITAL', pageWidth / 2, pageHeight - 12, 8, 'normal', 'center', [150, 150, 150]);
     addText(new Date().getFullYear().toString(), pageWidth - 20, pageHeight - 12, 8, 'normal', 'right', [100, 100, 100]);
 
     // Save

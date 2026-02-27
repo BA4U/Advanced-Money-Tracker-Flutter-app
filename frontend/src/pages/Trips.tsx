@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, MapPin, Search } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { TripCard } from '../components/TripCard';
@@ -16,6 +17,7 @@ import type { Trip, Transaction } from '../types';
 
 export function Trips() {
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const navigate = useNavigate();
 
     const [trips, setTrips] = useState<Trip[]>([]);
@@ -31,14 +33,16 @@ export function Trips() {
     useEffect(() => {
         if (!user) return;
 
+        const workspaceId = activeWorkspace?.id || user.uid;
+
         // Subscribe to trips
-        const unsubscribeTrips = subscribeToTrips(user.uid, (data) => {
+        const unsubscribeTrips = subscribeToTrips(workspaceId, (data) => {
             setTrips(data);
             setLoading(false);
         });
 
         // Subscribe to transactions to calculate spent amounts
-        const unsubscribeTransactions = subscribeToTransactions(user.uid, (data) => {
+        const unsubscribeTransactions = subscribeToTransactions(workspaceId, (data) => {
             setTransactions(data);
         });
 
@@ -46,7 +50,7 @@ export function Trips() {
             unsubscribeTrips();
             unsubscribeTransactions();
         };
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     const handleDeleteTrip = async (id: string) => {
         if (window.confirm('Are you sure you want to delete this trip and its associations?')) {
@@ -127,7 +131,7 @@ export function Trips() {
                         setIsModalOpen(false);
                         setEditingTrip(null);
                     }}
-                    userId={user.uid}
+                    userId={activeWorkspace?.id || user.uid}
                     onSuccess={() => {
                         // subscribe handles updates
                     }}

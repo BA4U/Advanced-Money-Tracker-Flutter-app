@@ -138,12 +138,12 @@ export function Budget() {
                                 <div className="goal-progress-bar">
                                     <div
                                         className="goal-progress-fill income"
-                                        style={{ width: `${Math.min((balance.income / (goalInputs.monthlyEarningGoal || 1)) * 100, 100)}%` }}
+                                        style={{ width: `${Math.min(((balance?.income) || 0) / (goalInputs.monthlyEarningGoal || 1) * 100, 100)}%` }}
                                     ></div>
                                 </div>
                                 <div className="goal-stats">
-                                    <span>{currencySymbol}{balance.income.toLocaleString()} earned</span>
-                                    <span>{((balance.income / (goalInputs.monthlyEarningGoal || 1)) * 100).toFixed(0)}%</span>
+                                    <span>{currencySymbol}{((balance?.income) || 0).toLocaleString()} earned</span>
+                                    <span>{(((balance?.income) || 0) / (goalInputs.monthlyEarningGoal || 1) * 100).toFixed(0)}%</span>
                                 </div>
                             </div>
                         </div>
@@ -162,12 +162,12 @@ export function Budget() {
                                 <div className="goal-progress-bar">
                                     <div
                                         className="goal-progress-fill savings"
-                                        style={{ width: `${Math.min((balance.total / (goalInputs.monthlySavingsGoal || 1)) * 100, 100)}%` }}
+                                        style={{ width: `${Math.min(((balance?.total) || 0) / (goalInputs.monthlySavingsGoal || 1) * 100, 100)}%` }}
                                     ></div>
                                 </div>
                                 <div className="goal-stats">
-                                    <span>{currencySymbol}{Math.max(0, balance.total).toLocaleString()} saved</span>
-                                    <span>{((Math.max(0, balance.total) / (goalInputs.monthlySavingsGoal || 1)) * 100).toFixed(0)}%</span>
+                                    <span>{currencySymbol}{Math.max(0, (balance?.total) || 0).toLocaleString()} saved</span>
+                                    <span>{((Math.max(0, (balance?.total) || 0) / (goalInputs.monthlySavingsGoal || 1)) * 100).toFixed(0)}%</span>
                                 </div>
                             </div>
                         </div>

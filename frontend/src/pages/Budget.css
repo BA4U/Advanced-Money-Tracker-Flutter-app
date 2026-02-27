@@ -1,12 +1,11 @@
 .budget-page {
-    padding: var(--spacing-xl);
     max-width: 1200px;
     margin: 0 auto;
 }
 
 @media (max-width: 768px) {
     .budget-page {
-        padding: 0;
+        padding: var(--spacing-sm);
     }
 }
 
@@ -117,8 +116,7 @@
 
 @media (max-width: 768px) {
     .budget-page {
-        /* padding: var(--spacing-md); - Removed to respect top-level zero padding */
-        padding: 0;
+        padding: var(--spacing-md);
     }
 
     .categories-grid {
@@ -128,17 +126,16 @@
 
     .category-card {
         padding: var(--spacing-md);
+        margin: 0;
+        border-radius: 12px;
     }
 
-    /* Ensure text wraps nicely on mobile */
     .category-info h3 {
         white-space: normal;
         overflow-wrap: break-word;
-        max-width: 200px;
-        /* Prevent overlap with buttons */
+        max-width: 150px;
     }
 
-    /* Stack stats on very small screens if needed */
     .stat-row {
         flex-direction: row;
         /* Keep row but ensure wrapping if needed */

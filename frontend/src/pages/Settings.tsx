@@ -4,15 +4,19 @@ import { Card } from '../components/Card';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { useAuth } from '../hooks/useAuth';
-import { getUserProfile, updateUserProfile, getTransactions, createUserProfile, getCurrencySymbol } from '../services/firestore';
+import { useWorkspace } from '../contexts/WorkspaceContext';
+import { InviteTeamModal } from '../components/InviteTeamModal';
+import { getUserProfile, updateUserProfile, createUserProfile } from '../services/firestore';
 import { updateProfile } from 'firebase/auth';
-import { Bell, Download, Check, Languages, Play } from 'lucide-react';
+import { useToast } from '../contexts/ToastContext';
+import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3 } from 'lucide-react';
 import './Settings.css';
 import type { UserProfile } from '../types';
 
 export function Settings() {
     const { t, i18n } = useTranslation();
     const { user } = useAuth();
+    const { activeWorkspace, isOwner, currentUserRole, invitedWorkspaces } = useWorkspace();
     const [, setProfile] = useState<UserProfile | null>(null);
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
@@ -23,6 +27,7 @@ export function Settings() {
     const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
     const [loading, setLoading] = useState(false);
     const [saved, setSaved] = useState(false);
+    const [showInviteModal, setShowInviteModal] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -30,7 +35,6 @@ export function Settings() {
             const voices = window.speechSynthesis.getVoices();
             setAvailableVoices(voices);
         };
-
         loadVoices();
         if (window.speechSynthesis.onvoiceschanged !== undefined) {
             window.speechSynthesis.onvoiceschanged = loadVoices;
@@ -39,7 +43,6 @@ export function Settings() {
 
     useEffect(() => {
         if (!user) return;
-
         getUserProfile(user.uid).then(p => {
             if (p) {
                 setProfile(p);
@@ -49,10 +52,8 @@ export function Settings() {
                 setBudgetAlerts(p.budgetAlerts);
                 setLanguage(p.language || 'en');
                 setPreferredVoiceURI(p.preferredVoiceURI || '');
-                // Sync i18n language
                 if (p.language) i18n.changeLanguage(p.language);
             } else {
-                // Create profile if it doesn't exist
                 createUserProfile(user.uid, user.email || '', user.displayName || '').then(newProfile => {
                     setProfile(newProfile);
                     setDisplayName(newProfile.displayName || '');
@@ -79,18 +80,13 @@ export function Settings() {
 
     const handleSave = async () => {
         if (!user) return;
-
         setLoading(true);
         setSaved(false);
-
         try {
-            // Ensure profile exists first
             let currentProfile = await getUserProfile(user.uid);
             if (!currentProfile) {
                 currentProfile = await createUserProfile(user.uid, user.email || '', displayName);
             }
-
-            // Update Firestore profile
             await updateUserProfile(user.uid, {
                 displayName,
                 photoURL,
@@ -99,45 +95,19 @@ export function Settings() {
                 language,
                 preferredVoiceURI,
             });
-
-            // Update local i18n language
             await i18n.changeLanguage(language);
-
-            // Re-fetch profile to ensure local state is synced
             const updatedProfile = await getUserProfile(user.uid);
-            if (updatedProfile) {
-                setProfile(updatedProfile);
-            }
-
-            // Update Firebase Auth display name
+            if (updatedProfile) setProfile(updatedProfile);
             if (displayName && displayName !== user.displayName) {
                 await updateProfile(user, { displayName });
             }
-
             setSaved(true);
             setTimeout(() => setSaved(false), 3000);
         } catch (error) {
             console.error('Error saving settings:', error);
-            alert('Failed to save settings. Please try again.');
+            showToast('Failed to save settings. Please try again.', 'error');
         } finally {
             setLoading(false);
-        }
-    };
-
-    const handleExport = async () => {
-        if (!user) return;
-
-        try {
-            const transactions = await getTransactions(user.uid);
-            const userProfile = await getUserProfile(user.uid);
-            const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
-
-            // Dynamic import to avoid bundling issues
-            const { generatePDF } = await import('../utils/pdfExport');
-            generatePDF(transactions, userProfile, currencySymbol);
-        } catch (error) {
-            console.error('Error exporting data:', error);
-            alert('Failed to export PDF. Please try again.');
         }
     };
 
@@ -153,171 +123,205 @@ export function Settings() {
         window.speechSynthesis.speak(utterance);
     };
 
+    const { showToast } = useToast();
+
+    const getRoleIcon = (role: string) => {
+        switch (role) {
+            case 'owner': return <Crown size={14} />;
+            case 'editor': return <Edit3 size={14} />;
+            case 'viewer': return <Eye size={14} />;
+            default: return null;
+        }
+    };
+
+    const getRoleLabel = (role: string) => {
+        switch (role) {
+            case 'owner': return 'Owner';
+            case 'editor': return 'Editor';
+            case 'viewer': return 'Viewer';
+            default: return 'Unknown';
+        }
+    };
+
     return (
         <div className="settings-page">
-            <div className="page-header">
+            <div className="settings-header">
                 <div>
                     <h1>{t('settings.title')}</h1>
-                    <p className="page-subtitle">{t('settings.subtitle')}</p>
+                    <p className="page-subtitle">{t('settings.subtitle', { defaultValue: 'Manage your account and preferences' })}</p>
                 </div>
+                <Button variant="primary" onClick={handleSave} disabled={loading} className="save-btn">
+                    {saved ? <><Check size={18} /> Saved</> : loading ? 'Saving...' : 'Save Changes'}
+                </Button>
             </div>
 
-            <div className="settings-grid">
-                <Card className="settings-card">
-                    <div className="settings-section">
-                        <div className="section-header">
-                            <div
-                                className="member-avatar profile-avatar-clickable"
-                                style={{ width: '64px', height: '64px' }}
-                                onClick={() => fileInputRef.current?.click()}
-                            >
+            <div className="settings-container">
+                <div className="settings-main">
+                    <Card className="settings-card profile-card">
+                        <div className="profile-header">
+                            <div className="profile-avatar-wrapper" onClick={() => fileInputRef.current?.click()}>
                                 {photoURL ? (
-                                    <img src={photoURL} alt="Profile" />
+                                    <img src={photoURL} alt="Profile" className="profile-avatar-img" />
                                 ) : (
-                                    displayName ? displayName.charAt(0).toUpperCase() : 'U'
+                                    <div className="profile-avatar-placeholder">
+                                        {displayName ? displayName.charAt(0).toUpperCase() : 'U'}
+                                    </div>
                                 )}
+                                <div className="avatar-edit-overlay">📷</div>
                             </div>
                             <input
                                 type="file"
                                 ref={fileInputRef}
-                                style={{ display: 'none' }}
+                                className="hidden-file-input"
                                 accept="image/*"
                                 onChange={handleFileChange}
+                                title="Change Profile Picture"
                             />
-                            <div className="member-info">
-                                <h3>{t('settings.profile')}</h3>
-                                <p className="section-description">{t('settings.profileDescription', { defaultValue: 'Update your personal details and profile picture' })}</p>
+                            <div className="profile-info">
+                                <Input
+                                    value={displayName}
+                                    onChange={(e) => setDisplayName(e.target.value)}
+                                    placeholder="Your name"
+                                    className="name-input"
+                                />
+                                <span className="profile-email">{user?.email}</span>
                             </div>
                         </div>
+                    </Card>
 
-                        <Input
-                            label={t('settings.displayName')}
-                            value={displayName}
-                            onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder="Enter your name"
-                        />
-
-                        <Input
-                            label={t('settings.email')}
-                            value={user?.email || ''}
-                            disabled
-                        />
-
-                        <Button
-                            variant="primary"
-                            onClick={handleSave}
-                            disabled={loading}
-                        >
-                            {saved ? (
-                                <>
-                                    <Check size={18} /> {t('settings.saved')}
-                                </>
-                            ) : loading ? 'Saving...' : t('settings.saveChanges')}
-                        </Button>
-                    </div>
-                </Card>
-
-                <Card className="settings-card">
-                    <div className="settings-section">
-                        <div className="section-header">
-                            <Bell size={20} />
-                            <h3>{t('settings.preferences')}</h3>
-                        </div>
-
-                        <div className="input-row">
-                            <div className="input-wrapper">
-                                <label className="input-label">{t('settings.currency')}</label>
+                    <Card className="settings-card">
+                        <div className="settings-section">
+                            <div className="section-header">
+                                <DollarSign size={20} />
+                                <h3>Currency</h3>
+                            </div>
+                            <p className="section-desc">Select your preferred currency for displaying amounts</p>
+                            <div className="currency-dropdown">
                                 <select
-                                    className="input"
-                                    onChange={(e) => setCurrency(e.target.value as 'INR' | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'AUD' | 'CAD' | 'CNY')}>
-                                    <option value="USD">USD ($)</option>
-                                    <option value="EUR">EUR (€)</option>
-                                    <option value="GBP">GBP (£)</option>
-                                    <option value="INR">INR (₹)</option>
+                                    value={currency}
+                                    onChange={(e) => setCurrency(e.target.value as typeof currency)}
+                                    className="currency-select"
+                                    title="Select Currency"
+                                >
+                                    <option value="USD">$ USD - US Dollar</option>
+                                    <option value="EUR">€ EUR - Euro</option>
+                                    <option value="GBP">£ GBP - British Pound</option>
+                                    <option value="INR">₹ INR - Indian Rupee</option>
+                                    <option value="JPY">¥ JPY - Japanese Yen</option>
+                                    <option value="AUD">$ AUD - Australian Dollar</option>
+                                    <option value="CAD">$ CAD - Canadian Dollar</option>
+                                    <option value="CNY">¥ CNY - Chinese Yuan</option>
                                 </select>
                             </div>
                         </div>
+                    </Card>
 
-                        <div className="checkbox-wrapper">
-                            <label className="checkbox-label">
-                                <input
-                                    type="checkbox"
-                                    checked={budgetAlerts}
-                                    onChange={(e) => setBudgetAlerts(e.target.checked)}
-                                />
-                                {t('settings.budgetAlerts')}
+                    <Card className="settings-card">
+                        <div className="settings-section">
+                            <div className="section-header">
+                                <Languages size={20} />
+                                <h3>Language & Voice</h3>
+                            </div>
+                            <div className="input-group">
+                                <label>Language</label>
+                                <select value={language} onChange={(e) => setLanguage(e.target.value)} title="Select Language">
+                                    <option value="en">English</option>
+                                    <option value="hi">हिन्दी (Hindi)</option>
+                                </select>
+                            </div>
+                            <div className="input-group">
+                                <label>AI Voice</label>
+                                <div className="voice-row">
+                                    <select value={preferredVoiceURI} onChange={(e) => setPreferredVoiceURI(e.target.value)} title="Select AI Voice">
+                                        <option value="">Default System Voice</option>
+                                        {availableVoices.filter(v => v.lang.startsWith(language === 'hi' ? 'hi' : 'en')).map(voice => (
+                                            <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name}</option>
+                                        ))}
+                                    </select>
+                                    <Button size="sm" variant="ghost" onClick={handlePreviewVoice}>
+                                        <Play size={16} />
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card className="settings-card">
+                        <div className="settings-section">
+                            <div className="section-header">
+                                <Bell size={20} />
+                                <h3>Notifications</h3>
+                            </div>
+                            <label className="toggle-label">
+                                <input type="checkbox" checked={budgetAlerts} onChange={(e) => setBudgetAlerts(e.target.checked)} />
+                                <span className="toggle-switch"></span>
+                                <span>Budget Alerts</span>
                             </label>
                         </div>
-                    </div>
-                </Card>
+                    </Card>
+                </div>
 
-                <Card className="settings-card">
-                    <div className="settings-section">
-                        <div className="section-header">
-                            <Languages size={20} />
-                            <h3>{t('settings.voiceLanguage')}</h3>
-                        </div>
-
-                        <div className="input-wrapper">
-                            <label className="input-label">{t('settings.language')}</label>
-                            <select
-                                className="input"
-                                value={language}
-                                onChange={(e) => setLanguage(e.target.value)}
-                            >
-                                <option value="en">English</option>
-                                <option value="hi">हिन्दी (Hindi)</option>
-                            </select>
-                        </div>
-
-                        <div className="input-wrapper">
-                            <label className="input-label">{t('settings.preferredVoice')}</label>
-                            <div className="voice-selection-row">
-                                <select
-                                    className="input"
-                                    value={preferredVoiceURI}
-                                    onChange={(e) => setPreferredVoiceURI(e.target.value)}
-                                >
-                                    <option value="">Default System Voice</option>
-                                    {availableVoices
-                                        .filter(v => v.lang.startsWith(language === 'hi' ? 'hi' : 'en'))
-                                        .map(voice => (
-                                            <option key={voice.voiceURI} value={voice.voiceURI}>
-                                                {voice.name}
-                                            </option>
-                                        ))
-                                    }
-                                </select>
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={handlePreviewVoice}
-                                    title={t('settings.previewVoice')}
-                                >
-                                    <Play size={16} />
-                                </Button>
+                <div className="settings-sidebar">
+                    <Card className="settings-card workspace-info-card">
+                        <div className="settings-section">
+                            <div className="section-header">
+                                <Building2 size={20} />
+                                <h3>Current Workspace</h3>
+                            </div>
+                            <div className="workspace-info">
+                                <div className="workspace-name-row">
+                                    <Building2 size={16} />
+                                    <span className="workspace-current-name">{activeWorkspace?.name || 'No workspace'}</span>
+                                </div>
+                                <div className="workspace-role">
+                                    {getRoleIcon(currentUserRole || 'viewer')}
+                                    <span>Your role: {getRoleLabel(currentUserRole || 'viewer')}</span>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                </Card>
+                    </Card>
 
-                <Card className="settings-card">
-                    <div className="settings-section">
-                        <div className="section-header">
-                            <Download size={20} />
-                            <h3>{t('settings.dataPrivacy')}</h3>
-                        </div>
+                    {isOwner && (
+                        <Card className="settings-card invite-card">
+                            <div className="settings-section">
+                                <div className="section-header">
+                                    <UserPlus size={20} />
+                                    <h3>Invite Team Members</h3>
+                                </div>
+                                <p className="section-desc">Invite others to collaborate on this workspace</p>
+                                <div className="mt-4">
+                                    <Button variant="primary" onClick={() => setShowInviteModal(true)}>
+                                        Open Invite Form
+                                    </Button>
+                                </div>
+                            </div>
+                        </Card>
+                    )}
 
-                        <p className="section-description">
-                            Export all your financial data in PDF format
-                        </p>
-
-                        <Button variant="secondary" onClick={handleExport}>
-                            <Download size={18} /> {t('settings.exportData')}
-                        </Button>
-                    </div>
-                </Card>
+                    {invitedWorkspaces.length > 0 && (
+                        <Card className="settings-card">
+                            <div className="settings-section">
+                                <div className="section-header">
+                                    <UserPlus size={20} />
+                                    <h3>Invited Workspaces</h3>
+                                </div>
+                                <div className="invited-list">
+                                    {invitedWorkspaces.map(ws => (
+                                        <div key={ws.id} className="invited-item">
+                                            <Building2 size={14} />
+                                            <span>{ws.name}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </Card>
+                    )}
+                </div>
             </div>
+
+            {showInviteModal && (
+                <InviteTeamModal onClose={() => setShowInviteModal(false)} />
+            )}
         </div>
     );
 }

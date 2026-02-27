@@ -12,9 +12,9 @@ export interface UserProfile {
     monthlyEarningGoal?: number;
     preferredVoiceURI?: string;
     language: string;
-    createdAt: number; // Timestamp
+    createdAt: number;
     streakCount?: number;
-    lastStreakUpdate?: number; // timestamp
+    lastStreakUpdate?: number;
 }
 
 export interface Trip {
@@ -22,8 +22,8 @@ export interface Trip {
     userId: string;
     name: string;
     budget: number;
-    startDate: number; // timestamp
-    endDate: number; // timestamp
+    startDate: number;
+    endDate: number;
     status: 'active' | 'completed';
     createdAt: number;
     createdBy?: string;
@@ -36,11 +36,11 @@ export interface Transaction {
     amount: number;
     category: string;
     categoryType: CategoryType;
-    date: number; // Timestamp with time
+    date: number;
     note: string;
     type: 'income' | 'expense';
     userId: string;
-    tripId?: string | null; // Link to a trip
+    tripId?: string | null;
     createdBy?: string;
     createdByName?: string;
     createdByRole?: string;
@@ -87,7 +87,7 @@ export interface Goal {
     userId: string;
     name: string;
     targetAmount: number;
-    targetDate: number; // timestamp
+    targetDate: number;
     createdAt: number;
     currentSaved?: number;
     notes?: string;
@@ -106,8 +106,8 @@ export interface Loan {
     remainingAmount: number;
     emiAmount: number;
     interestRate: number;
-    startDate: number; // timestamp
-    endDate: number; // timestamp
+    startDate: number;
+    endDate: number;
     bankName?: string;
     notes?: string;
     createdAt: number;

@@ -13,19 +13,26 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 2rem;
-    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+    .chart-header {
+        margin-bottom: 1rem;
+    }
 }
 
 .chart-title {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.5rem;
 }
 
 .chart-title h3 {
     margin: 0;
-    font-size: 1.25rem;
+    font-size: clamp(1rem, 3vw, 1.25rem);
     font-weight: 700;
 }
 
@@ -35,18 +42,27 @@
     padding: 0.25rem;
     border-radius: 0.75rem;
     width: fit-content;
+    overflow-x: auto;
 }
 
 .time-range-toggle button {
-    padding: 0.4rem 1rem;
+    padding: 0.4rem 0.8rem;
     border: none;
     background: none;
     color: var(--text-secondary);
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     font-weight: 600;
     cursor: pointer;
     border-radius: 0.5rem;
     transition: all 0.2s;
+    white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+    .time-range-toggle button {
+        padding: 0.4rem 1rem;
+        font-size: 0.8rem;
+    }
 }
 
 .time-range-toggle button.active {
@@ -62,14 +78,22 @@
 }
 
 .filter-chip {
-    padding: 0.4rem 0.8rem;
+    padding: 0.35rem 0.7rem;
     border-radius: 2rem;
     border: 1px solid var(--border-color);
     background: var(--bg-secondary);
     color: var(--text-secondary);
-    font-size: 0.75rem;
+    font-size: 0.7rem;
     cursor: pointer;
     transition: all 0.2s;
+    white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+    .filter-chip {
+        padding: 0.4rem 0.8rem;
+        font-size: 0.75rem;
+    }
 }
 
 .filter-chip:hover {
@@ -85,17 +109,32 @@
 
 /* --- Area Chart --- */
 .trend-chart-container {
-    height: 300px;
+    min-height: 280px;
+    height: auto;
     position: relative;
-    padding: 1rem 0 3rem;
+    padding: 1rem 0.5rem 3rem;
     background: rgba(255, 255, 255, 0.01);
     border-radius: var(--radius-lg);
 }
 
+@media (min-width: 640px) {
+    .trend-chart-container {
+        min-height: 320px;
+        padding: 1rem 0.5rem 3rem;
+    }
+}
+
 .area-chart {
     width: 100%;
-    height: 100%;
+    height: auto;
+    min-height: 220px;
     overflow: visible;
+}
+
+@media (min-width: 640px) {
+    .area-chart {
+        min-height: 260px;
+    }
 }
 
 .grid-line {
@@ -106,8 +145,14 @@
 
 .grid-label {
     fill: rgba(255, 255, 255, 0.3);
-    font-size: 10px;
+    font-size: 8px;
     font-weight: 500;
+}
+
+@media (min-width: 640px) {
+    .grid-label {
+        font-size: 10px;
+    }
 }
 
 .chart-marker {
@@ -123,10 +168,17 @@
 .chart-x-axis {
     display: flex;
     justify-content: space-between;
-    padding: 1.5rem 1rem 0;
-    font-size: 0.75rem;
+    padding: 1rem 0.5rem 0;
+    font-size: 0.65rem;
     color: var(--text-secondary);
     border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+@media (min-width: 640px) {
+    .chart-x-axis {
+        padding: 1.5rem 1rem 0;
+        font-size: 0.75rem;
+    }
 }
 
 /* --- Tips Card --- */
@@ -183,17 +235,28 @@
 /* Tooltip Styling */
 .chart-tooltip {
     position: absolute;
-    top: 20px;
-    right: 20px;
-    width: 200px;
-    background: rgba(26, 31, 46, 0.8);
+    width: calc(100% - 2rem);
+    max-width: 200px;
+    left: 1rem;
+    top: 1rem;
+    background: rgba(26, 31, 46, 0.95);
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 1rem;
-    padding: 1rem;
+    padding: 0.75rem;
     z-index: 100;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+@media (min-width: 768px) {
+    .chart-tooltip {
+        top: 20px;
+        right: 20px;
+        left: auto;
+        width: 200px;
+        padding: 1rem;
+    }
 }
 
 .tooltip-header {

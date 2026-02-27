@@ -2,6 +2,17 @@
   "projects": {
     "default": "advanced-money-tracker"
   },
-  "targets": {},
+  "targets": {
+    "advanced-money-tracker": {
+      "hosting": {
+        "app": [
+          "advanced-money-tracker"
+        ],
+        "website": [
+          "advanced-money-tracker-web"
+        ]
+      }
+    }
+  },
   "etags": {}
 }

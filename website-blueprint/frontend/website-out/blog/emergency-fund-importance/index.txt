@@ -1,0 +1,210 @@
+2:I[552,["822","static/chunks/822-c27820cb8f7055ae.js","308","static/chunks/app/blog/%5Bslug%5D/page-27f03a58c336ca01.js"],"default"]
+3:I[231,["822","static/chunks/822-c27820cb8f7055ae.js","308","static/chunks/app/blog/%5Bslug%5D/page-27f03a58c336ca01.js"],""]
+5:I[2674,["822","static/chunks/822-c27820cb8f7055ae.js","308","static/chunks/app/blog/%5Bslug%5D/page-27f03a58c336ca01.js"],"default"]
+6:I[9275,[],""]
+8:I[1343,[],""]
+4:T2f29,
+      <p class="lead">Ask any financial advisor: what's the most important thing you can do with your money? The answer is always the same: <strong>build an emergency fund</strong>. Yet according to a 2025 survey by Times of India, while 57.6% of Indians attempted to budget, nearly 41.6% cited unexpected expenses as the biggest barrier to regular saving. The solution? An emergency fund isn't just another savings goal—it's the foundation that makes all other financial planning possible.</p>
+      
+      <h2 id="what-is">What Exactly Is an Emergency Fund?</h2>
+      <p>An emergency fund is money set aside specifically for <strong>unexpected expenses</strong>—medical emergencies, job loss, urgent home repairs, or family crises. It's your financial safety net, your airbag, your buffer against life's uncertainties.</p>
+      
+      <p>But here's what most people get wrong: an emergency fund isn't just savings. It's <strong>accessible, liquid capital</strong> that's available immediately when you need it—not locked in investments or tied up in assets.</p>
+      
+      <h2 id="why-india">Why Indians Need an Emergency Fund More Than Ever</h2>
+      <p>India presents unique challenges that make emergency funds absolutely critical:</p>
+      
+      <h3>Healthcare Costs Are Skyrocketing</h3>
+      <p>Medical inflation in India runs at <strong>15%+ annually</strong>—far outpacing general inflation. A hospital stay that cost ₹2 lakhs five years ago now costs ₹5+ lakhs. Without adequate reserves, a medical emergency can wipe out years of savings or push families into debt.</p>
+      
+      <h3>Job Market Uncertainty Is Real</h3>
+      <p>AI and automation are disrupting industries across the board. Layoffs in tech, e-commerce, and other sectors have become common. The average job search now takes 3-6 months—and that's with actively searching.</p>
+      
+      <h3>Family Responsibilities Are Significant</h3>
+      <p>Unlike Western countries with social safety nets, Indian families often support parents, siblings, and extended family. An unexpected family emergency can create massive financial pressure.</p>
+      
+      <h3>No Social Safety Net</h3>
+      <p>We largely fund our own emergencies—no unemployment insurance, no disability benefits, limited public healthcare. You're essentially self-insured for most risks.</p>
+      
+      <blockquote>
+        "When I lost my job last year, my 6-month emergency fund meant I could take time to find the right opportunity instead of accepting the first offer that came along. That fund literally changed my career trajectory." — Rohit M., Ahmedabad
+      </blockquote>
+      
+      <h2 id="how-much">How Much Emergency Fund Do You Actually Need?</h2>
+      <p>The "correct" answer depends on your specific situation:</p>
+      
+      <h3>Minimum: 3 Months of Expenses</h3>
+      <p>Appropriate for:</p>
+      <ul>
+        <li>Salaried employees with stable jobs</li>
+        <li>Dual-income households</li>
+        <li>Those with high job security</li>
+        <li>Young, healthy individuals with no dependents</li>
+      </ul>
+      
+      <h3>Recommended: 6 Months of Expenses</h3>
+      <p>Appropriate for:</p>
+      <ul>
+        <li>Single-income families</li>
+        <li>Freelancers and self-employed professionals</li>
+        <li>Those in volatile industries (tech, startup, sales)</li>
+        <li>Anyone with dependents</li>
+        <li>People with health conditions</li>
+      </ul>
+      
+      <h3>Ideal: 12 Months of Expenses</h3>
+      <p>Appropriate for:</p>
+      <ul>
+        <li>Entrepreneurs and business owners</li>
+        <li>Those with chronic health conditions</li>
+        <li>Single breadwinners with significant responsibilities</li>
+        <li>Highly risk-averse individuals</li>
+        <li>Those in industries with longer job search cycles</li>
+      </ul>
+      
+      <h2 id="expenses">What Exactly Counts as "Monthly Expenses"?</h2>
+      <p>Don't include everything—focus on true essentials:</p>
+      
+      <h3>Include (Your Essentials):</h3>
+      <ul>
+        <li>🏠 Rent or home loan EMI</li>
+        <li>💡 Utilities (electricity, water, gas, internet, phone)</li>
+        <li>🛒 Groceries and household essentials</li>
+        <li>🏥 Health insurance premiums</li>
+        <li>💳 Minimum debt payments (credit card minimum, loan EMIs)</li>
+        <li>🚌 Essential transport (to/from work)</li>
+        <li>👶 Child's school fees (if applicable)</li>
+      </ul>
+      
+      <h3>Don't Include:</h3>
+      <ul>
+        <li>🍔 Dining out and entertainment</li>
+        <li>📺 Subscriptions (Netflix, Spotify, etc.)</li>
+        <li>🛍️ Shopping and non-essential purchases</li>
+        <li>✈️ Vacations and travel</li>
+        <li>🎮 Hobbies and recreation</li>
+      </ul>
+      
+      <p><em>Pro tip: Your emergency fund should cover your essentials, not your lifestyle. If you lose your income, you temporarily reduce discretionary spending—that's the point.</em></p>
+      
+      <h2 id="where">Where to Keep Your Emergency Fund</h2>
+      <p>Your emergency fund needs to balance three competing needs:</p>
+      
+      <h3>The 3 Requirements:</h3>
+      <ul>
+        <li>⚡ <strong>Accessible</strong> – Must be liquid within 24 hours</li>
+        <li>🔒 <strong>Safe</strong> – Must not be exposed to market volatility</li>
+        <li>💵 <strong>Earning</strong> – Should get some return (even if modest)</li>
+      </ul>
+      
+      <h3>Best Places to Keep Emergency Funds (Ranked):</h3>
+      
+      <h4>1. High-Yield Savings Account</h4>
+      <p>Best for: Most people. Easy access, decent interest (3-4%), completely safe.</p>
+      
+      <h4>2. Liquid Funds (Mutual Funds)</h4>
+      <p>Best for: Those who can handle 1-day redemption delay. Better returns (5-7%), still very safe.</p>
+      
+      <h4>3. Short-Term Fixed Deposits</h4>
+      <p>Best for: Those who want guaranteed returns. Slightly higher interest, penalty for early withdrawal.</p>
+      
+      <h4>4. Sweep-in FDs</h4>
+      <p>Best of both worlds: Savings account with automatic FD creation for excess balance.</p>
+      
+      <h3>Where NOT to Keep Emergency Funds:</h3>
+      <ul>
+        <li>❌ <strong>Stocks/Equity Mutual Funds</strong> – Too volatile; you could lose money when you need it</li>
+        <li>❌ <strong>PPF</strong> – Locked in for 15 years; not accessible</li>
+        <li>❌ <strong>Gold</strong> – Price fluctuates; takes time to sell</li>
+        <li>❌ <strong>Real Estate</strong> – Illiquid; takes months to sell</li>
+        <li>❌ <strong>Crypto</strong> – Extreme volatility; could lose most of value</li>
+      </ul>
+      
+      <blockquote>
+        "I made the mistake of investing my emergency fund in stocks during 2020. When I lost my job, the market had crashed and I'd have lost 30% if I sold. I had to borrow from family instead. Never again." — Ankit S., Delhi
+      </blockquote>
+      
+      <h2 id="how-to-build">How to Build Your Emergency Fund FAST</h2>
+      <p>Building an emergency fund doesn't require earning more—it requires commitment. Here's how to do it quickly:</p>
+      
+      <h3>Step 1: Set a Target (Even ₹10,000 Is a Start)</h3>
+      <p>Don't wait until you have a "big" amount. Start with a mini-goal: ₹10,000 covers most minor emergencies (phone replacement, small medical bills, minor car repairs).</p>
+      
+      <h3>Step 2: Automate Transfers</h3>
+      <p>The key: save first, spend later. Set up automatic transfer to your emergency fund on payday—within 24 hours of receiving income. If you wait until end of month, there won't be anything left.</p>
+      
+      <h3>Step 3: Use Windfalls Strategically</h3>
+      <p>When money comes unexpectedly, split it:</p>
+      <ul>
+        <li>50% to emergency fund</li>
+        <li>30% to goals</li>
+        <li>20% to guilt-free spending</li>
+      </ul>
+      <p>Windfalls include: bonuses, tax refunds, gifts, commissions, sale of items.</p>
+      
+      <h3>Step 4: Cut One "Want" Expense</h3>
+      <p>Pick one discretionary expense and redirect it entirely to savings:</p>
+      <ul>
+        <li>Daily coffee (₹4,500/month)</li>
+        <li>Subscription services (₹1,500/month)</li>
+        <li>Unused gym membership (₹1,000/month)</li>
+        <li>Dining out twice monthly (₹3,000/month)</li>
+      </ul>
+      
+      <h3>Step 5: Sell Unused Items</h3>
+      <p>Go through your home: old electronics, unused furniture, clothes, books. Sell on OLX, Facebook Marketplace, or Mercari. You'd be surprised how much "stuff" you have that others will pay for.</p>
+      
+      <h3>Step 6: Earn Extra (Temporarily)</h3>
+      <p>Consider a side gig or overtime for 3-6 months to accelerate your fund. Even ₹10,000/month extra builds ₹1 lakh in 10 months.</p>
+      
+      <h2 id="milestones">Emergency Fund Milestones to Celebrate</h2>
+      <p>Every milestone matters. Here's what each level provides:</p>
+      
+      <ul>
+        <li>🎉 <strong>First ₹10,000</strong> – Minor emergencies covered (phone, minor repairs)</li>
+        <li>🎉 <strong>1 month expenses</strong> – One month of breathing room</li>
+        <li>🎉 <strong>₹1 lakh</strong> – Significant buffer against most unexpected costs</li>
+        <li>🎉 <strong>3 months</strong> – Minimum recommended level achieved</li>
+        <li>🎉 <strong>₹5 lakhs</strong> – Major medical emergency or job loss covered</li>
+        <li>🎉 <strong>6 months</strong> – Comfortable safety net; focus can shift to other goals</li>
+        <li>🎉 <strong>12 months</strong> – Ultimate financial security and peace of mind</li>
+      </ul>
+      
+      <hr />
+      
+      <h3>📌 Emergency Fund Quick Checklist</h3>
+      <ul>
+        <li>□ Calculate monthly essential expenses</li>
+        <li>□ Determine target (3, 6, or 12 months)</li>
+        <li>□ Open dedicated savings account</li>
+        <li>□ Set up automatic transfer</li>
+        <li>□ Track progress weekly</li>
+        <li>□ Never touch except for true emergencies</li>
+        <li>□ Replenish immediately after use</li>
+      </ul>
+      
+      <h3>❓ Frequently Asked Questions</h3>
+      <div class="faq">
+        <h4>Can I invest my emergency fund in stocks for better returns?</h4>
+        <p>Absolutely not! Emergency funds should never be invested in volatile assets. The whole point is safety and accessibility. If you lose 30% of your emergency fund when you need it most, you've failed. Stick to savings accounts, liquid funds, or short-term FDs.</p>
+
+        <h4>Should I pay off debt or build emergency fund first?</h4>
+        <p>Build at least 1-month emergency fund first, then split extra money between debt repayment and building to 3 months. Why? Because going into more debt during an emergency is worse than paying some interest on existing debt.</p>
+
+        <h4>What counts as a "real" emergency?</h4>
+        <p><strong>Real emergencies:</strong> Medical emergencies, job loss, essential home/car repairs, family crisis, urgent travel.</p>
+        <p><strong>NOT emergencies:</strong> Vacation, sale at favorite store, new phone release, planned purchases, lifestyle upgrades.</p>
+
+        <h4>Should my spouse have separate emergency funds?</h4>
+        <p>Each adult should have access to at least some emergency funds. However, a joint household fund is usually more efficient. Discuss openly and ensure both partners can access funds if needed.</p>
+
+        <h4>How often should I review my emergency fund?</h4>
+        <p>Review annually or after any major life change (new job, marriage, child, home purchase). Your needs change over time.</p>
+
+        <h4>What if I need more than my emergency fund?</h4>
+        <p>If your emergency exceeds your fund, options include: personal loans, borrowing from family, selling assets, or negotiating payment plans. But the emergency fund covers the immediate crisis—you figure out the rest as you go.</p>
+      </div>
+    7:["slug","emergency-fund-importance","d"]
+0:["bslAFUTZWvuonC9XFY6td",[[["",{"children":["blog",{"children":[["slug","emergency-fund-importance","d"],{"children":["__PAGE__?{\"slug\":\"emergency-fund-importance\"}",{}]}]}]},"$undefined","$undefined",true],["",{"children":["blog",{"children":[["slug","emergency-fund-importance","d"],{"children":["__PAGE__",{},[["$L1",["$","div",null,{"className":"min-h-screen flex flex-col bg-background","children":[["$","script",null,{"type":"application/ld+json","dangerouslySetInnerHTML":{"__html":"{\"@context\":\"https://schema.org\",\"@type\":\"BlogPosting\",\"headline\":\"Why You Need an Emergency Fund: Complete Guide for Indian Professionals\",\"description\":\"Build your emergency fund today. Complete guide for Indian professionals. How much to save, where to keep it, and how to grow it fast.\",\"image\":\"https://advanced-money-tracker.web.app/og-image.png\",\"datePublished\":\"January 10, 2026\",\"dateModified\":\"January 10, 2026\",\"author\":{\"@type\":\"Organization\",\"name\":\"Advanced Money Tracker\"},\"publisher\":{\"@type\":\"Organization\",\"name\":\"Advanced Money Tracker\",\"logo\":{\"@type\":\"ImageObject\",\"url\":\"https://advanced-money-tracker.web.app/logo.png\"}},\"mainEntityOfPage\":{\"@type\":\"WebPage\",\"@id\":\"https://advanced-money-tracker-web.web.app/blog/emergency-fund-importance/\"},\"keywords\":\"emergency fund India, financial safety net, savings for emergencies, rainy day fund, personal finance security\",\"articleSection\":\"Finance Tips\"}"}}],["$","$L2",null,{}],["$","main",null,{"className":"flex-grow pt-24 pb-24","children":["$","div",null,{"className":"max-w-7xl mx-auto px-4 sm:px-6","children":[["$","$L3",null,{"href":"/blog/","className":"inline-flex items-center text-azure hover:text-white mb-8 transition-colors font-medium group","children":[["$","svg",null,{"xmlns":"http://www.w3.org/2000/svg","width":24,"height":24,"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","strokeWidth":2,"strokeLinecap":"round","strokeLinejoin":"round","className":"lucide lucide-arrow-left w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform","children":[["$","path","1l729n",{"d":"m12 19-7-7 7-7"}],["$","path","x3x0zl",{"d":"M19 12H5"}],"$undefined"]}],"Back to Articles"]}],["$","div",null,{"className":"grid lg:grid-cols-12 gap-12","children":[["$","article",null,{"className":"lg:col-span-8","children":[["$","header",null,{"className":"mb-12","children":[["$","div",null,{"className":"flex flex-wrap gap-3 items-center mb-6","children":[["$","span",null,{"className":"bg-azure/10 text-azure px-4 py-1.5 rounded-full text-xs uppercase font-bold tracking-widest","children":"Finance Tips"}],["$","div",null,{"className":"flex items-center text-gray-500 text-sm","children":[["$","svg",null,{"xmlns":"http://www.w3.org/2000/svg","width":24,"height":24,"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","strokeWidth":2,"strokeLinecap":"round","strokeLinejoin":"round","className":"lucide lucide-calendar w-4 h-4 mr-1.5","children":[["$","path","1cmpym",{"d":"M8 2v4"}],["$","path","4m81vk",{"d":"M16 2v4"}],["$","rect","1hopcy",{"width":"18","height":"18","x":"3","y":"4","rx":"2"}],["$","path","8toen8",{"d":"M3 10h18"}],"$undefined"]}],"January 10, 2026"]}],["$","div",null,{"className":"flex items-center text-gray-500 text-sm","children":[["$","svg",null,{"xmlns":"http://www.w3.org/2000/svg","width":24,"height":24,"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","strokeWidth":2,"strokeLinecap":"round","strokeLinejoin":"round","className":"lucide lucide-clock w-4 h-4 mr-1.5","children":[["$","circle","1mglay",{"cx":"12","cy":"12","r":"10"}],["$","polyline","68esgv",{"points":"12 6 12 12 16 14"}],"$undefined"]}],"12 min read"]}]]}],["$","h1",null,{"className":"text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold mb-8 text-white leading-[1.15] tracking-tight","children":"Why You Need an Emergency Fund: Complete Guide for Indian Professionals"}],["$","div",null,{"className":"h-1 w-16 gold-gradient rounded-full mb-8"}],["$","p",null,{"className":"text-xl md:text-2xl text-gray-400 font-light leading-relaxed border-l-4 border-azure/40 pl-6 py-3 italic","children":"Unexpected expenses can derail your financial life. Learn why an emergency fund is your most important financial tool and how to build one fast."}],["$","div",null,{"className":"flex gap-3 mt-8 pt-6 border-t border-white/5","children":[["$","button",null,{"className":"flex items-center gap-2 text-gray-400 hover:text-azure transition-colors text-sm","children":[["$","svg",null,{"xmlns":"http://www.w3.org/2000/svg","width":24,"height":24,"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","strokeWidth":2,"strokeLinecap":"round","strokeLinejoin":"round","className":"lucide lucide-share2 w-4 h-4","children":[["$","circle","gq8acd",{"cx":"18","cy":"5","r":"3"}],["$","circle","w7nqdw",{"cx":"6","cy":"12","r":"3"}],["$","circle","1xt0gg",{"cx":"18","cy":"19","r":"3"}],["$","line","47mynk",{"x1":"8.59","x2":"15.42","y1":"13.51","y2":"17.49"}],["$","line","1n3mei",{"x1":"15.41","x2":"8.59","y1":"6.51","y2":"10.49"}],"$undefined"]}],"Share"]}],["$","button",null,{"className":"flex items-center gap-2 text-gray-400 hover:text-azure transition-colors text-sm","children":[["$","svg",null,{"xmlns":"http://www.w3.org/2000/svg","width":24,"height":24,"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","strokeWidth":2,"strokeLinecap":"round","strokeLinejoin":"round","className":"lucide lucide-bookmark w-4 h-4","children":[["$","path","1fy3hk",{"d":"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"}],"$undefined"]}],"Save"]}]]}]]}],["$","div",null,{"className":"blog-content text-gray-300 leading-[1.9] text-lg","dangerouslySetInnerHTML":{"__html":"$4"}}],["$","div",null,{"className":"mt-16 pt-10 border-t border-white/10","children":["$","div",null,{"className":"glass rounded-2xl p-8 bg-gradient-to-r from-azure/10 to-transparent border border-azure/20","children":[["$","h3",null,{"className":"text-xl font-bold text-white mb-4","children":"Ready to Start Saving?"}],["$","p",null,{"className":"text-gray-400 mb-6","children":"Join thousands of Indians who use Advanced Money Tracker to manage their finances smartly."}],["$","$L3",null,{"href":"/","className":"inline-flex items-center gap-2 bg-azure hover:bg-azure/80 text-white px-6 py-3 rounded-xl font-semibold transition-all hover:scale-105","children":["Get Started Free ",["$","svg",null,{"xmlns":"http://www.w3.org/2000/svg","width":24,"height":24,"viewBox":"0 0 24 24","fill":"none","stroke":"currentColor","strokeWidth":2,"strokeLinecap":"round","strokeLinejoin":"round","className":"lucide lucide-chevron-right w-5 h-5","children":[["$","path","mthhwq",{"d":"m9 18 6-6-6-6"}],"$undefined"]}]]}]]}]}],["$","div",null,{"className":"mt-16","children":[["$","h3",null,{"className":"text-2xl font-bold text-white mb-8","children":"Related Articles"}],["$","div",null,{"className":"grid sm:grid-cols-2 gap-6","children":[["$","$L3","save-more-money-ai",{"href":"/blog/save-more-money-ai/","className":"group block","children":["$","div",null,{"className":"glass p-6 rounded-xl border border-white/5 group-hover:border-azure/30 transition-all duration-300","children":[["$","span",null,{"className":"text-azure text-xs font-bold tracking-wider uppercase","children":"Finance Tips"}],["$","h4",null,{"className":"text-lg font-bold text-white mt-2 group-hover:text-azure transition-colors","children":"How AI Helps You Save More Money Without Trying in 2026"}],["$","p",null,{"className":"text-gray-500 text-sm mt-2 line-clamp-2","children":"Discover how artificial intelligence analyzes your spending patterns and provides personalized advice to help you save more effortlessly than ever before."}]]}]}],["$","$L3","budgeting-for-freelancers",{"href":"/blog/budgeting-for-freelancers/","className":"group block","children":["$","div",null,{"className":"glass p-6 rounded-xl border border-white/5 group-hover:border-azure/30 transition-all duration-300","children":[["$","span",null,{"className":"text-azure text-xs font-bold tracking-wider uppercase","children":"Finance Tips"}],["$","h4",null,{"className":"text-lg font-bold text-white mt-2 group-hover:text-azure transition-colors","children":"Complete Freelancer Budgeting Guide: Earn More, Stress Less in 2026"}],["$","p",null,{"className":"text-gray-500 text-sm mt-2 line-clamp-2","children":"Irregular income makes budgeting challenging for freelancers. Learn how to create a stable financial foundation even when your income fluctuates month to month."}]]}]}]]}]]}]]}],["$","aside",null,{"className":"lg:col-span-4","children":["$","div",null,{"className":"sticky top-28","children":[["$","div",null,{"className":"glass rounded-2xl p-6 border border-white/5 mb-8","children":[["$","h4",null,{"className":"text-sm font-bold text-white uppercase tracking-wider mb-4 flex items-center gap-2","children":[["$","span",null,{"className":"w-1 h-4 bg-azure rounded-full"}],"Table of Contents"]}],["$","nav",null,{"className":"space-y-2","children":[["$","a","what-is",{"href":"#what-is","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"What Exactly Is an Emergency Fund?"}],["$","a","why-india",{"href":"#why-india","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"Why Indians Need an Emergency Fund More Than Ever"}],["$","a","how-much",{"href":"#how-much","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"How Much Emergency Fund Do You Actually Need?"}],["$","a","expenses",{"href":"#expenses","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"What Exactly Counts as \"Monthly Expenses\"?"}],["$","a","where",{"href":"#where","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"Where to Keep Your Emergency Fund"}],["$","a","how-to-build",{"href":"#how-to-build","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"How to Build Your Emergency Fund FAST"}],["$","a","milestones",{"href":"#milestones","className":"block text-sm transition-colors duration-200 text-gray-400 hover:text-azure pl-0","children":"Emergency Fund Milestones to Celebrate"}]]}]]}],["$","div",null,{"className":"glass rounded-2xl p-6 border border-white/5","children":[["$","h4",null,{"className":"text-sm font-bold text-white uppercase tracking-wider mb-4","children":"Popular Categories"}],["$","div",null,{"className":"flex flex-wrap gap-2","children":[["$","$L3","Finance Tips",{"href":"/blog/","className":"text-xs bg-white/5 hover:bg-azure/20 text-gray-400 hover:text-azure px-3 py-1.5 rounded-full transition-colors","children":"Finance Tips"}],["$","$L3","How-To",{"href":"/blog/","className":"text-xs bg-white/5 hover:bg-azure/20 text-gray-400 hover:text-azure px-3 py-1.5 rounded-full transition-colors","children":"How-To"}],["$","$L3","Product Updates",{"href":"/blog/","className":"text-xs bg-white/5 hover:bg-azure/20 text-gray-400 hover:text-azure px-3 py-1.5 rounded-full transition-colors","children":"Product Updates"}],["$","$L3","Budgeting",{"href":"/blog/","className":"text-xs bg-white/5 hover:bg-azure/20 text-gray-400 hover:text-azure px-3 py-1.5 rounded-full transition-colors","children":"Budgeting"}]]}]]}]]}]}]]}]]}]}],["$","$L5",null,{}]]}]],null],null]},["$","$L6",null,{"parallelRouterKey":"children","segmentPath":["children","blog","children","$7","children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L8",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","notFoundStyles":"$undefined","styles":null}],null]},[["$","$L6",null,{"parallelRouterKey":"children","segmentPath":["children","blog","children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L8",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","notFoundStyles":"$undefined","styles":null}],null],null]},[["$","html",null,{"lang":"en","children":[["$","head",null,{"children":[["$","link",null,{"rel":"preconnect","href":"https://fonts.googleapis.com"}],["$","link",null,{"rel":"preconnect","href":"https://fonts.gstatic.com","crossOrigin":"anonymous"}],["$","link",null,{"href":"https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap","rel":"stylesheet"}]]}],["$","body",null,{"className":"font-jakarta antialiased","children":["$","$L6",null,{"parallelRouterKey":"children","segmentPath":["children"],"error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L8",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":"404"}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],"notFoundStyles":[],"styles":null}]}]]}],null],null],[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/css/e816e1068862ee48.css","precedence":"next","crossOrigin":"$undefined"}]],[null,"$L9"]]]]]
+9:[["$","meta","0",{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta","1",{"charSet":"utf-8"}],["$","title","2",{"children":"Why You Need an Emergency Fund: Complete Guide for Indian Professionals | Advanced Money Tracker Blog"}],["$","meta","3",{"name":"description","content":"Build your emergency fund today. Complete guide for Indian professionals. How much to save, where to keep it, and how to grow it fast."}],["$","meta","4",{"name":"keywords","content":"emergency fund India,financial safety net,savings for emergencies,rainy day fund,personal finance security"}],["$","meta","5",{"property":"og:title","content":"Why You Need an Emergency Fund: Complete Guide for Indian Professionals"}],["$","meta","6",{"property":"og:description","content":"Build your emergency fund today. Complete guide for Indian professionals. How much to save, where to keep it, and how to grow it fast."}],["$","meta","7",{"property":"og:type","content":"article"}],["$","meta","8",{"property":"article:published_time","content":"January 10, 2026"}],["$","meta","9",{"property":"article:author","content":"Advanced Money Tracker"}],["$","meta","10",{"name":"twitter:card","content":"summary_large_image"}],["$","meta","11",{"name":"twitter:title","content":"Why You Need an Emergency Fund: Complete Guide for Indian Professionals"}],["$","meta","12",{"name":"twitter:description","content":"Build your emergency fund today. Complete guide for Indian professionals. How much to save, where to keep it, and how to grow it fast."}]]
+1:null

@@ -56,6 +56,20 @@
     overflow: hidden;
 }
 
+@media (max-width: 767px) {
+    .notification-dropdown {
+        position: fixed;
+        top: auto;
+        bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+        right: 12px;
+        left: 12px;
+        width: auto;
+        max-height: 60vh;
+        border-radius: 1rem;
+    }
+}
+
+
 .notification-header {
     padding: 1rem;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);

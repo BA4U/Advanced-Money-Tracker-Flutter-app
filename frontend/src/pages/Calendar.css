@@ -13,8 +13,16 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 1.5rem;
+    padding: var(--spacing-sm);
     border-bottom: 1px solid var(--border-color);
+    gap: var(--spacing-sm);
+    flex-wrap: wrap;
+}
+
+@media (min-width: 640px) {
+    .calendar-header-controls {
+        padding: 1.5rem;
+    }
 }
 
 .calendar-nav-btn {
@@ -28,6 +36,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    min-width: 40px;
+    min-height: 40px;
 }
 
 .calendar-nav-btn:hover {
@@ -36,16 +46,26 @@
 }
 
 .current-month {
-    font-size: 1.25rem;
+    font-size: clamp(1rem, 3vw, 1.25rem);
     font-weight: 600;
     color: var(--text-primary);
+    text-align: center;
+    flex: 1;
 }
 
 .calendar-summary {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 1rem;
-    margin-bottom: 1.5rem;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-md);
+}
+
+@media (min-width: 640px) {
+    .calendar-summary {
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
 }
 
 .summary-card {
@@ -244,5 +264,298 @@
     .weekday-header {
         font-size: 0.75rem;
         padding: 0.5rem 0.25rem;
+    }
+}
+
+/* --- Calendar Day Detail Modal --- */
+.calendar-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 1rem;
+    animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.calendar-modal {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    width: 100%;
+    max-width: 420px;
+    max-height: 85vh;
+    overflow-y: auto;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    animation: slideUp 0.3s ease;
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.calendar-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+    position: sticky;
+    top: 0;
+    background: var(--bg-card);
+    z-index: 1;
+}
+
+.modal-date {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--primary-color);
+}
+
+.modal-date h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.modal-close {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 8px;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-close:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+}
+
+.calendar-modal-summary {
+    display: flex;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.modal-summary-item {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.modal-summary-item svg {
+    flex-shrink: 0;
+}
+
+.modal-summary-item.income svg {
+    color: var(--success-color, #10B981);
+}
+
+.modal-summary-item.expense svg {
+    color: var(--error-color, #EF4444);
+}
+
+.modal-summary-item div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.modal-summary-item .label {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.modal-summary-item .amount {
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.modal-summary-item.income .amount {
+    color: var(--success-color, #10B981);
+}
+
+.modal-summary-item.expense .amount {
+    color: var(--error-color, #EF4444);
+}
+
+.calendar-modal-transactions,
+.calendar-modal-breakdown {
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.calendar-modal-transactions:last-child,
+.calendar-modal-breakdown:last-child {
+    border-bottom: none;
+}
+
+.calendar-modal-transactions h4,
+.calendar-modal-breakdown h4 {
+    margin: 0 0 1rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.modal-txn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.modal-txn-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 10px;
+}
+
+.txn-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.txn-category {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--text-primary);
+}
+
+.txn-note {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    font-style: italic;
+}
+
+.txn-amount {
+    font-weight: 700;
+    font-size: 0.95rem;
+}
+
+.txn-amount.income {
+    color: var(--success-color, #10B981);
+}
+
+.txn-amount.expense {
+    color: var(--error-color, #EF4444);
+}
+
+.calendar-modal-empty {
+    padding: 2rem 1.5rem;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.calendar-modal-empty p {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.breakdown-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.breakdown-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.breakdown-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.breakdown-label span:last-child {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.breakdown-bar-bg {
+    height: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.breakdown-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s ease;
+}
+
+/* Mobile Modal Adjustments */
+@media (max-width: 480px) {
+    .calendar-modal {
+        max-height: 90vh;
+        border-radius: 16px 16px 0 0;
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        max-width: 100%;
+        animation: slideUpMobile 0.3s ease;
+    }
+
+    @keyframes slideUpMobile {
+        from {
+            transform: translateY(100%);
+        }
+
+        to {
+            transform: translateY(0);
+        }
+    }
+
+    .calendar-modal-overlay {
+        align-items: flex-end;
+        padding: 0;
+    }
+
+    .calendar-modal-summary {
+        flex-direction: column;
+        gap: 0.75rem;
     }
 }

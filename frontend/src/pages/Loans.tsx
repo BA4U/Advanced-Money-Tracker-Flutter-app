@@ -20,6 +20,7 @@ import {
 import { Card } from '../components/Card';
 import { NoData } from '../components/NoData';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { subscribeToLoans, deleteLoan, getCurrencySymbol, subscribeToTransactions, addLoan, updateLoan, subscribeToUserProfile } from '../services/firestore';
 import { subscribeToGoals } from '../services/goals';
 import { subscribeToRecurringTransactions } from '../services/automation';
@@ -42,6 +43,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
 export function Loans() {
     const { t } = useTranslation();
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const [loans, setLoans] = useState<Loan[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [loading, setLoading] = useState(true);
@@ -60,15 +62,17 @@ export function Loans() {
     useEffect(() => {
         if (!user) return;
 
-        const unsubLoans = subscribeToLoans(user.uid, (data) => {
+        const workspaceId = activeWorkspace?.id || user.uid;
+
+        const unsubLoans = subscribeToLoans(workspaceId, (data) => {
             setLoans(data);
             setLoading(false);
         });
 
-        const unsubTxns = subscribeToTransactions(user.uid, setTransactions);
-        const unsubRecurring = subscribeToRecurringTransactions(user.uid, setRecurring);
-        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
-        const unsubGoals = subscribeToGoals(user.uid, setGoals);
+        const unsubTxns = subscribeToTransactions(workspaceId, setTransactions);
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, setRecurring);
+        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile); // User specific
+        const unsubGoals = subscribeToGoals(workspaceId, setGoals);
 
         return () => {
             unsubLoans();
@@ -77,7 +81,7 @@ export function Loans() {
             unsubProfile();
             unsubGoals();
         };
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     const currencySymbol = useMemo(() => {
         return getCurrencySymbol(userProfile?.currency || 'INR');
@@ -108,7 +112,8 @@ export function Loans() {
                 // addLoan expects Omit<Loan, 'id' | 'userId'>, which includes createdAt
                 // But the service adds createdAt automatically if not provided, 
                 // However the type system wants it. Let's adjust the call or the type.
-                await addLoan(user.uid, { ...loanData, createdAt: Date.now() });
+                const workspaceId = activeWorkspace?.id || user.uid;
+                await addLoan(workspaceId, { ...loanData, createdAt: Date.now() });
             }
             setIsLoanModalOpen(false);
             setEditingLoan(undefined);

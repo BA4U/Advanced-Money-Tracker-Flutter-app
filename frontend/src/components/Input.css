@@ -1,30 +1,32 @@
 .input-wrapper {
     display: flex;
     flex-direction: column;
-    gap: var(--spacing-xs);
+    gap: 0.35rem;
 }
 
 .input-label {
-    font-size: 0.875rem;
+    font-size: 0.8rem;
     color: var(--color-text-muted);
     font-weight: 500;
 }
 
 .input {
     background: rgba(255, 255, 255, 0.05);
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid rgba(255, 255, 255, 0.1);
     padding: 0.75rem;
-    border-radius: var(--radius-sm);
+    border-radius: 10px;
     color: var(--color-text-main);
     font-family: inherit;
     font-size: 1rem;
     transition: all 0.2s;
+    min-height: 48px;
 }
 
 .input:focus {
     outline: none;
     border-color: var(--color-primary);
     background: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 0 0 3px rgba(0, 163, 255, 0.15);
 }
 
 .input-error {
@@ -38,9 +40,31 @@
 
 select.input {
     cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%239ca3af'%3e%3cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3e%3c/path%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+    padding-right: 2.5rem;
 }
 
 textarea.input {
     resize: vertical;
     min-height: 80px;
+}
+
+@media (max-width: 480px) {
+    .input {
+        padding: 0.625rem 0.75rem;
+        font-size: 0.95rem;
+        min-height: 44px;
+    }
+
+    .input-label {
+        font-size: 0.75rem;
+    }
+
+    textarea.input {
+        min-height: 60px;
+    }
 }

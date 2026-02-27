@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, Pencil, RefreshCw } from 'lucide-react';
 import { Button } from '../components/Button';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { getRecurringTransactions, deleteRecurringTransaction } from '../services/automation';
 import { getCurrencySymbol, getUserProfile } from '../services/firestore';
 import { RecurringModal } from '../components/RecurringModal';
@@ -12,6 +13,7 @@ import './Transactions.css'; // Reusing styles
 export function Scheduled() {
     const { t } = useTranslation();
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const [rules, setRules] = useState<RecurringTransaction[]>([]);
     const [showModal, setShowModal] = useState(false);
     const [editingRule, setEditingRule] = useState<RecurringTransaction | null>(null);
@@ -19,9 +21,10 @@ export function Scheduled() {
 
     const loadRules = useCallback(async () => {
         if (!user) return;
-        const data = await getRecurringTransactions(user.uid);
+        const workspaceId = activeWorkspace?.id || user.uid;
+        const data = await getRecurringTransactions(workspaceId);
         setRules(data);
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     useEffect(() => {
         const init = async () => {
@@ -114,7 +117,7 @@ export function Scheduled() {
                 <RecurringModal
                     rule={editingRule}
                     onClose={handleCloseModal}
-                    userId={user!.uid}
+                    userId={activeWorkspace?.id || user!.uid}
                     currencySymbol={currencySymbol}
                 />
             )}

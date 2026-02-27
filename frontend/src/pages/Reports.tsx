@@ -5,6 +5,7 @@ import { Dropdown } from '../components/Dropdown';
 import { BarChart3, TrendingUp, Download, Share2 } from 'lucide-react';
 
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { subscribeToTransactions, calculateBalance, getUserProfile, getCurrencySymbol } from '../services/firestore';
 import { generatePDF } from '../utils/pdfExport';
 import { CalendarCharts } from './CalendarCharts';
@@ -14,6 +15,7 @@ import './Reports.css';
 export function Reports() {
     const { t } = useTranslation();
     const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
@@ -27,12 +29,13 @@ export function Reports() {
 
         getUserProfile(user.uid).then(setUserProfile);
 
-        const unsubscribe = subscribeToTransactions(user.uid, (txns) => {
+        const workspaceId = activeWorkspace?.id || user.uid;
+        const unsubscribe = subscribeToTransactions(workspaceId, (txns) => {
             setTransactions(txns);
         });
 
         return () => unsubscribe();
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     // Derived State using useMemo
     const processedData = useMemo(() => {
@@ -266,7 +269,7 @@ export function Reports() {
                         <TrendingUp className="card-icon income" />
                         <span>Total Income</span>
                     </div>
-                    <p className="card-value text-income">{currencySymbol}{balance.income.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p className="card-value text-income">{currencySymbol}{((balance?.income) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                     {dateRange !== 'all' && (
                         <div className={`trend-indicator ${balance.income >= previousBalance.income ? 'positive' : 'negative'}`}>
                             {balance.income >= previousBalance.income ? '↑' : '↓'} {amountDiff(balance.income, previousBalance.income)} vs prev
@@ -279,7 +282,7 @@ export function Reports() {
                         <TrendingUp className="card-icon expense" style={{ transform: 'rotate(180deg)' }} />
                         <span>Total Expenses</span>
                     </div>
-                    <p className="card-value text-expense">{currencySymbol}{balance.expense.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p className="card-value text-expense">{currencySymbol}{((balance?.expense) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                     {dateRange !== 'all' && (
                         <div className={`trend-indicator ${balance.expense <= previousBalance.expense ? 'positive' : 'negative'}`}>
                             {balance.expense >= previousBalance.expense ? '↑' : '↓'} {amountDiff(balance.expense, previousBalance.expense)} vs prev
@@ -292,12 +295,12 @@ export function Reports() {
                         <BarChart3 className="card-icon" />
                         <span>Total Savings</span>
                     </div>
-                    <p className="card-value" style={{ color: balance.total >= 0 ? '#10b981' : '#ef4444' }}>
-                        {currencySymbol}{balance.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <p className="card-value" style={{ color: (balance?.total || 0) >= 0 ? '#10b981' : '#ef4444' }}>
+                        {currencySymbol}{((balance?.total) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </p>
                     {dateRange !== 'all' && (
-                        <div className={`trend-indicator ${balance.total >= previousBalance.total ? 'positive' : 'negative'}`}>
-                            {balance.total >= previousBalance.total ? '↑' : '↓'} {amountDiff(balance.total, previousBalance.total)} vs prev
+                        <div className={`trend-indicator ${(balance?.total || 0) >= (previousBalance?.total || 0) ? 'positive' : 'negative'}`}>
+                            {(balance?.total || 0) >= (previousBalance?.total || 0) ? '↑' : '↓'} {amountDiff((balance?.total || 0), (previousBalance?.total || 0))} vs prev
                         </div>
                     )}
                 </Card>

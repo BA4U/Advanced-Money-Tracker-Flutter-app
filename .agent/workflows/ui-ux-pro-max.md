@@ -1,14 +1,10 @@
 ---
-description: Plan and implement UI
----
-
----
-description: AI-powered design intelligence with 50+ styles, 95+ color palettes, and automated design system generation
+description: Plan and implement UI with UI UX Pro Max v2.0
 ---
 
 # ui-ux-pro-max
 
-Comprehensive design guide for web and mobile applications. Contains 50+ styles, 97 color palettes, 57 font pairings, 99 UX guidelines, and 25 chart types across 9 technology stacks. Searchable database with priority-based recommendations.
+Comprehensive design guide for web and mobile applications. Contains 67 styles, 96 color palettes, 57 font pairings, 99 UX guidelines, and 25 chart types across 13 technology stacks. Searchable database with priority-based recommendations.
 
 ## Prerequisites
 
@@ -120,7 +116,7 @@ python3 .agent/.shared/ui-ux-pro-max/scripts/search.py "<keyword>" --stack html-
 ```
 
 Available stacks: `html-tailwind`, `react`, `nextjs`, `vue`, `svelte`, `swiftui`, `react-native`, `flutter`, `shadcn`, `jetpack-compose`
-, `jetpack-compose`
+
 ---
 
 ## Search Reference
@@ -191,7 +187,7 @@ python3 .agent/.shared/ui-ux-pro-max/scripts/search.py "elegant luxury serif" --
 python3 .agent/.shared/ui-ux-pro-max/scripts/search.py "layout responsive form" --stack html-tailwind
 ```
 
-**Then:** Synthesize design system + detailed searches and implement the design.
+**Then:** Synthesis design system + detailed searches and implement the design.
 
 ---
 
