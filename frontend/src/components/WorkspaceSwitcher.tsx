@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
-import { Plus, ChevronDown, Check, Building2 } from 'lucide-react';
+import { ChevronDown, Check, Building2, User } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import './WorkspaceSwitcher.css';
 
@@ -10,15 +10,9 @@ export function WorkspaceSwitcher() {
         workspaces,
         activeWorkspace,
         switchWorkspace,
-        createWorkspace,
         loading
     } = useWorkspace();
     const [isOpen, setIsOpen] = useState(false);
-    const [isCreating, setIsCreating] = useState(false);
-    const [newName, setNewName] = useState('');
-
-    // Load available voices for AI Coach or other components if needed? 
-    // Wait, let's stick to the workspace selector logic.
 
     if (loading) {
         return (
@@ -34,84 +28,78 @@ export function WorkspaceSwitcher() {
 
     if (workspaces.length === 0) return null;
 
-    const getWorkspaceRoleLabel = (workspace: { ownerId: string; members: Record<string, { role?: string }> }) => {
+    const isPersonalWorkspace = (ws: { ownerId: string; id?: string }) => {
+        return ws.ownerId === user?.uid && ws.id === user?.uid;
+    };
+
+    const getWorkspaceDisplayName = (ws: { name: string; ownerId: string; id?: string }) => {
+        if (isPersonalWorkspace(ws)) return 'Personal Workspace';
+        return ws.name;
+    };
+
+    const getWorkspaceRoleLabel = (workspace: { ownerId: string; id?: string; members: Record<string, { role?: string; invitedByName?: string }> }) => {
         if (!user) return 'Member';
+        if (isPersonalWorkspace(workspace)) return 'Owner';
         if (workspace.ownerId === user.uid) return 'Owner';
-        const role = workspace.members?.[user.uid]?.role || workspace.members?.[user.email || '']?.role;
+        const member = workspace.members?.[user.uid] || workspace.members?.[user.email || ''];
+        const role = member?.role;
         if (!role) return 'Member';
         return role.charAt(0).toUpperCase() + role.slice(1);
     };
 
-    const handleCreate = async () => {
-        if (newName.trim()) {
-            const ws = await createWorkspace(newName.trim());
-            if (ws.id) switchWorkspace(ws.id);
-            setNewName('');
-            setIsCreating(false);
-            setIsOpen(false);
+    const getWorkspaceSubtext = (ws: { ownerId: string; id?: string; members: Record<string, { role?: string; invitedByName?: string }> }) => {
+        if (isPersonalWorkspace(ws)) return 'Your personal space';
+        const role = getWorkspaceRoleLabel(ws);
+        // For joined workspaces, show "Role · Invited by Name"
+        if (ws.ownerId !== user?.uid) {
+            const member = ws.members?.[user?.uid || ''] || ws.members?.[user?.email || ''];
+            const invitedBy = member?.invitedByName;
+            if (invitedBy) return `${role} · by ${invitedBy}`;
         }
+        return role;
     };
 
     return (
-        <div className={`workspace-switcher ${workspaces.length === 1 ? 'workspace-no-switch' : ''}`}>
+        <div className="workspace-switcher">
             {isOpen && <div className="workspace-backdrop" onClick={() => setIsOpen(false)} />}
 
-            <button className="workspace-toggle" onClick={() => workspaces.length > 1 && setIsOpen(!isOpen)}>
+            <button className="workspace-toggle" onClick={() => setIsOpen(!isOpen)}>
                 <div className="workspace-toggle-icon">
-                    <Building2 size={16} />
+                    {isPersonalWorkspace(activeWorkspace || { ownerId: '', id: '' })
+                        ? <User size={16} />
+                        : <Building2 size={16} />
+                    }
                 </div>
-                <span className="workspace-toggle-name">{activeWorkspace?.name || 'Loading...'}</span>
-                {workspaces.length > 1 && (
-                    <ChevronDown size={14} className={`workspace-chevron ${isOpen ? 'open' : ''}`} />
-                )}
-                {workspaces.length === 1 && <div className="workspace-active-dot" />}
+                <span className="workspace-toggle-name" title={getWorkspaceDisplayName(activeWorkspace || { name: 'Personal Workspace', ownerId: '', id: '' })}>
+                    {getWorkspaceDisplayName(activeWorkspace || { name: 'Personal Workspace', ownerId: '', id: '' })}
+                </span>
+                <ChevronDown size={14} className={`workspace-chevron ${isOpen ? 'open' : ''}`} />
             </button>
 
             {isOpen && (
                 <div className="workspace-menu">
                     <div className="workspace-menu-header">Your Workspaces</div>
-                    {workspaces.map(ws => (
-                        <button
-                            key={ws.id}
-                            className={`workspace-menu-item ${ws.id === activeWorkspace?.id ? 'active' : ''}`}
-                            onClick={() => {
-                                switchWorkspace(ws.id || '');
-                                setIsOpen(false);
-                            }}
-                        >
-                            <div className="workspace-icon">
-                                <Building2 size={18} />
-                            </div>
-                            <div className="workspace-info">
-                                <span className="workspace-name">{ws.name}</span>
-                                <span className="workspace-role">{getWorkspaceRoleLabel(ws)}</span>
-                            </div>
-                            {ws.id === activeWorkspace?.id && <Check size={14} className="workspace-active-check" />}
-                        </button>
-                    ))}
-
-                    <div className="workspace-divider" />
-
-                    {isCreating ? (
-                        <div className="workspace-create-form">
-                            <input
-                                type="text"
-                                placeholder="Workspace name"
-                                value={newName}
-                                onChange={(e) => setNewName(e.target.value)}
-                                onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-                                autoFocus
-                            />
-                            <div className="create-form-actions">
-                                <button className="create-cancel" onClick={() => setIsCreating(false)}>Cancel</button>
-                                <button className="create-confirm" onClick={handleCreate}>Create</button>
-                            </div>
-                        </div>
-                    ) : (
-                        <button className="workspace-add-btn" onClick={() => setIsCreating(true)}>
-                            <Plus size={14} /> <span>New Workspace</span>
-                        </button>
-                    )}
+                    <div className="workspace-list-scroll">
+                        {workspaces.map(ws => (
+                            <button
+                                key={ws.id}
+                                className={`workspace-menu-item ${ws.id === activeWorkspace?.id ? 'active' : ''}`}
+                                onClick={() => {
+                                    switchWorkspace(ws.id || '');
+                                    setIsOpen(false);
+                                }}
+                            >
+                                <div className="workspace-icon">
+                                    {isPersonalWorkspace(ws) ? <User size={18} /> : <Building2 size={18} />}
+                                </div>
+                                <div className="workspace-info" title={ws.name}>
+                                    <span className="workspace-name">{getWorkspaceDisplayName(ws)}</span>
+                                    <span className="workspace-role">{getWorkspaceSubtext(ws)}</span>
+                                </div>
+                                {ws.id === activeWorkspace?.id && <Check size={14} className="workspace-active-check" />}
+                            </button>
+                        ))}
+                    </div>
                 </div>
             )}
         </div>

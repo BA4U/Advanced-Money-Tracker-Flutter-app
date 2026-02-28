@@ -40,7 +40,7 @@ export function GoalReminderWidget({ goals, currencySymbol }: GoalReminderWidget
                 </Button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
                 {activeGoals.map(goal => (
                     <GoalCard
                         key={goal.id}

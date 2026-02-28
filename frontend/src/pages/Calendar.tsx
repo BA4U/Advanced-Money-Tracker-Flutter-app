@@ -129,7 +129,12 @@ export function Calendar() {
                 need: 0,
                 want: 0,
                 investment: 0,
-                savings: 0
+                savings: 0,
+                salary: 0,
+                freelance: 0,
+                investment_income: 0,
+                gift: 0,
+                other_income: 0
             };
 
             dayExpenses.forEach(t => {

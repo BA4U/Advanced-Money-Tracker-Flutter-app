@@ -203,7 +203,7 @@ export function Dashboard() {
 
     return (
         <div className="dashboard-container">
-            <header className="dashboard-header animate-fade-in">
+            <header className="dashboard-header">
                 <div>
                     <h1 className="greeting-title">
                         {getGreeting().prefix} <span className="greeting-name">{getGreeting().name}</span>
@@ -215,7 +215,7 @@ export function Dashboard() {
 
                     {projection && (
                         <div className={clsx(
-                            'projection-alert animate-fade-in delay-50',
+                            'projection-alert',
                             projection.projectedSavings > 0 ? 'projection-success' : 'projection-warning'
                         )}>
                             <span className="projection-icon">
@@ -241,7 +241,7 @@ export function Dashboard() {
                 </div>
             </header>
 
-            <div className="animate-fade-in delay-100">
+            <div className="smart-input-section">
                 <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
             </div>
 
@@ -251,8 +251,8 @@ export function Dashboard() {
                 </div>
             )}
 
-            <section className="category-breakdown animate-fade-in delay-250">
-                <Card className="breakdown-card">
+            <section className="category-breakdown">
+                <Card className="dashboard-card breakdown-card">
                     <div className="section-header">
                         <div className="title-group">
                             <h2>Expense Analysis</h2>
@@ -272,7 +272,7 @@ export function Dashboard() {
                 <StreakCard streak={streak} userName={userProfile?.displayName || 'User'} />
             </section>
 
-            <div className="main-grid animate-fade-in delay-300">
+            <div className="main-grid">
                 <section className="activity-section">
                     <div className="section-header">
                         <h2>Recent Activity</h2>
@@ -280,7 +280,7 @@ export function Dashboard() {
                     </div>
                     <div className="transaction-list">
                         {recentTransactions.length === 0 ? (
-                            <Card className="empty-state-small"><p>No transactions yet</p></Card>
+                            <Card className="dashboard-card empty-state-small"><p>No transactions yet</p></Card>
                         ) : (
                             recentTransactions.map(txn => (
                                 <TransactionItem
@@ -297,30 +297,14 @@ export function Dashboard() {
                         )}
                     </div>
                 </section>
-
-                <section className="budget-section">
-                    <div className="section-header"><h2>Budget Health</h2></div>
-                    <Card className="budget-card">
-                        <div className="budget-header">
-                            <span>Monthly Budget</span>
-                            <span className="budget-status warning">{balance.expense > 0 ? 'Active' : 'Not Set'}</span>
-                        </div>
-                        <div className="progress-bar-container">
-                            <div className="progress-bar" style={{ '--progress-width': '65%' } as React.CSSProperties}></div>
-                        </div>
-                        <div className="budget-values">
-                            <span>{currencySymbol}{balance.expense.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} spent</span>
-                            <span className="text-muted">this month</span>
-                        </div>
-                    </Card>
-                </section>
-
-                {goals.length > 0 && (
-                    <div className="animate-fade-in delay-200 mb-6 full-width-span">
-                        <GoalReminderWidget goals={goals} currencySymbol={currencySymbol} />
-                    </div>
-                )}
             </div>
+
+            {/* Goals - Outside main-grid for full width */}
+            {goals.length > 0 && (
+                <div className="goals-widget-full animate-fade-in delay-200">
+                    <GoalReminderWidget goals={goals} currencySymbol={currencySymbol} />
+                </div>
+            )}
 
             {showAddModal && (
                 <TransactionModal

@@ -44,7 +44,7 @@
     background: linear-gradient(135deg, var(--color-primary), #0087D1);
     color: #ffffff;
     font-weight: 800;
-    box-shadow: 0 4px 15px rgba(0, 163, 255, 0.3);
+    box-shadow: 0 4px 15px var(--color-primary-glow);
     transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -59,9 +59,7 @@
     color: #ffffff;
     font-weight: 800;
     box-shadow: 0 4px 15px rgba(139, 92, 246, 0.3);
-    transition: transform 0.15s ease,
-        filter 0.15s ease,
-        box-shadow 0.15s ease;
+    transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
 }
 
 .loans-primary-btn:hover,
@@ -86,7 +84,7 @@
 .loans-hero {
     position: relative;
     background: linear-gradient(135deg, rgba(26, 31, 46, 0.98) 0%, rgba(17, 21, 32, 0.95) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--color-border-subtle);
     border-radius: 24px;
     padding: 2rem;
     margin-bottom: var(--spacing-xl);
@@ -100,7 +98,7 @@
     right: -100px;
     width: 300px;
     height: 300px;
-    background: radial-gradient(circle, rgba(0, 163, 255, 0.15) 0%, transparent 70%);
+    background: radial-gradient(circle, var(--color-primary-glow) 0%, transparent 70%);
     pointer-events: none;
 }
 
@@ -131,8 +129,8 @@
     width: 56px;
     height: 56px;
     border-radius: 16px;
-    background: linear-gradient(135deg, rgba(0, 163, 255, 0.2), rgba(0, 163, 255, 0.1));
-    border: 1px solid rgba(0, 163, 255, 0.3);
+    background: linear-gradient(135deg, var(--color-primary-glow), rgba(0, 163, 255, 0.1));
+    border: 1px solid var(--color-primary-glow);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -160,7 +158,7 @@
 
 .loans-hero-card {
     background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--color-border-subtle);
     border-radius: 16px;
     padding: 1.25rem;
     transition: all 0.3s ease;
@@ -288,8 +286,8 @@
 
 .loans-summary-icon.count {
     color: var(--color-primary);
-    background: rgba(0, 163, 255, 0.12);
-    border-color: rgba(0, 163, 255, 0.18);
+    background: var(--color-primary-glow);
+    border-color: var(--color-primary-glow);
 }
 
 .loans-summary-value {
@@ -388,17 +386,14 @@
 
 .loan-stat-item label.label-emi {
     color: #f5d76e;
-    /* Soft Gold/Yellow */
 }
 
 .loan-stat-item label.label-remaining {
-    color: #3688FB;
-    /* Sky Blue */
+    color: var(--color-primary);
 }
 
 .loan-stat-item label.label-interest {
     color: #4ade80;
-    /* Soft Green */
 }
 
 .loan-stat-item span {
@@ -431,18 +426,8 @@
 }
 
 .loan-action-btn.delete:hover {
-    color: #EF4444;
-    background: rgba(239, 68, 68, 0.15);
-}
-
-.loan-action-btn:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--color-text);
-}
-
-.loan-action-btn.delete:hover {
     color: var(--color-expense);
-    background: rgba(239, 68, 68, 0.1);
+    background: rgba(239, 68, 68, 0.15);
 }
 
 .ai-analysis-overlay {
@@ -462,7 +447,7 @@
     width: min(700px, 100%);
     max-height: 90vh;
     background: #0d111b;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--color-border-subtle);
     border-radius: 20px;
     display: flex;
     flex-direction: column;
@@ -471,7 +456,7 @@
 
 .ai-analysis-header {
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid var(--color-border-subtle);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -497,8 +482,8 @@
 .ai-disclaimer {
     margin-top: 1rem;
     padding: 0.75rem;
-    background: rgba(0, 163, 255, 0.05);
-    border: 1px solid rgba(0, 163, 255, 0.1);
+    background: var(--color-primary-glow);
+    border: 1px solid var(--color-primary-glow);
     border-radius: 10px;
     font-size: 0.8rem;
     color: var(--color-text-muted);

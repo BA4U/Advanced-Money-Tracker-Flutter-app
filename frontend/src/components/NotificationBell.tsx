@@ -51,11 +51,11 @@ export function NotificationBell() {
         }
     }, [isOpen, user]);
 
-    const getInviteWorkspaceId = (notification: Notification): string | null => {
+    const getInviteReference = (notification: Notification): string | null => {
         if (notification.type !== 'invite' || !notification.link) return null;
         try {
             const url = new URL(notification.link, window.location.origin);
-            return url.searchParams.get('inviteWorkspace');
+            return url.searchParams.get('inviteId') || url.searchParams.get('inviteWorkspace');
         } catch {
             return null;
         }
@@ -63,21 +63,32 @@ export function NotificationBell() {
 
     const handleAcceptInvite = async (notification: Notification, event: React.MouseEvent<HTMLButtonElement>) => {
         event.stopPropagation();
-        const workspaceId = getInviteWorkspaceId(notification);
-        if (!workspaceId) return;
+        const inviteReference = getInviteReference(notification);
+        if (!inviteReference) return;
 
         try {
             setAcceptingNotificationId(notification.id);
-            await acceptWorkspaceInvitation(workspaceId);
+            const workspaceId = await acceptWorkspaceInvitation(inviteReference);
             await markNotificationAsRead(notification.id);
             setNotifications(prev => prev.map(n =>
                 n.id === notification.id ? { ...n, read: true } : n
             ));
             switchWorkspace(workspaceId);
             showToast('Invitation accepted. Workspace added to your switcher.', 'success');
-        } catch (error) {
+        } catch (error: unknown) {
             console.error('Failed to accept workspace invitation:', error);
-            showToast('Could not accept invitation. Please try from Settings.', 'error');
+            const msg = (error as { message?: string })?.message || '';
+            // If the invite was already accepted or email mismatch, show a specific message.
+            if (msg.includes('different email') || msg.includes('no longer active')) {
+                showToast(msg, 'error');
+            } else {
+                showToast('Could not accept invitation. Please try from Settings.', 'error');
+            }
+            // Still mark the notification as read to avoid repeated failures.
+            try { await markNotificationAsRead(notification.id); } catch { /* ignore */ }
+            setNotifications(prev => prev.map(n =>
+                n.id === notification.id ? { ...n, read: true } : n
+            ));
         } finally {
             setAcceptingNotificationId(null);
         }
@@ -151,7 +162,7 @@ export function NotificationBell() {
                                         <span className="notification-date">
                                             {new Date(notification.createdAt as number).toLocaleDateString()}
                                         </span>
-                                        {getInviteWorkspaceId(notification) && (
+                                        {getInviteReference(notification) && (
                                             <button
                                                 className="invite-accept-btn"
                                                 onClick={(e) => handleAcceptInvite(notification, e)}

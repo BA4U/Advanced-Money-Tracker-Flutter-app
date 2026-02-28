@@ -13,7 +13,7 @@ import {
     setDoc
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { Transaction, Category, UserProfile, CategoryTypeBreakdown, Trip, RecurringTransaction, Loan } from '../types';
+import type { Transaction, Category, CategoryTypeConfig, CategoryTypeLabel, UserProfile, CategoryTypeBreakdown, Trip, RecurringTransaction, Loan } from '../types';
 
 const USERS_COLLECTION = 'users';
 
@@ -52,7 +52,7 @@ export async function createUserProfile(userId: string, email: string, displayNa
 
 export async function updateUserProfile(userId: string, updates: Partial<UserProfile>) {
     const userRef = doc(db, USERS_COLLECTION, userId);
-    await updateDoc(userRef, updates);
+    await setDoc(userRef, updates, { merge: true });
 }
 
 export async function getUserProfile(userId: string): Promise<UserProfile | null> {
@@ -207,6 +207,76 @@ export function subscribeToCategories(
     });
 }
 
+// ==================== CATEGORY TYPES (Customizable) ====================
+
+const DEFAULT_CATEGORY_TYPES: Omit<CategoryTypeConfig, 'userId'>[] = [
+    { name: 'Need', color: '#EF4444', transactionType: 'expense' },
+    { name: 'Want', color: '#F59E0B', transactionType: 'expense' },
+    { name: 'Savings', color: '#3B82F6', transactionType: 'expense' },
+    { name: 'Investment', color: '#10B981', transactionType: 'expense' },
+    { name: 'Salary', color: '#10B981', transactionType: 'income' },
+    { name: 'Freelance', color: '#8B5CF6', transactionType: 'income' },
+    { name: 'Other', color: '#64748B', transactionType: 'income' },
+];
+
+export async function initializeCategoryTypes(userId: string) {
+    const existingTypes = await getCategoryTypes(userId);
+    if (existingTypes.length === 0) {
+        for (const type of DEFAULT_CATEGORY_TYPES) {
+            await addCategoryType(userId, type);
+        }
+    }
+}
+
+export async function addCategoryType(
+    userId: string,
+    categoryType: Omit<CategoryTypeConfig, 'id' | 'userId'> & { type?: CategoryTypeLabel }
+) {
+    const catTypeData = {
+        ...categoryType,
+        userId
+    };
+    const docRef = await addDoc(collection(db, 'categoryTypes'), catTypeData);
+    return { id: docRef.id, ...catTypeData };
+}
+
+export async function updateCategoryType(categoryTypeId: string, updates: Partial<CategoryTypeConfig & { type: CategoryTypeLabel }>) {
+    const catTypeRef = doc(db, 'categoryTypes', categoryTypeId);
+    await updateDoc(catTypeRef, updates);
+}
+
+export async function deleteCategoryType(categoryTypeId: string) {
+    const catTypeRef = doc(db, 'categoryTypes', categoryTypeId);
+    await deleteDoc(catTypeRef);
+}
+
+export async function getCategoryTypes(userId: string): Promise<CategoryTypeConfig[]> {
+    const q = query(
+        collection(db, 'categoryTypes'),
+        where('userId', '==', userId)
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CategoryTypeConfig));
+}
+
+export function subscribeToCategoryTypes(
+    userId: string,
+    callback: (categoryTypes: CategoryTypeConfig[]) => void
+): Unsubscribe {
+    const q = query(
+        collection(db, 'categoryTypes'),
+        where('userId', '==', userId)
+    );
+
+    return onSnapshot(q, (snapshot) => {
+        const categoryTypes = snapshot.docs.map(doc => ({
+            id: doc.id,
+            ...doc.data()
+        } as CategoryTypeConfig));
+        callback(categoryTypes);
+    });
+}
+
 // ==================== TRIPS ====================
 
 export async function addTrip(
@@ -355,13 +425,29 @@ export function getCategoryTypeBreakdown(transactions: Transaction[]): CategoryT
         want: 0,
         investment: 0,
         savings: 0,
+        salary: 0,
+        freelance: 0,
+        investment_income: 0,
+        gift: 0,
+        other_income: 0,
     };
 
     transactions
         .filter(t => t.type === 'expense')
         .forEach(t => {
-            const categoryType = t.categoryType || 'need'; // Default to 'need'
-            breakdown[categoryType] += t.amount;
+            const categoryType = t.categoryType as CategoryTypeLabel || 'need'; // Default to 'need'
+            if (categoryType in breakdown) {
+                breakdown[categoryType as keyof CategoryTypeBreakdown] += t.amount;
+            }
+        });
+
+    transactions
+        .filter(t => t.type === 'income')
+        .forEach(t => {
+            const categoryType = t.categoryType as CategoryTypeLabel || 'salary'; // Default to 'salary'
+            if (categoryType in breakdown) {
+                breakdown[categoryType as keyof CategoryTypeBreakdown] += t.amount;
+            }
         });
 
     return breakdown;

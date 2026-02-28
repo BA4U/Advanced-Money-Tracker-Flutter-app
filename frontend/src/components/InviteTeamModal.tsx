@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, Eye, Edit3, Shield, Loader2 } from 'lucide-react';
+import emailjs from '@emailjs/browser';
 import { Button } from './Button';
 import { Input } from './Input';
 import { useWorkspace } from '../contexts/WorkspaceContext';
@@ -18,7 +19,7 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
     const { user } = useAuth();
     const { showToast } = useToast();
 
-    const [memberName, setMemberName] = useState('');
+    const [inviteEmail, setInviteEmail] = useState('');
     const [role, setRole] = useState<WorkspaceRole>('editor');
     const [permissions, setPermissions] = useState<WorkspacePermissions>({
         transactions: true,
@@ -28,44 +29,79 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
     });
     const [loading, setLoading] = useState(false);
 
+
     const handleInvite = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        if (!memberName.trim() || !activeWorkspace) return;
+        if (!inviteEmail.trim()) {
+            showToast('Please enter an email address.', 'warning');
+            return;
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(inviteEmail.trim())) {
+            showToast('Please enter a valid email address.', 'warning');
+            return;
+        }
+
+        if (!activeWorkspace) {
+            showToast('No active workspace selected.', 'error');
+            return;
+        }
 
         setLoading(true);
         try {
-            const invitee = await addMember(activeWorkspace.id!, memberName.trim(), role, permissions);
+            const invite = await addMember(activeWorkspace.id!, inviteEmail.trim(), role, permissions);
 
-            // Try to send an email invitation using EmailJS
-            if (import.meta.env.VITE_EMAILJS_SERVICE_ID && import.meta.env.VITE_EMAILJS_TEMPLATE_ID) {
-                try {
-                    const emailjs = await import('@emailjs/browser');
-                    const inviteTitle = `${invitee.displayName}, you are invited to join ${activeWorkspace.name}`;
-                    await emailjs.default.send(
-                        import.meta.env.VITE_EMAILJS_SERVICE_ID,
-                        import.meta.env.VITE_EMAILJS_TEMPLATE_ID,
-                        {
-                            to_email: invitee.email,
-                            to_name: invitee.displayName,
-                            invitee_name: invitee.displayName,
-                            subject: inviteTitle,
-                            email_subject: inviteTitle,
-                            invite_title: inviteTitle,
-                            workspace_name: activeWorkspace.name,
-                            role: role,
-                            inviter_name: user?.displayName || user?.email || 'A team member',
-                            invite_link: window.location.origin
-                        },
-                        import.meta.env.VITE_EMAILJS_PUBLIC_KEY
-                    );
-                } catch (emailError) {
-                    console.error('Failed to send email:', emailError);
-                    showToast('Member added but failed to send email notification.', 'warning');
+            // Send the email invitation
+            const inviterName = user?.displayName || user?.email?.split('@')[0] || 'A team member';
+            const inviteeName = invite.email.split('@')[0] || 'there';
+            const inviteLink = `${window.location.origin}/settings?inviteId=${invite.id}`;
+            const inviteTitle = `${inviterName} invited you to join ${activeWorkspace.name}`;
+
+            try {
+                const templateParamsExtended = {
+                    ...{
+                        to_email: invite.email,
+                        to_name: inviteeName,
+                        invitee_name: inviteeName,
+                        subject: inviteTitle,
+                        email_subject: inviteTitle,
+                        invite_title: inviteTitle,
+                        workspace_name: activeWorkspace.name,
+                        role: role,
+                        inviter_name: inviterName,
+                        from_name: inviterName,
+                        sender_name: inviterName,
+                        username: inviterName,
+                        invite_link: inviteLink,
+                    }
+                };
+
+                // Directly call emailjs.send here using the parameters inside try
+                const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID;
+                const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
+                const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
+
+                if (serviceId && templateId && publicKey) {
+                    emailjs.init({ publicKey });
+                    const response = await emailjs.send(serviceId, templateId, templateParamsExtended);
+                    console.log('[EmailJS] Email sent successfully:', response.status, response.text);
+                    showToast(`Invitation sent to ${invite.email}`, 'success');
+                } else {
+                    console.warn('[EmailJS] Configuration missing: SERVICE_ID, TEMPLATE_ID, or PUBLIC_KEY');
+                    showToast('Invite created in database. Email notification skipped (keys missing in .env).', 'warning');
                 }
+            } catch (emailError: unknown) {
+                // Log the detailed error for debugging
+                console.error('[EmailJS] Failed to send email:', emailError);
+                let detail = 'Unknown error';
+                if (typeof emailError === 'object' && emailError !== null) {
+                    detail = (emailError as any).text || (emailError as any).message || JSON.stringify(emailError);
+                }
+                showToast(`Invite created but Email error: ${detail}`, 'warning');
             }
 
-            showToast(`Invitation sent to ${memberName}`, 'success');
             onClose();
         } catch (error: unknown) {
             console.error('Error sending invite:', error);
@@ -80,7 +116,7 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
     };
 
     const togglePermission = (key: keyof WorkspacePermissions) => {
-        if (role === 'admin') return; // Admins always have all permissions mapped or it doesn't matter
+        if (role === 'admin') return;
         setPermissions(prev => ({ ...prev, [key]: !prev[key] }));
     };
 
@@ -97,15 +133,14 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
                 <form onSubmit={handleInvite} className="invite-form-container">
                     <div className="input-wrapper">
                         <label className="input-label flex items-center gap-2">
-                            <span className="text-blue-400">#</span> MEMBER NAME
+                            <span className="text-blue-400">#</span> INVITEE EMAIL
                         </label>
                         <Input
-                            type="text"
-                            placeholder="Exact display name (e.g., Amit Sharma)"
-                            value={memberName}
-                            onChange={(e) => setMemberName(e.target.value)}
+                            type="email"
+                            placeholder="name@example.com"
+                            value={inviteEmail}
+                            onChange={(e) => setInviteEmail(e.target.value)}
                             className="bg-gray-800/50"
-                            required
                         />
                     </div>
 
@@ -183,7 +218,7 @@ export function InviteTeamModal({ onClose }: InviteTeamModalProps) {
                         <Button type="button" variant="ghost" onClick={onClose} className="px-8 border border-white/10 text-white rounded-lg">
                             Cancel
                         </Button>
-                        <Button type="submit" variant="primary" disabled={loading || !memberName.trim()} className="px-8 rounded-lg">
+                        <Button type="submit" variant="primary" disabled={loading} className="px-8 rounded-lg">
                             {loading ? <Loader2 className="animate-spin" size={20} /> : 'Send Invite'}
                         </Button>
                     </div>

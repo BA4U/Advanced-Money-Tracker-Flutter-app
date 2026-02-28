@@ -1,4 +1,6 @@
-export type CategoryType = 'need' | 'want' | 'investment' | 'savings';
+export type CategoryTypeLabel = 'need' | 'want' | 'investment' | 'savings' | 'salary' | 'freelance' | 'investment_income' | 'gift' | 'other_income';
+
+export type CategoryType = CategoryTypeLabel;
 
 export interface UserProfile {
     uid: string;
@@ -35,7 +37,7 @@ export interface Transaction {
     id?: string;
     amount: number;
     category: string;
-    categoryType: CategoryType;
+    categoryType: CategoryTypeLabel;
     date: number;
     note: string;
     type: 'income' | 'expense';
@@ -46,16 +48,29 @@ export interface Transaction {
     createdByRole?: string;
 }
 
+export interface CategoryTypeConfig {
+    id?: string;
+    name: string;
+    color: string;
+    transactionType: 'income' | 'expense';
+    userId: string;
+    createdBy?: string;
+    createdByName?: string;
+    createdByRole?: string;
+}
+
 export interface Category {
     id?: string;
     name: string;
     budgetLimit: number;
     color: string;
-    categoryType?: CategoryType;
+    categoryType?: CategoryTypeLabel;
+    transactionType?: 'income' | 'expense';
     userId: string;
     createdBy?: string;
     createdByName?: string;
     createdByRole?: string;
+    categoryTypeConfig?: CategoryTypeConfig;
 }
 
 export interface CategoryTypeBreakdown {
@@ -63,6 +78,11 @@ export interface CategoryTypeBreakdown {
     want: number;
     investment: number;
     savings: number;
+    salary: number;
+    freelance: number;
+    investment_income: number;
+    gift: number;
+    other_income: number;
 }
 
 export interface RecurringTransaction {

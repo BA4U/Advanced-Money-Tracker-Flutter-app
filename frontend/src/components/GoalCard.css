@@ -200,3 +200,52 @@
     color: #60cfff;
     filter: drop-shadow(0 0 4px rgba(96, 207, 255, 0.4));
 }
+
+/* Vertical layout for GoalReminderWidget - Like Goals page */
+.goals-widget-full {
+    width: 100%;
+}
+
+.goals-widget-full .goal-row-card {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr auto;
+    grid-template-areas:
+        "info progress actions"
+        "tip tip tip";
+    gap: 20px 24px;
+    align-items: center;
+    padding: 16px 20px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: all 0.2s;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+.goals-widget-full .goal-row-card:last-child {
+    margin-bottom: 0;
+}
+
+.goals-widget-full .goal-row-card > div:nth-child(1) {
+    grid-area: info;
+}
+
+.goals-widget-full .goal-row-card > div:nth-child(2) {
+    grid-area: progress;
+}
+
+.goals-widget-full .goal-row-card > .goal-row-actions {
+    grid-area: actions;
+}
+
+.goals-widget-full .goal-row-card > .goal-row-tip {
+    grid-area: tip;
+    display: block;
+}
+
+.goals-widget-full .goal-row-card:hover {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(99, 102, 241, 0.2);
+    transform: translateX(4px);
+}

@@ -1,47 +1,44 @@
 :root {
-  /* Brand Guidelines - Phase 1 */
+  /* Advanced Money Tracker - Brand Tokens */
 
-  /* Colors - AI Operator Brand Stack */
-  --color-primary: #3688FB;
-  /* Vivid Sky Blue */
-  --color-primary-glow: rgba(54, 136, 251, 0.4);
-  --color-accent: #FB5113;
-  /* Burning Orange */
-  --color-secondary: #3688FB;
+  /* Colors */
+  --color-primary: #00A3FF;
+  /* Vibrant Azure */
+  --color-primary-glow: rgba(0, 163, 255, 0.4);
+  --color-accent: #00A3FF;
+  --color-secondary: #00A3FF;
 
-  --color-bg-deep: #030712;
-  /* Woodsmoke */
+  /* Backgrounds (Premium Minimalist Dark) */
+  --color-bg-deep: #0B0F19;
+  /* Dark Blue/Black */
   --color-surface: #111827;
-  /* Bunker / Bunker-ish */
+  /* Bunker */
   --color-bg-elevated: #1F2937;
-  --color-glass: rgba(3, 7, 18, 0.7);
+  --color-glass: rgba(17, 24, 39, 0.7);
 
+  /* Functional */
   --color-income: #10B981;
   /* Emerald */
   --color-expense: #EF4444;
   /* Red */
 
+  /* Text */
   --color-text-main: #F9FAFB;
   /* Alabaster */
   --color-text-muted: #9CA3AF;
-  /* Brighter Grey */
+  /* Gray */
   --color-border-subtle: rgba(255, 255, 255, 0.1);
   --color-border-strong: rgba(255, 255, 255, 0.2);
 
   /* Typography */
-  --font-family-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-family-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
 
   /* Spacing */
   --spacing-xs: 0.5rem;
-  /* 8px */
   --spacing-sm: 0.875rem;
-  /* 14px */
   --spacing-md: 1.25rem;
-  /* 20px */
   --spacing-lg: 2rem;
-  /* 32px */
   --spacing-xl: 3.5rem;
-  /* 56px */
 
   /* Border Radius */
   --radius-sm: 0.5rem;
@@ -55,6 +52,5 @@
 }
 
 @media (prefers-color-scheme: light) {
-  /* Force Dark Mode approach as per guidelines "Designed for a premium Dark Mode first approach" */
-  /* We will stick to dark variables even in light mode preference for now to maintain the brand identity */
+  /* Dark Mode First Approach - Standard colors maintained */
 }

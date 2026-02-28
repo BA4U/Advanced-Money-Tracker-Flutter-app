@@ -1,9 +1,8 @@
 .invite-modal {
     width: 100%;
     max-width: 450px;
-    background: #111827;
-    /* Woodsmoke */
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
     border-radius: 16px;
     padding: 24px;
 }
@@ -17,7 +16,7 @@
 .input-label {
     font-size: 0.75rem;
     font-weight: 600;
-    color: #9CA3AF;
+    color: var(--color-text-muted);
     letter-spacing: 0.05em;
     margin-bottom: 8px;
     display: block;
@@ -37,44 +36,38 @@
     justify-content: flex-start;
     padding: 12px 16px;
     background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--color-border-subtle);
     border-radius: 12px;
-    color: #6B7280;
+    color: var(--color-text-muted);
     cursor: pointer;
     transition: all 0.2s ease;
     gap: 12px;
     text-align: left;
 }
 
-.role-option svg {
-    margin-bottom: 0 !important;
-}
-
 .role-option:hover {
     background: rgba(255, 255, 255, 0.05);
-    color: #F9FAFB;
+    color: var(--color-text-main);
 }
 
 .role-option.active {
-    background: rgba(54, 136, 251, 0.1);
-    border-color: rgba(54, 136, 251, 0.3);
-    color: #F9FAFB;
+    background: var(--color-primary-glow);
+    border-color: var(--color-primary-glow);
+    color: var(--color-text-main);
 }
 
 .role-option.active .role-title {
-    color: #3688FB;
+    color: var(--color-primary);
 }
 
 .role-option.active.admin {
-    background: rgba(251, 81, 19, 0.1);
-    /* Burning Orange for admin */
-    border-color: rgba(251, 81, 19, 0.3);
+    background: var(--color-primary-glow);
+    border-color: var(--color-primary-glow);
 }
 
 .role-option.active.admin .role-title {
-    color: #FB5113;
+    color: var(--color-primary);
 }
-
 
 .role-title {
     font-weight: 600;
@@ -94,7 +87,7 @@
     flex-direction: column;
     gap: 12px;
     background: rgba(0, 0, 0, 0.2);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--color-border-subtle);
     border-radius: 12px;
     padding: 16px;
 }
@@ -103,11 +96,21 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding: 0.5rem 0;
+}
+
+.permission-row .flex {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex: 1;
+    min-width: 0;
 }
 
 .permission-icon-wrapper {
     width: 32px;
     height: 32px;
+    min-width: 32px;
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.05);
     display: flex;
@@ -137,7 +140,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: var(--color-border-subtle);
     transition: .3s;
     border-radius: 34px;
 }
@@ -155,12 +158,11 @@
 }
 
 .toggle-switch-custom input:checked+.slider {
-    background-color: #3688FB;
-    /* Vivid Sky Blue */
+    background-color: var(--color-primary);
 }
 
 .toggle-switch-custom input:focus+.slider {
-    box-shadow: 0 0 1px #3688FB;
+    box-shadow: 0 0 1px var(--color-primary);
 }
 
 .toggle-switch-custom input:checked+.slider:before {

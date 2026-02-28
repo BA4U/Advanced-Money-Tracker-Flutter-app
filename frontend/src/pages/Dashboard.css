@@ -265,37 +265,37 @@
     box-shadow: 0 4px 12px rgba(0, 163, 255, 0.3);
 }
 
-/* Main Grid */
+/* Main Grid - Now single column since budget was removed */
 .main-grid {
-    display: grid;
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     gap: 1.5rem;
     margin-top: 2rem;
+    width: 100%;
 }
 
-@media (min-width: 968px) {
-    .main-grid {
-        grid-template-columns: 1.5fr 1fr;
-        gap: 2rem;
-    }
+.goals-widget-full {
+    width: 100%;
+    margin-top: 1.5rem;
 }
 
-.activity-section,
-.budget-section {
+.goals-widget-full .dashboard-card {
+    width: 100%;
+}
+
+.activity-section {
     display: flex;
     flex-direction: column;
     gap: 1rem;
 }
 
-.activity-section .section-header,
-.budget-section .section-header {
+.activity-section .section-header {
     padding: 0 0.5rem;
 }
 
 @media (min-width: 768px) {
 
-    .activity-section,
-    .budget-section {
+    .activity-section {
         gap: 1.5rem;
     }
 }
@@ -419,78 +419,6 @@
 
 .text-expense {
     color: var(--color-expense);
-}
-
-/* Budget Health */
-.budget-card {
-    padding: 1.5rem;
-    margin-top: 0;
-}
-
-@media (min-width: 768px) {
-    .budget-card {
-        padding: 1.75rem;
-    }
-}
-
-.budget-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 1rem;
-    font-weight: 600;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-}
-
-.budget-status {
-    font-size: 0.75rem;
-    padding: 4px 10px;
-    border-radius: 20px;
-    background: rgba(16, 185, 129, 0.1);
-    color: var(--color-income);
-    white-space: nowrap;
-}
-
-.budget-status.warning {
-    background: rgba(245, 158, 11, 0.1);
-    color: #F59E0B;
-}
-
-.progress-bar-container {
-    height: 10px;
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 6px;
-    margin-bottom: 0.75rem;
-    overflow: hidden;
-}
-
-@media (min-width: 640px) {
-    .progress-bar-container {
-        height: 12px;
-        margin-bottom: 1rem;
-    }
-}
-
-.progress-bar {
-    height: 100%;
-    background: linear-gradient(90deg, var(--color-primary), #60CFFF);
-    border-radius: 6px;
-    transition: width 1s cubic-bezier(0.17, 0.67, 0.83, 0.67);
-}
-
-.budget-values {
-    display: flex;
-    justify-content: space-between;
-    font-size: clamp(0.75rem, 2vw, 0.875rem);
-    color: var(--color-text);
-    font-weight: 500;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-}
-
-.text-muted {
-    color: var(--color-text-muted);
 }
 
 /* Animations */

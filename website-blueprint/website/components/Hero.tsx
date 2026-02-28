@@ -172,7 +172,7 @@ export default function Hero() {
             className="flex flex-col sm:flex-row items-center justify-center gap-4"
           >
             <button 
-              onClick={() => document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={() => window.location.href = 'https://advanced-money-tracker.web.app'}
               className="gold-gradient px-8 py-4 rounded-full text-lg font-semibold transition-all animate-pulse-glow flex items-center gap-2"
             >
               Get Started Free

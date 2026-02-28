@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
@@ -11,6 +11,9 @@ export function Login() {
     const [error, setError] = useState('');
     const { signIn, signInWithGoogle } = useAuth();
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const from = (location.state as any)?.from?.pathname + (location.state as any)?.from?.search || '/';
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -18,8 +21,8 @@ export function Login() {
             setError('');
             console.log('[Login] Attempting login...');
             await signIn(email, password);
-            console.log('[Login] Login successful, navigating to dashboard');
-            navigate('/');
+            console.log('[Login] Login successful, navigating to:', from);
+            navigate(from, { replace: true });
         } catch (err: unknown) {
             console.error('[Login] Error:', err);
             const errorObj = err as { code?: string; message?: string };
@@ -57,8 +60,8 @@ export function Login() {
             setError('');
             console.log('[Login] Attempting Google sign in...');
             await signInWithGoogle();
-            console.log('[Login] Google sign in successful');
-            navigate('/');
+            console.log('[Login] Google sign in successful, navigating to:', from);
+            navigate(from, { replace: true });
         } catch (err: unknown) {
             console.error('[Login] Google error:', err);
             const errorObj = err as { code?: string; message?: string };

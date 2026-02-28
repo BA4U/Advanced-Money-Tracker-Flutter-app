@@ -8,11 +8,9 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    // Helper: Check if user has access to a workspace (ownerId)
-    function isWorkspaceMember(ownerId) {
-      return request.auth.uid == ownerId || 
-        (exists(/databases/$(database)/documents/group/main/members/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.invitedBy == ownerId);
+    // Helper: Verify data ownership (Personal Profile only)
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     // Helper: Legacy ownership fallback when ownerId is missing
@@ -29,37 +27,174 @@ service cloud.firestore {
       );
     }
 
-    // Helper: Check if user has at least Editor role in a workspace
-    function isWorkspaceEditor(ownerId) {
-       return request.auth.uid == ownerId ||
-         (exists(/databases/$(database)/documents/group/main/members/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.invitedBy == ownerId &&
-          (get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.role == 'editor' || 
-           get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.role == 'owner'));
+    // Helper: Resolve role from a member map, requiring accepted status if status exists
+    function memberRole(member) {
+      return member == null ? null : (
+        member.status == null || member.status == 'accepted' ? member.role : null
+      );
     }
 
-    // Helper: Check if user is an Owner of a workspace
-    function isWorkspaceOwner(ownerId) {
-       return request.auth.uid == ownerId ||
-         (exists(/databases/$(database)/documents/group/main/members/$(request.auth.uid)) &&
-          get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.invitedBy == ownerId &&
-          get(/databases/$(database)/documents/group/main/members/$(request.auth.uid)).data.role == 'owner');
+    // Helper: Check if signed-in user can create invites for a workspace
+    function canInviteForWorkspace(workspaceId) {
+      return hasWorkspaceAccess(workspaceId, 'admin');
+    }
+
+    // Helper: Invite recipient can add only their own member record from a pending invite
+    function canAcceptWorkspaceInvite(workspaceId) {
+      let membersBefore = resource.data.members == null ? {} : resource.data.members;
+      let membersAfter = request.resource.data.members == null ? {} : request.resource.data.members;
+      let newMember = membersAfter[request.auth.uid];
+      let inviteId = newMember.inviteId;
+      let invitePath = /databases/$(database)/documents/workspace_invites/$(inviteId);
+      let inviteExists = inviteId != null && exists(invitePath);
+      let invite = inviteExists ? get(invitePath).data : null;
+
+      return request.auth.token.email != null
+        && request.resource.data.diff(resource.data).changedKeys().hasOnly(['members'])
+        && !(request.auth.uid in membersBefore)
+        && request.auth.uid in membersAfter
+        && membersAfter.diff(membersBefore).affectedKeys().hasOnly([request.auth.uid])
+        && invite != null
+        && invite.workspaceId == workspaceId
+        && invite.status == 'pending'
+        && invite.get('email', '').lower() == request.auth.token.email.lower()
+        && newMember.userId == request.auth.uid
+        && newMember.get('email', '').lower() == request.auth.token.email.lower()
+        && newMember.role == invite.role
+        && newMember.get('invitedBy', null) == invite.get('invitedBy', null)
+        && newMember.get('invitedByName', null) == invite.get('invitedByName', null)
+        && newMember.status == 'accepted'
+        && newMember.get('permissions', null) == invite.get('permissions', null);
+    }
+
+    // Helper: User has access to the workspace
+    function hasWorkspaceAccess(workspaceId, requiredRole) {
+      let isPersonal = request.auth.uid == workspaceId;
+      let workspacePath = /databases/$(database)/documents/workspaces/$(workspaceId);
+      let workspaceExists = exists(workspacePath);
+      let workspace = isPersonal || !workspaceExists ? null : get(workspacePath).data;
+      let role = isPersonal ? 'owner' : (
+        workspace == null ? (
+          workspaceId.matches('^' + request.auth.uid + '(_.*)?$') ? 'owner' : null
+        ) : (
+          workspace.ownerId == request.auth.uid ? 'owner' : (
+            workspace.ownerId == null && workspaceId.matches('^' + request.auth.uid + '(_.*)?$') ? 'owner' : (
+              workspace.members != null ? (
+                request.auth.uid in workspace.members ? memberRole(workspace.members[request.auth.uid]) : (
+                  request.auth.token.email != null && request.auth.token.email in workspace.members ? memberRole(workspace.members[request.auth.token.email]) : null
+                )
+              ) : null
+            )
+          )
+        )
+      );
+
+      return (role == 'owner' || role == 'admin') ? true : (
+        requiredRole == 'admin' ? false : (
+          requiredRole == 'editor' ? (role == 'editor') : (
+            requiredRole == 'viewer' ? (role == 'editor' || role == 'viewer') : false
+          )
+        )
+      );
     }
 
     // Users collection
     match /users/{userId} {
-      allow read: if isSignedIn(); // Allow reading profiles for team display
-      allow write: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isSignedIn(); 
+      allow write: if isOwner(userId);
+    }
+    
+    // Transactions collection
+    match /transactions/{transactionId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+    }
+    
+    // Categories collection
+    match /categories/{categoryId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+    }
+    
+    // Recurring Transactions collection
+    match /recurring_transactions/{ruleId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+    }
+    
+    // Goals collection
+    match /goals/{goalId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+    }
+    
+    // Trips collection
+    match /trips/{tripId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+    }
+    
+    // Loans collection
+    match /loans/{loanId} {
+      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
+      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
+      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+    }
+    
+    // Notifications collection (usually scoped to a specific user, so let's keep it to their auth.uid or workspace if they receive workspace notifications... actually notifications are usually per user)
+    match /notifications/{notificationId} {
+      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn(); 
+    }
+
+    // Workspace email invitations
+    match /workspace_invites/{inviteId} {
+      allow create: if isSignedIn()
+                    && request.resource.data.invitedBy == request.auth.uid
+                    && request.resource.data.status == 'pending'
+                    && canInviteForWorkspace(request.resource.data.workspaceId);
+
+      allow read: if isSignedIn() && (
+                    resource.data.invitedBy == request.auth.uid
+                    || canInviteForWorkspace(resource.data.workspaceId)
+                    || (request.auth.token.email != null && resource.data.get('email', '').lower() == request.auth.token.email.lower())
+                  );
+
+      allow update: if isSignedIn() && (
+                    (
+                      // Recipient accepting...
+                      request.auth.token.email != null
+                      && resource.data.get('email', '').lower() == request.auth.token.email.lower()
+                      && resource.data.status == 'pending'
+                      && request.resource.data.status == 'accepted'
+                      && request.resource.data.acceptedBy == request.auth.uid
+                      && request.resource.data.diff(resource.data).changedKeys().hasOnly(['status', 'acceptedAt', 'acceptedBy'])
+                    ) || (
+                      // Inviter or Workspace Admin managing...
+                      (resource.data.invitedBy == request.auth.uid || canInviteForWorkspace(resource.data.workspaceId))
+                      && request.resource.data.status in ['pending', 'revoked']
+                      && request.resource.data.diff(resource.data).changedKeys().hasOnly(['status', 'role', 'permissions', 'createdAt'])
+                    )
+                  );
+
+      allow delete: if isSignedIn() && (resource.data.invitedBy == request.auth.uid || canInviteForWorkspace(resource.data.workspaceId));
     }
     
     // Workspaces collection
     match /workspaces/{workspaceId} {
-      allow create: if isSignedIn();
-      allow read: if isSignedIn() && (
-        resource.data.ownerId == request.auth.uid || 
-        request.auth.uid in resource.data.members ||
-        (request.auth.token.email != null && request.auth.token.email in resource.data.members)
-      );
+      allow read: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'viewer');
+      allow create: if isSignedIn() && workspaceId == request.auth.uid;
       allow update: if isSignedIn() && (
                     (
                       (resource.data.ownerId == request.auth.uid || isLegacyOwnerMember(resource.data))
@@ -71,49 +206,15 @@ service cloud.firestore {
                         workspaceId.matches('^' + request.auth.uid + '(_.*)?$')
                         || isLegacyOwnerMember(resource.data)
                       )
+                    ) || (
+                      canAcceptWorkspaceInvite(workspaceId)
                     )
                   );
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
     
-    // Group Management Rules
-    match /group/main {
-      allow read: if isSignedIn();
-      
-      match /members/{memberId} {
-        allow read: if isSignedIn();
-        allow update, delete: if isSignedIn() && isWorkspaceOwner(resource.data.invitedBy);
-        allow create: if isSignedIn(); // Allowed during invitation acceptance
-      }
-    }
-    
-    // Invitations collection (revamped)
-    match /invites/{inviteId} {
-      allow read: if true; // Public access for token validation
-      allow create: if isSignedIn();
-      allow update: if true; // To mark as used
-      allow delete: if isSignedIn() && request.auth.uid == resource.data.inviterId;
-    }
-    
-    // Transactions collection
-    match /transactions/{transactionId} {
-      allow read: if isSignedIn() && isWorkspaceMember(resource.data.userId);
-      allow create: if isSignedIn() && isWorkspaceEditor(request.resource.data.userId);
-      allow update: if isSignedIn() && isWorkspaceEditor(resource.data.userId);
-      allow delete: if isSignedIn() && isWorkspaceOwner(resource.data.userId);
-    }
-    
-    // Categories collection
-    match /categories/{categoryId} {
-      allow read: if isSignedIn() && isWorkspaceMember(resource.data.userId);
-      allow write: if isSignedIn() && isWorkspaceEditor(request.resource.data.userId);
-    }
-
-    // Goals collection
-    match /goals/{goalId} {
-      allow read: if isSignedIn() && isWorkspaceMember(resource.data.userId);
-      allow write: if isSignedIn() && isWorkspaceEditor(resource.data.userId);
-      allow create: if isSignedIn() && isWorkspaceEditor(request.resource.data.userId);
-    }
+    // Invites / Groups (Deprecated)
+    match /invites/{id} { allow read, write: if false; }
+    match /group/{id} { allow read, write: if false; }
   }
 }

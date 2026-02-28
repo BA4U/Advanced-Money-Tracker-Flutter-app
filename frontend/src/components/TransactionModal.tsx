@@ -2,10 +2,12 @@ import { useState, useEffect } from 'react';
 import { X, Camera, Loader2 } from 'lucide-react';
 import { Button } from './Button';
 import { Input } from './Input';
-import { addTransaction, updateTransaction, getTrips } from '../services/firestore';
+import { addTransaction, updateTransaction, getTrips, subscribeToCategoryTypes } from '../services/firestore';
 import { scanReceipt } from '../services/gemini';
-import type { Transaction, CategoryType, Trip } from '../types';
-import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+import type { Transaction, CategoryType, Trip, CategoryTypeConfig } from '../types';
+
+import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useAuth } from '../hooks/useAuth';
 import clsx from 'clsx';
 import '../pages/Transactions.css';
 
@@ -29,6 +31,8 @@ interface TransactionModalProps {
 
 export function TransactionModal({ transaction, onClose, userId, initialType = 'expense', initialData, currencySymbol, defaultTripId, onSuccess }: TransactionModalProps) {
     const now = new Date();
+    const { user } = useAuth();
+    const { activeWorkspace } = useWorkspace();
 
     // Initialize form data from transaction (edit), initialData (voice), or defaults (new)
     const [formData, setFormData] = useState({
@@ -43,6 +47,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
 
     const [trips, setTrips] = useState<Trip[]>([]);
     const [isScanning, setIsScanning] = useState(false);
+    const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
 
     // Fetch active trips
     useEffect(() => {
@@ -58,6 +63,16 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
         };
         fetchTrips();
     }, [userId, formData.tripId]);
+
+    // Subscribe to category types
+    useEffect(() => {
+        if (!user) return;
+        const workspaceId = activeWorkspace?.id || user.uid;
+        const unsubscribe = subscribeToCategoryTypes(workspaceId, (types) => {
+            setCategoryTypes(types);
+        });
+        return () => unsubscribe();
+    }, [user, activeWorkspace?.id]);
 
     // Update category type inference when category changes
     useEffect(() => {
@@ -222,61 +237,58 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                     </div>
 
                     <div className="input-wrapper">
-                        <label className="input-label">Category</label>
+                        <label className="input-label">Description (Optional)</label>
                         <Input
                             value={formData.category}
                             onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                            placeholder={formData.type === 'income' ? "e.g., Clients, Freelance projects" : "e.g., Groceries, Rent"}
+                            placeholder={formData.type === 'income' ? "e.g., Monthly salary" : "e.g., Groceries"}
                             required
                         />
                     </div>
 
-                    {formData.type === 'expense' && (
-                        <>
-                            <div className="input-wrapper">
-                                <label className="input-label">Category Type</label>
-                                <div className="category-type-grid">
-                                    {(['need', 'want', 'investment', 'savings'] as CategoryType[]).map(type => (
-                                        <button
-                                            key={type}
-                                            type="button"
-                                            className={clsx(
-                                                'category-type-btn',
-                                                formData.categoryType === type && 'active'
-                                            )}
-                                            onClick={() => setFormData({ ...formData, categoryType: type })}
-                                            aria-label={`Select ${CATEGORY_TYPE_INFO[type].label} category`}
-                                        >
-                                            <span className="cat-icon">{CATEGORY_TYPE_INFO[type].icon}</span>
-                                            <span className="cat-label">{CATEGORY_TYPE_INFO[type].label}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                                <p className="category-type-desc">
-                                    {CATEGORY_TYPE_INFO[formData.categoryType].description}
-                                </p>
-                            </div>
-
-                            {/* Trip Selector - New */}
-                            {trips.length > 0 && (
-                                <div className="input-wrapper">
-                                    <label className="input-label">Link to Trip (Optional)</label>
-                                    <select
-                                        value={formData.tripId}
-                                        onChange={(e) => setFormData({ ...formData, tripId: e.target.value })}
-                                        className="w-full bg-gray-800 text-white rounded-lg px-4 py-2 border border-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
-                                        aria-label="Select Trip"
+                    <div className="input-wrapper">
+                        <label className="input-label">Category Type</label>
+                        <div className="category-type-grid">
+                            {categoryTypes
+                                .filter(catType => catType.transactionType === formData.type)
+                                .map(catType => (
+                                    <button
+                                        key={catType.id}
+                                        type="button"
+                                        className={clsx(
+                                            'category-type-btn',
+                                            formData.categoryType === catType.name && 'active'
+                                        )}
+                                        onClick={() => setFormData({ ...formData, categoryType: catType.name as CategoryType })}
+                                        style={{ backgroundColor: catType.color }}
                                     >
-                                        <option value="">Select a trip...</option>
-                                        {trips.map(trip => (
-                                            <option key={trip.id} value={trip.id}>
-                                                {trip.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
-                        </>
+                                        <span
+                                            className="cat-icon"
+                                            style={{ backgroundColor: catType.color }}
+                                        />
+                                        <span className="cat-label">{catType.name}</span>
+                                    </button>
+                                ))}
+                        </div>
+                    </div>
+
+                    {formData.type === 'expense' && trips.length > 0 && (
+                        <div className="input-wrapper">
+                            <label className="input-label">Link to Trip (Optional)</label>
+                            <select
+                                value={formData.tripId}
+                                onChange={(e) => setFormData({ ...formData, tripId: e.target.value })}
+                                className="w-full bg-gray-800 text-white rounded-lg px-4 py-2 border border-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
+                                aria-label="Select Trip"
+                            >
+                                <option value="">Select a trip...</option>
+                                {trips.map(trip => (
+                                    <option key={trip.id} value={trip.id}>
+                                        {trip.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
                     )}
 
                     <div className="input-wrapper">

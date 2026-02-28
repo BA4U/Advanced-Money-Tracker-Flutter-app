@@ -157,6 +157,14 @@ export function Transactions() {
             </div>
 
             <div className="transactions-list">
+                {/* Desktop Table Header */}
+                <div className="transactions-table-header desktop-only">
+                    <div className="th-category">{t('transactions.category', { defaultValue: 'CATEGORY' })}</div>
+                    <div className="th-note">{t('transactions.note', { defaultValue: 'MERCHANT / NOTE' })}</div>
+                    <div className="th-date">{t('transactions.date', { defaultValue: 'DATE' })}</div>
+                    <div className="th-amount">{t('transactions.amount', { defaultValue: 'AMOUNT' })}</div>
+                </div>
+
                 {sortedTransactions.length === 0 ? (
                     <NoData
                         icon={Receipt}
@@ -198,15 +206,17 @@ export function Transactions() {
                 )}
             </div>
 
-            {showModal && (
-                <TransactionModal
-                    transaction={editingTxn}
-                    onClose={() => setShowModal(false)}
-                    userId={activeWorkspace?.id || user!.uid}
-                    currencySymbol={currencySymbol}
-                />
-            )}
-        </div>
+            {
+                showModal && (
+                    <TransactionModal
+                        transaction={editingTxn}
+                        onClose={() => setShowModal(false)}
+                        userId={activeWorkspace?.id || user!.uid}
+                        currencySymbol={currencySymbol}
+                    />
+                )
+            }
+        </div >
     );
 }
 
@@ -222,7 +232,8 @@ function TransactionItem({ txn, currencySymbol, isActive, onEdit, onDelete }: Tr
 
     return (
         <div className={clsx('transaction-row', isActive && 'active')}>
-            <div className="txn-icon-col">
+            {/* Column 1: Category */}
+            <div className="txn-col-category">
                 <div className="txn-icon-wrapper" style={{
                     background: txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
                         ? `${CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].color}22`
@@ -235,34 +246,30 @@ function TransactionItem({ txn, currencySymbol, isActive, onEdit, onDelete }: Tr
                         ? CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].icon
                         : '💸'}
                 </div>
+                <span className="main-text">{txn.category}</span>
             </div>
 
-            <div className="txn-info-section">
-                <div className="txn-name-row">
-                    <span className="main-text">{txn.category}</span>
-                    {txn.categoryType && txn.type === 'expense' && (
-                        <span 
-                            className="category-tag"
-                            style={{
-                                background: `${CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.color}22`,
-                                color: CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.color,
-                                borderColor: CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.color
-                            }}
-                        >
-                            {txn.categoryType}
-                        </span>
-                    )}
-                </div>
-                <span className="sub-text">{txn.note || 'No note'}</span>
+            {/* Column 2: Merchant / Note */}
+            <div className="txn-col-note">
+                <span className="main-text-note">{txn.note || txn.category}</span>
+                {txn.categoryType && (
+                    <span className="sub-text-category">
+                        {CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.label || txn.categoryType}
+                    </span>
+                )}
             </div>
 
-
-            <div className="txn-amount-section">
-                <span className="info-label desktop-only">
-                    {txn.type === 'income' ? 'Income' : 'Expense'}
+            {/* Column 3: Date */}
+            <div className="txn-col-date desktop-only">
+                <span className="sub-text">
+                    {new Date(txn.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                 </span>
+            </div>
+
+            {/* Column 4: Amount */}
+            <div className="txn-col-amount">
                 <span className={clsx('amount-value', txn.type === 'income' ? 'income' : 'expense')}>
-                    {txn.type === 'income' ? '+' : '-'}{currencySymbol}{((txn.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    {txn.type === 'income' ? '+' : '-'}{currencySymbol}{((txn.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
             </div>
 

@@ -13,6 +13,7 @@ export interface WorkspaceMember {
     displayName?: string;
     invitedBy?: string;
     invitedByName?: string;
+    inviteId?: string;
     role: WorkspaceRole;
     joinedAt: number;
     status?: 'pending' | 'accepted';
@@ -27,18 +28,18 @@ export interface Workspace {
     createdAt: number;
 }
 
-export interface Invitation {
+export interface WorkspaceInvite {
     id?: string;
     workspaceId: string;
     workspaceName: string;
     email: string;
     role: WorkspaceRole;
+    permissions?: WorkspacePermissions;
     invitedBy: string;
     invitedByName: string;
-    status: 'pending' | 'accepted' | 'rejected';
-    token?: string;
-    used?: boolean;
-    expiresAt?: number;
+    status: 'pending' | 'accepted' | 'revoked';
+    acceptedBy?: string;
+    acceptedAt?: number;
     createdAt: number;
 }
 

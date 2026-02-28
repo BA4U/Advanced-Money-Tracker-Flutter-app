@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
@@ -12,6 +12,9 @@ export function Signup() {
     const [error, setError] = useState('');
     const { signUp } = useAuth();
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const from = (location.state as any)?.from?.pathname + (location.state as any)?.from?.search || '/';
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -25,8 +28,8 @@ export function Signup() {
             setError('');
             console.log('[Signup] Attempting signup...');
             await signUp(email, password);
-            console.log('[Signup] Signup successful');
-            navigate('/');
+            console.log('[Signup] Signup successful, navigating to:', from);
+            navigate(from, { replace: true });
         } catch (err: unknown) {
             console.error('[Signup] Error:', err);
             let errorMessage = 'Failed to create an account. ';
