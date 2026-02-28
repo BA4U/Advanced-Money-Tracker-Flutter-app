@@ -9,8 +9,11 @@ import {
     subscribeToTransactions,
     deleteTransaction,
     getUserProfile,
-    getCurrencySymbol
+    getCurrencySymbol,
+    addTransaction,
+    calculateBalance
 } from '../services/firestore';
+import { SmartAiInput } from '../components/SmartAiInput';
 import type { Transaction, UserProfile } from '../types';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 import clsx from 'clsx';
@@ -27,7 +30,9 @@ export function Transactions() {
     const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
     const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
     const [sortBy, setSortBy] = useState<'date' | 'amount' | 'description'>('date');
-    const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+    const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+    const [modalType, setModalType] = useState<'income' | 'expense' | undefined>(undefined);
+    const [voiceData, setVoiceData] = useState<Partial<Transaction> | undefined>(undefined);
 
     useEffect(() => {
         if (!user) return;
@@ -43,8 +48,39 @@ export function Transactions() {
     }, [user, activeWorkspace?.id]);
 
     const handleAdd = () => {
+        setModalType(undefined);
+        setVoiceData(undefined);
         setEditingTxn(null);
         setShowModal(true);
+    };
+
+    const handleVoiceTransaction = async (data: Partial<Transaction> & { type?: string; category?: string; amount?: number; note?: string; date?: string | number }) => {
+        if (data.amount && data.category && data.type) {
+            try {
+                const newTxn = {
+                    amount: data.amount,
+                    category: data.category,
+                    type: data.type as 'income' | 'expense',
+                    categoryType: 'need' as const,
+                    note: data.note || '',
+                    date: data.date ? new Date(data.date).getTime() : Date.now()
+                };
+                const workspaceId = activeWorkspace?.id || user!.uid;
+                await addTransaction(workspaceId, newTxn);
+                setVoiceData(undefined);
+                setModalType(undefined);
+                setShowModal(false);
+            } catch (error) {
+                console.error("Auto-save failed:", error);
+                setVoiceData(data);
+                setModalType(data.type as 'income' | 'expense' || 'expense');
+                setShowModal(true);
+            }
+        } else {
+            setVoiceData(data);
+            setModalType(data.type as 'income' | 'expense' || 'expense');
+            setShowModal(true);
+        }
     };
 
     const handleEdit = (txn: Transaction) => {
@@ -110,6 +146,28 @@ export function Transactions() {
                 </Button>
             </div>
 
+            <div className="smart-input-section-txn">
+                <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
+            </div>
+
+            {/* Overview Stats for current filtered view */}
+            <div className="overview-stats-grid">
+                <div className="stat-card">
+                    <span className="stat-label">Total Income</span>
+                    <span className="stat-value income">+{currencySymbol}{calculateBalance(sortedTransactions).income.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="stat-card">
+                    <span className="stat-label">Total Expense</span>
+                    <span className="stat-value expense">-{currencySymbol}{calculateBalance(sortedTransactions).expense.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="stat-card">
+                    <span className="stat-label">Net Balance</span>
+                    <span className={clsx('stat-value', calculateBalance(sortedTransactions).total >= 0 ? 'income' : 'expense')}>
+                        {calculateBalance(sortedTransactions).total >= 0 ? '+' : '-'}{currencySymbol}{Math.abs(calculateBalance(sortedTransactions).total).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                </div>
+            </div>
+
             <div className="filter-bar-enhanced">
                 <div className="transactions-filters">
                     <Button
@@ -156,7 +214,8 @@ export function Transactions() {
                 </div>
             </div>
 
-            <div className="transactions-list">
+            {/* Boxed Container Layout */}
+            <div className="transactions-container-box">
                 {/* Desktop Table Header */}
                 <div className="transactions-table-header desktop-only">
                     <div className="th-category">{t('transactions.category', { defaultValue: 'CATEGORY' })}</div>
@@ -210,6 +269,8 @@ export function Transactions() {
                 showModal && (
                     <TransactionModal
                         transaction={editingTxn}
+                        initialType={modalType}
+                        initialData={voiceData ? { ...voiceData, date: voiceData.date ? new Date(voiceData.date).toISOString().split('T')[0] : undefined } : undefined}
                         onClose={() => setShowModal(false)}
                         userId={activeWorkspace?.id || user!.uid}
                         currencySymbol={currencySymbol}
