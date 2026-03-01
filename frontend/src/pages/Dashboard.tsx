@@ -26,7 +26,8 @@ import {
     calculateBalance,
     subscribeToCategories,
     calculateNoSpendStreak,
-    subscribeToUserProfile
+    subscribeToUserProfile,
+    subscribeToCategoryTypes
 } from '../services/firestore';
 import {
     checkAndProcessRecurringTransactions,
@@ -35,7 +36,7 @@ import {
 import { subscribeToGoals } from '../services/goals';
 import { checkBudgetAlerts } from '../services/budgetMonitor';
 
-import type { Transaction, UserProfile, RecurringTransaction, Goal, Category } from '../types';
+import type { Transaction, UserProfile, RecurringTransaction, Goal, Category, CategoryTypeConfig } from '../types';
 import clsx from 'clsx';
 import './Dashboard.css';
 import '../components/PieChart.css';
@@ -56,6 +57,7 @@ export function Dashboard() {
     const [recurringRules, setRecurringRules] = useState<RecurringTransaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
+    const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
     const [projection, setProjection] = useState<{ projectedBalance: number; projectedSavings: number; daysRemaining: number } | null>(null);
     const [streak, setStreak] = useState(0);
     const [alertMessage, setAlertMessage] = useState<{ title: string; message: string; variant?: 'danger' | 'warning' | 'primary' | 'success' | 'info' } | null>(null);
@@ -127,6 +129,7 @@ export function Dashboard() {
         const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile); // Profile remains user-specific
         const unsubGoals = subscribeToGoals(workspaceId, setGoals);
         const unsubCategories = subscribeToCategories(workspaceId, setCategories);
+        const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, setCategoryTypes);
 
         const unsubTxns = subscribeToTransactions(workspaceId, (txns: Transaction[]) => {
             setTransactions(txns);
@@ -138,6 +141,7 @@ export function Dashboard() {
             unsubProfile();
             unsubGoals();
             unsubCategories();
+            unsubCategoryTypes();
             unsubTxns();
         };
     }, [user, activeWorkspace?.id]);
@@ -264,7 +268,7 @@ export function Dashboard() {
                             <button className={clsx('toggle-btn', timeRange === 'all' && 'active')} onClick={() => setTimeRange('all')}>All Time</button>
                         </div>
                     </div>
-                    <PieChart data={rangeBreakdown} income={rangeBalance.income} currencySymbol={currencySymbol} />
+                    <PieChart data={rangeBreakdown} income={rangeBalance.income} currencySymbol={currencySymbol} categoryTypes={categoryTypes} />
                 </Card>
             </section>
 

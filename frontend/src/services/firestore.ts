@@ -13,7 +13,7 @@ import {
     setDoc
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { Transaction, Category, CategoryTypeConfig, CategoryTypeLabel, UserProfile, CategoryTypeBreakdown, Trip, RecurringTransaction, Loan } from '../types';
+import type { Transaction, Category, CategoryTypeConfig, CategoryTypeLabel, UserProfile, Trip, RecurringTransaction, Loan } from '../types';
 
 const USERS_COLLECTION = 'users';
 
@@ -418,37 +418,18 @@ export function calculateBalance(transactions: Transaction[]): { income: number;
     };
 }
 
-// Get spending breakdown by category type
-export function getCategoryTypeBreakdown(transactions: Transaction[]): CategoryTypeBreakdown {
-    const breakdown: CategoryTypeBreakdown = {
-        need: 0,
-        want: 0,
-        investment: 0,
-        savings: 0,
-        salary: 0,
-        freelance: 0,
-        investment_income: 0,
-        gift: 0,
-        other_income: 0,
-    };
+// Get spending breakdown by category type (supports both fixed and custom category types)
+export function getCategoryTypeBreakdown(transactions: Transaction[]): Record<string, number> {
+    const breakdown: Record<string, number> = {};
 
-    transactions
-        .filter(t => t.type === 'expense')
-        .forEach(t => {
-            const categoryType = t.categoryType as CategoryTypeLabel || 'need'; // Default to 'need'
-            if (categoryType in breakdown) {
-                breakdown[categoryType as keyof CategoryTypeBreakdown] += t.amount;
-            }
-        });
-
-    transactions
-        .filter(t => t.type === 'income')
-        .forEach(t => {
-            const categoryType = t.categoryType as CategoryTypeLabel || 'salary'; // Default to 'salary'
-            if (categoryType in breakdown) {
-                breakdown[categoryType as keyof CategoryTypeBreakdown] += t.amount;
-            }
-        });
+    transactions.forEach(t => {
+        const categoryType = t.categoryType || (t.type === 'expense' ? 'need' : 'salary');
+        
+        if (!breakdown[categoryType]) {
+            breakdown[categoryType] = 0;
+        }
+        breakdown[categoryType] += t.amount;
+    });
 
     return breakdown;
 }

@@ -302,6 +302,55 @@
     }
 }
 
+/* Android phone specific fixes */
+@media (max-width: 400px) {
+    .page-header {
+        flex-direction: column;
+        align-items: stretch;
+        margin-bottom: 1rem;
+    }
+    
+    .page-header h1 {
+        font-size: 1.5rem;
+    }
+    
+    .filter-bar {
+        padding: 1rem;
+        gap: 1rem;
+    }
+    
+    .filter-group {
+        min-width: 100%;
+    }
+    
+    .reports-tabs {
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    
+    .reports-tabs::-webkit-scrollbar {
+        display: none;
+    }
+    
+    .reports-tabs .tab-btn {
+        min-width: 100px;
+        padding: 0.75rem;
+        font-size: 0.8rem;
+    }
+    
+    .calendar-summary-section {
+        gap: 0.75rem;
+    }
+    
+    .summary-card-small {
+        padding: 0.75rem;
+    }
+    
+    .summary-card-small .summary-amount {
+        font-size: 1.1rem;
+    }
+}
+
 .view-toggle-container {
     display: flex;
     justify-content: center;

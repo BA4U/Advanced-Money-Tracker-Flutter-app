@@ -26,10 +26,21 @@ export function WorkspaceSwitcher() {
         );
     }
 
-    if (workspaces.length === 0) return null;
+    // Ensure personal workspace is always available
+    const personalWorkspace = user
+        ? { id: user.uid, name: 'Personal Workspace', ownerId: user.uid, members: {} as any }
+        : null;
+
+    const mergedWorkspaces = (() => {
+        if (!personalWorkspace) return workspaces;
+        const hasPersonal = workspaces.some(ws => ws.id === personalWorkspace.id);
+        return hasPersonal ? workspaces : [personalWorkspace, ...workspaces];
+    })();
+
+    if (mergedWorkspaces.length === 0) return null;
 
     const isPersonalWorkspace = (ws: { ownerId: string; id?: string }) => {
-        return ws.ownerId === user?.uid && ws.id === user?.uid;
+        return ws.id === user?.uid;
     };
 
     const getWorkspaceDisplayName = (ws: { name: string; ownerId: string; id?: string }) => {
@@ -80,7 +91,7 @@ export function WorkspaceSwitcher() {
                 <div className="workspace-menu">
                     <div className="workspace-menu-header">Your Workspaces</div>
                     <div className="workspace-list-scroll">
-                        {workspaces.map(ws => (
+                        {mergedWorkspaces.map(ws => (
                             <button
                                 key={ws.id}
                                 className={`workspace-menu-item ${ws.id === activeWorkspace?.id ? 'active' : ''}`}

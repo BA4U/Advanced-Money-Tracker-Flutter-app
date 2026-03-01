@@ -6,8 +6,6 @@ import { addTransaction, updateTransaction, getTrips, subscribeToCategoryTypes }
 import { scanReceipt } from '../services/gemini';
 import type { Transaction, CategoryType, Trip, CategoryTypeConfig } from '../types';
 
-import { useWorkspace } from '../contexts/WorkspaceContext';
-import { useAuth } from '../hooks/useAuth';
 import clsx from 'clsx';
 import '../pages/Transactions.css';
 
@@ -31,8 +29,6 @@ interface TransactionModalProps {
 
 export function TransactionModal({ transaction, onClose, userId, initialType = 'expense', initialData, currencySymbol, defaultTripId, onSuccess }: TransactionModalProps) {
     const now = new Date();
-    const { user } = useAuth();
-    const { activeWorkspace } = useWorkspace();
 
     // Initialize form data from transaction (edit), initialData (voice), or defaults (new)
     const [formData, setFormData] = useState({
@@ -64,15 +60,23 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
         fetchTrips();
     }, [userId, formData.tripId]);
 
-    // Subscribe to category types
+    // Subscribe to category types from Firestore
     useEffect(() => {
-        if (!user) return;
-        const workspaceId = activeWorkspace?.id || user.uid;
-        const unsubscribe = subscribeToCategoryTypes(workspaceId, (types) => {
+        const unsubscribe = subscribeToCategoryTypes(userId, (types) => {
             setCategoryTypes(types);
         });
         return () => unsubscribe();
-    }, [user, activeWorkspace?.id]);
+    }, [userId]);
+
+    // Set default category type when categoryTypes are loaded
+    useEffect(() => {
+        if (categoryTypes.length > 0 && !transaction && !initialData?.categoryType) {
+            const defaultType = categoryTypes.find(c => c.transactionType === formData.type);
+            if (defaultType) {
+                setFormData(prev => ({ ...prev, categoryType: defaultType.name as CategoryType }));
+            }
+        }
+    }, [categoryTypes, transaction, initialData, formData.type]);
 
     // Update category type inference when category changes
     useEffect(() => {
@@ -248,28 +252,21 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
 
                     <div className="input-wrapper">
                         <label className="input-label">Category Type</label>
-                        <div className="category-type-grid">
+                        <select
+                            value={formData.categoryType}
+                            onChange={(e) => setFormData({ ...formData, categoryType: e.target.value as CategoryType })}
+                            className="category-type-select"
+                            aria-label="Select Category Type"
+                        >
                             {categoryTypes
                                 .filter(catType => catType.transactionType === formData.type)
                                 .map(catType => (
-                                    <button
-                                        key={catType.id}
-                                        type="button"
-                                        className={clsx(
-                                            'category-type-btn',
-                                            formData.categoryType === catType.name && 'active'
-                                        )}
-                                        onClick={() => setFormData({ ...formData, categoryType: catType.name as CategoryType })}
-                                        style={{ backgroundColor: catType.color }}
-                                    >
-                                        <span
-                                            className="cat-icon"
-                                            style={{ backgroundColor: catType.color }}
-                                        />
-                                        <span className="cat-label">{catType.name}</span>
-                                    </button>
+                                    <option key={catType.id} value={catType.name}>
+                                        {catType.name}
+                                    </option>
                                 ))}
-                        </div>
+                        </select>
+                        <p className="category-type-desc">Choose a category type to organize your transaction</p>
                     </div>
 
                     {formData.type === 'expense' && trips.length > 0 && (

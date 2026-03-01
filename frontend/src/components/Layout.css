@@ -63,6 +63,37 @@
 }
 
 @media (max-width: 767px) {
+    .workspace-container {
+        display: none;
+    }
+}
+
+.personal-workspace-btn {
+    width: 100%;
+    margin: 0.35rem 0 0.5rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--color-border-subtle);
+    background: linear-gradient(120deg, rgba(99, 102, 241, 0.16), rgba(99, 102, 241, 0.05));
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.9rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.personal-workspace-btn:hover {
+    border-color: var(--color-primary);
+    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.2);
+    transform: translateY(-1px);
+}
+
+.personal-workspace-btn:active {
+    transform: translateY(0);
+}
+
+@media (max-width: 767px) {
     .sidebar-header {
         padding: var(--spacing-md);
     }
@@ -99,6 +130,21 @@
     gap: var(--spacing-xs);
     overflow-y: auto;
     overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+    width: 4px;
+}
+
+.sidebar-nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.sidebar-nav::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 2px;
 }
 
 .nav-link {
@@ -145,6 +191,12 @@
         content: attr(data-tooltip);
         display: block;
     }
+    
+    /* Ensure minimum touch target size for accessibility */
+    .nav-link {
+        min-height: 44px;
+        min-width: 44px;
+    }
 }
 
 @media (max-width: 767px) {
@@ -154,6 +206,12 @@
 
     .nav-link::after {
         display: none;
+    }
+    
+    /* Better touch targets on mobile */
+    .nav-link {
+        padding: var(--spacing-md);
+        border-radius: 12px;
     }
 }
 
@@ -391,10 +449,15 @@
     -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
     z-index: 90;
+    touch-action: pan-y;
 }
 
 @media (max-width: 767px) {
     .sidebar-overlay.visible {
+        display: block;
+    }
+    
+    .sidebar.open ~ .sidebar-overlay {
         display: block;
     }
 }
@@ -426,6 +489,25 @@
     z-index: 1000;
     justify-content: space-around;
     padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.3);
+}
+
+@media (max-width: 767px) {
+    .bottom-nav {
+        display: flex;
+    }
+
+    .content-container {
+        /* Enough bottom padding for the fixed bottom nav (64px) + safe area */
+        padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Keep sidebar toggle visible so users can reach all pages (AI Coach, Loans, etc.) */
+    .mobile-toggle {
+        display: flex;
+        /* Push it down slightly so it doesn't clip the system status bar */
+        top: calc(var(--spacing-sm) + env(safe-area-inset-top, 0px));
+    }
 }
 
 .bottom-nav-item {
@@ -459,22 +541,4 @@
 
 .bottom-nav-item.active svg {
     transform: scale(1.1);
-}
-
-@media (max-width: 767px) {
-    .bottom-nav {
-        display: flex;
-    }
-
-    .content-container {
-        /* Enough bottom padding for the fixed bottom nav (64px) + safe area */
-        padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
-    }
-
-    /* Keep sidebar toggle visible so users can reach all pages (AI Coach, Loans, etc.) */
-    .mobile-toggle {
-        display: flex;
-        /* Push it down slightly so it doesn't clip the system status bar */
-        top: calc(var(--spacing-sm) + env(safe-area-inset-top, 0px));
-    }
 }

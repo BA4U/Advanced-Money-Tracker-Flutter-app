@@ -178,3 +178,32 @@
         padding: 6px;
     }
 }
+
+/* Android phone optimizations */
+@media (max-width: 400px) {
+    .smart-ai-input-card {
+        margin-bottom: 1rem;
+        border-radius: 12px;
+    }
+    
+    .smart-input-container {
+        padding: 0.5rem;
+        min-height: 52px;
+    }
+    
+    .smart-text-input {
+        font-size: 0.95rem;
+        padding: 0.375rem 0;
+    }
+    
+    .icon-btn {
+        min-width: 32px;
+        min-height: 32px;
+        padding: 4px;
+    }
+    
+    .icon-btn svg {
+        width: 18px;
+        height: 18px;
+    }
+}

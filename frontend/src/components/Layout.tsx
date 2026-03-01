@@ -18,6 +18,7 @@ import {
 import { NotificationBell } from './NotificationBell';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { APP_VERSION } from '../version';
 import clsx from 'clsx';
 import './Layout.css';
@@ -25,6 +26,7 @@ import './Layout.css';
 export function Layout() {
     const { t } = useTranslation();
     const { user, logOut } = useAuth();
+    const { switchWorkspace } = useWorkspace();
     const navigate = useNavigate();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -65,6 +67,15 @@ export function Layout() {
                         <img src="/logo.png" alt="AMT Logo" className="logo-image" />
                         <span className="logo-text">Advanced Money Tracker</span>
                     </div>
+                    {user && (
+                        <button
+                            className="personal-workspace-btn"
+                            onClick={() => switchWorkspace(user.uid)}
+                            title="Go to your Personal Workspace"
+                        >
+                            My Personal Workspace
+                        </button>
+                    )}
                     <div className="workspace-container">
                         <WorkspaceSwitcher />
                     </div>

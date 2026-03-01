@@ -36,7 +36,12 @@ service cloud.firestore {
 
     // Helper: Check if signed-in user can create invites for a workspace
     function canInviteForWorkspace(workspaceId) {
-      return hasWorkspaceAccess(workspaceId, 'admin');
+      // Primary: owner/admin with accepted access
+      if (hasWorkspaceAccess(workspaceId, 'admin')) return true;
+
+      // Fallback: workspace doc may be missing ownerId (legacy). Allow if workspaceId
+      // is clearly tied to the inviter (personal or derived id pattern).
+      return workspaceId == request.auth.uid || workspaceId.matches('^' + request.auth.uid + '(_.*)?$');
     }
 
     // Helper: Invite recipient can add only their own member record from a pending invite

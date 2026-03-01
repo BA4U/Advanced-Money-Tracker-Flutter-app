@@ -62,9 +62,11 @@ export function Scheduled() {
                     <h1>{t('nav.automation', { defaultValue: 'Scheduled' })}</h1>
                     <p className="page-subtitle">{t('automation.subtitle', { defaultValue: 'Manage your recurring income and expenses' })}</p>
                 </div>
-                <Button onClick={() => setShowModal(true)} variant="primary">
-                    <Plus size={20} /> {t('automation.newAutomation', { defaultValue: 'New Scheduled' })}
-                </Button>
+                {rules.length > 0 && (
+                    <Button onClick={() => setShowModal(true)} variant="primary">
+                        <Plus size={20} /> {t('automation.newAutomation', { defaultValue: 'New Scheduled' })}
+                    </Button>
+                )}
             </div>
 
             <div className="transactions-list animate-fade-in delay-100">
@@ -73,6 +75,9 @@ export function Scheduled() {
                         <div className="empty-icon">📅</div>
                         <h3>{t('automation.emptyTitle', { defaultValue: 'No Active Scheduled Items' })}</h3>
                         <p>{t('automation.emptyDesc', { defaultValue: 'Set up recurring payments like Rent or Netflix to track them automatically.' })}</p>
+                        <Button onClick={() => setShowModal(true)} variant="primary" className="btn">
+                            <Plus size={18} /> {t('automation.newAutomation', { defaultValue: 'New Scheduled' })}
+                        </Button>
                     </div>
                 ) : (
                     rules.map(rule => (

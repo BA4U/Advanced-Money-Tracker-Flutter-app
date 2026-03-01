@@ -150,3 +150,17 @@
         min-height: 48px;
     }
 }
+
+/* Android phone specific button fixes */
+@media (max-width: 400px) {
+    .btn {
+        min-height: 44px;
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+    
+    .btn-sm {
+        min-height: 38px;
+        padding: 0.4rem 0.75rem;
+    }
+}

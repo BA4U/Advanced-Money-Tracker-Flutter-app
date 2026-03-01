@@ -153,6 +153,44 @@
     }
 }
 
+/* Android phone specific fixes */
+@media (max-width: 400px) {
+    .budget-page {
+        padding: var(--spacing-sm);
+    }
+    
+    .page-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+    
+    .page-header h1 {
+        font-size: 1.5rem;
+    }
+    
+    .categories-grid {
+        gap: 0.75rem;
+    }
+    
+    .category-card {
+        padding: 0.875rem;
+    }
+    
+    .category-info h3 {
+        max-width: 120px;
+        font-size: 0.95rem;
+    }
+    
+    .budget-amount {
+        font-size: 1rem;
+    }
+    
+    .progress-bar {
+        height: 8px;
+    }
+}
+
 /* Financial Goals */
 .goals-section {
     margin-bottom: var(--spacing-xl);

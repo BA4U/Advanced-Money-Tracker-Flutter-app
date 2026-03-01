@@ -1,13 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Pencil, Trash2, ArrowUpDown, ArrowUp, ArrowDown, Receipt } from 'lucide-react';
+import { Plus, ArrowUpDown, ArrowUp, ArrowDown, Receipt, MoreVertical } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Button } from '../components/Button';
 import { TransactionModal } from '../components/TransactionModal';
 import {
     subscribeToTransactions,
-    deleteTransaction,
     getUserProfile,
     getCurrencySymbol,
     addTransaction,
@@ -88,11 +87,7 @@ export function Transactions() {
         setShowModal(true);
     };
 
-    const handleDelete = async (txnId: string) => {
-        if (confirm('Delete this transaction?')) {
-            await deleteTransaction(txnId);
-        }
-    };
+
 
     const sortedTransactions = [...transactions]
         .filter(txn => filterType === 'all' || txn.type === filterType)
@@ -146,7 +141,7 @@ export function Transactions() {
                 </Button>
             </div>
 
-            <div className="smart-input-section-txn">
+            <div className="smart-input-section">
                 <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
             </div>
 
@@ -218,10 +213,10 @@ export function Transactions() {
             <div className="transactions-container-box">
                 {/* Desktop Table Header */}
                 <div className="transactions-table-header desktop-only">
-                    <div className="th-category">{t('transactions.category', { defaultValue: 'CATEGORY' })}</div>
-                    <div className="th-note">{t('transactions.note', { defaultValue: 'MERCHANT / NOTE' })}</div>
-                    <div className="th-date">{t('transactions.date', { defaultValue: 'DATE' })}</div>
-                    <div className="th-amount">{t('transactions.amount', { defaultValue: 'AMOUNT' })}</div>
+                    <div className="th-icon"></div>
+                    <div className="th-category">{t('transactions.category', { defaultValue: 'Category' })}</div>
+                    <div className="th-amount">{t('transactions.incomeExpense', { defaultValue: 'Income / Expense' })}</div>
+                    <div className="th-actions"></div>
                 </div>
 
                 {sortedTransactions.length === 0 ? (
@@ -243,10 +238,8 @@ export function Transactions() {
                                 <TransactionItem
                                     key={txn.id}
                                     txn={txn}
-                                    currencySymbol={currencySymbol}
                                     isActive={false}
                                     onEdit={() => handleEdit(txn)}
-                                    onDelete={() => handleDelete(txn.id!)}
                                 />
                             ))}
                         </div>
@@ -256,10 +249,8 @@ export function Transactions() {
                         <TransactionItem
                             key={txn.id}
                             txn={txn}
-                            currencySymbol={currencySymbol}
                             isActive={false}
                             onEdit={() => handleEdit(txn)}
-                            onDelete={() => handleDelete(txn.id!)}
                         />
                     ))
                 )}
@@ -283,18 +274,16 @@ export function Transactions() {
 
 interface TransactionItemProps {
     txn: Transaction;
-    currencySymbol: string;
     isActive?: boolean;
     onEdit: () => void;
-    onDelete: () => void;
 }
 
-function TransactionItem({ txn, currencySymbol, isActive, onEdit, onDelete }: TransactionItemProps) {
+function TransactionItem({ txn, isActive, onEdit }: TransactionItemProps) {
 
     return (
         <div className={clsx('transaction-row', isActive && 'active')}>
-            {/* Column 1: Category */}
-            <div className="txn-col-category">
+            {/* Column 1: Icon */}
+            <div className="txn-icon-col">
                 <div className="txn-icon-wrapper" style={{
                     background: txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
                         ? `${CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].color}22`
@@ -307,40 +296,25 @@ function TransactionItem({ txn, currencySymbol, isActive, onEdit, onDelete }: Tr
                         ? CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].icon
                         : '💸'}
                 </div>
-                <span className="main-text">{txn.category}</span>
             </div>
 
-            {/* Column 2: Merchant / Note */}
-            <div className="txn-col-note">
-                <span className="main-text-note">{txn.note || txn.category}</span>
-                {txn.categoryType && (
-                    <span className="sub-text-category">
-                        {CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]?.label || txn.categoryType}
-                    </span>
-                )}
+            {/* Column 2: Category & Note */}
+            <div className="txn-details-col">
+                <span className="txn-category-text">{txn.category}</span>
+                <span className="txn-note-text">{txn.note || 'write full notes here'}</span>
             </div>
 
-            {/* Column 3: Date */}
-            <div className="txn-col-date desktop-only">
-                <span className="sub-text">
-                    {new Date(txn.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+            {/* Column 3: Amount */}
+            <div className="txn-amount-col">
+                <span className={clsx('txn-amount-text', txn.type === 'income' ? 'income' : 'expense')}>
+                    {txn.amount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                 </span>
             </div>
 
-            {/* Column 4: Amount */}
-            <div className="txn-col-amount">
-                <span className={clsx('amount-value', txn.type === 'income' ? 'income' : 'expense')}>
-                    {txn.type === 'income' ? '+' : '-'}{currencySymbol}{((txn.amount) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-            </div>
-
-            {/* Desktop Actions */}
-            <div className="txn-actions-desktop desktop-only">
-                <button className="action-icon-btn" onClick={() => onEdit()} title="Edit">
-                    <Pencil size={18} />
-                </button>
-                <button className="action-icon-btn delete" onClick={() => onDelete()} title="Delete">
-                    <Trash2 size={18} />
+            {/* Column 4: Actions Menu (Ellipsis) */}
+            <div className="txn-actions-col">
+                <button className="action-icon-btn-sm" onClick={() => onEdit()} title="More options" aria-label="More options">
+                    <MoreVertical size={20} />
                 </button>
             </div>
         </div>

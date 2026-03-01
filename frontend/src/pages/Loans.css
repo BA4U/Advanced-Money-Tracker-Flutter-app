@@ -616,3 +616,46 @@
         gap: 0.25rem;
     }
 }
+
+/* Android phone specific fixes */
+@media (max-width: 400px) {
+    .loans-page {
+        padding: var(--spacing-sm);
+    }
+    
+    .loans-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+    
+    .loans-title h1 {
+        font-size: 1.5rem;
+    }
+    
+    .loans-hero {
+        padding: 0.875rem;
+        margin: 0 0 1rem 0;
+        width: 100%;
+    }
+    
+    .loans-hero-card {
+        padding: 0.75rem;
+    }
+    
+    .loans-hero-card-value {
+        font-size: 1.1rem;
+    }
+    
+    .loan-card {
+        padding: 0.875rem;
+    }
+    
+    .loan-amount {
+        font-size: 1rem;
+    }
+    
+    .loan-emi {
+        font-size: 0.85rem;
+    }
+}

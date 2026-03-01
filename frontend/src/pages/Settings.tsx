@@ -11,10 +11,11 @@ import { InviteTeamModal } from '../components/InviteTeamModal';
 import { getUserProfile, updateUserProfile, createUserProfile, subscribeToCategoryTypes, initializeCategoryTypes, addCategoryType, updateCategoryType, deleteCategoryType } from '../services/firestore';
 import { updateProfile } from 'firebase/auth';
 import { useToast } from '../contexts/ToastContext';
-import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers } from 'lucide-react';
+import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Rocket, Lock, Camera } from 'lucide-react';
 import './Settings.css';
 import type { UserProfile, CategoryTypeConfig } from '../types';
 import type { Workspace, WorkspaceInvite } from '../types/workspace';
+import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
 
@@ -61,11 +62,8 @@ export function Settings() {
     const [updatingInviteId, setUpdatingInviteId] = useState<string | null>(null);
     const [editingInvite, setEditingInvite] = useState<any | null>(null);
     const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
-
-    const COLOR_OPTIONS = [
-        '#EF4444', '#F59E0B', '#10B981', '#3B82F6',
-        '#8B5CF6', '#EC4899', '#06B6D4', '#64748B'
-    ];
+    const [memberSince, setMemberSince] = useState<string>('');
+    const [hasChanges, setHasChanges] = useState(false);
 
     const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
         { id: 'profile', label: 'Profile', icon: <User size={18} /> },
@@ -73,6 +71,20 @@ export function Settings() {
         { id: 'workspace', label: 'Workspace', icon: <Users size={18} /> },
         { id: 'categories', label: 'Categories', icon: <Layers size={18} /> },
     ];
+
+    const formatMemberSince = (value?: number | string | null) => {
+        if (!value) return '';
+        const parsedDate = typeof value === 'number' ? new Date(value) : new Date(value);
+        if (Number.isNaN(parsedDate.getTime())) return '';
+        return parsedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    };
+
+    const getInitials = (value: string) => {
+        if (!value) return 'U';
+        const parts = value.trim().split(' ').filter(Boolean);
+        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+        return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+    };
 
     useEffect(() => {
         const loadVoices = () => {
@@ -155,6 +167,7 @@ export function Settings() {
                 setBudgetAlerts(p.budgetAlerts);
                 setLanguage(p.language || 'en');
                 setPreferredVoiceURI(p.preferredVoiceURI || '');
+                setMemberSince(formatMemberSince(p.createdAt || user.metadata?.creationTime || null));
                 if (p.language) i18n.changeLanguage(p.language);
             } else {
                 createUserProfile(user.uid, user.email || '', user.displayName || '').then(newProfile => {
@@ -165,10 +178,54 @@ export function Settings() {
                     setBudgetAlerts(newProfile.budgetAlerts);
                     setLanguage(newProfile.language || 'en');
                     setPreferredVoiceURI(newProfile.preferredVoiceURI || '');
+                    setMemberSince(formatMemberSince(newProfile.createdAt || user.metadata?.creationTime || null));
                 });
             }
         });
     }, [user, i18n]);
+
+    // Track changes for floating save button
+    type CurrencyType = 'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY';
+    const [initialValues, setInitialValues] = useState<{
+        displayName: string;
+        photoURL: string;
+        currency: CurrencyType;
+        budgetAlerts: boolean;
+        language: string;
+        preferredVoiceURI: string;
+    }>({
+        displayName: '',
+        photoURL: '',
+        currency: 'INR',
+        budgetAlerts: true,
+        language: 'en',
+        preferredVoiceURI: ''
+    });
+
+    useEffect(() => {
+        const hasChanges = 
+            displayName !== initialValues.displayName ||
+            photoURL !== initialValues.photoURL ||
+            currency !== initialValues.currency ||
+            budgetAlerts !== initialValues.budgetAlerts ||
+            language !== initialValues.language ||
+            preferredVoiceURI !== initialValues.preferredVoiceURI;
+        setHasChanges(hasChanges);
+    }, [displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI, initialValues]);
+
+    // Set initial values when profile loads
+    useEffect(() => {
+        if (displayName || photoURL || currency || language) {
+            setInitialValues({
+                displayName,
+                photoURL,
+                currency,
+                budgetAlerts,
+                language,
+                preferredVoiceURI
+            });
+        }
+    }, [displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI]);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -297,6 +354,16 @@ export function Settings() {
         }
     };
 
+    const getRoleDescription = (role: string) => {
+        switch (role) {
+            case 'owner': return 'Full control including billing, invites, and workspace settings.';
+            case 'admin': return 'Manage the team, resend invites, and edit all workspace data.';
+            case 'editor': return 'Create and edit transactions, goals, budgets, and loans.';
+            case 'viewer': return 'View-only access. Editing and inviting are disabled.';
+            default: return 'Limited access.';
+        }
+    };
+
     const getWorkspaceRole = (workspace: Workspace) => {
         if (!user) return 'viewer';
         return workspace.members?.[user.uid]?.role
@@ -311,7 +378,11 @@ export function Settings() {
             showToast('Invitation accepted. You can now switch to this workspace.', 'success');
         } catch (error) {
             console.error('Failed to accept invitation:', error);
-            showToast('Failed to accept invitation. Please try again.', 'error');
+            const message = error instanceof Error && error.message
+                ? error.message
+                : 'Failed to accept invitation. Please try again.';
+            showToast(message, 'error');
+            processedInviteRef.current = null;
         } finally {
             setAcceptingInviteId(null);
             navigate(location.pathname, { replace: true });
@@ -320,21 +391,17 @@ export function Settings() {
 
     useEffect(() => {
         const params = new URLSearchParams(location.search);
-        const inviteId = params.get('inviteId');
+        const inviteId = params.get('inviteId') || params.get('inviteWorkspace');
         if (!inviteId || acceptingInviteId || processedInviteRef.current === inviteId) return;
+        if (!user) return; // wait for authentication before auto-accepting
         processedInviteRef.current = inviteId;
-        const foundLocally = pendingWorkspaceInvites.some(invite => invite.id === inviteId);
-        if (foundLocally) {
-            handleAcceptInvitation(inviteId);
-        } else if (user && pendingWorkspaceInvites.length === 0) {
-            handleAcceptInvitation(inviteId);
-        }
-    }, [location.search, pendingWorkspaceInvites, acceptingInviteId, user]);
+        handleAcceptInvitation(inviteId);
+    }, [location.search, acceptingInviteId, user]);
 
     // Auto-switch to workspace tab if there are pending invites from URL
     useEffect(() => {
         const params = new URLSearchParams(location.search);
-        if (params.get('inviteId')) {
+        if (params.get('inviteId') || params.get('inviteWorkspace')) {
             setActiveTab('workspace');
         }
     }, [location.search]);
@@ -350,17 +417,19 @@ export function Settings() {
         { value: 'CNY', label: 'CNY', symbol: '¥' },
     ];
 
+    const memberSinceDisplay = memberSince || formatMemberSince(user?.metadata?.creationTime || null);
+    const heroName = displayName || user?.displayName || (user?.email ? user.email.split('@')[0] : 'New User');
+    const heroAvatar = photoURL || user?.photoURL || '';
+    const canInviteMembers = currentUserRole === 'owner' || currentUserRole === 'admin';
+
     return (
         <div className="settings-page">
             {/* Header */}
             <div className="settings-header">
                 <div>
                     <h1>Settings</h1>
-                    <p className="page-subtitle">Manage your account, preferences, and workspace.</p>
+                    <p className="page-subtitle">Manage your account and preferences.</p>
                 </div>
-                <Button variant="primary" onClick={handleSave} disabled={loading} className="save-btn">
-                    {saved ? <><Check size={18} /> Saved</> : loading ? 'Saving...' : 'Save Changes'}
-                </Button>
             </div>
 
             {/* Tab Navigation */}
@@ -381,23 +450,19 @@ export function Settings() {
             <div className="settings-content">
                 {/* ===== PROFILE TAB ===== */}
                 {activeTab === 'profile' && (
-                    <div className="settings-panel">
-                        <Card className="settings-card">
-                            <div className="card-icon-header">
-                                <div className="icon-circle"><User size={22} /></div>
-                                <div><h2>Profile Details</h2></div>
-                            </div>
-                            <div className="profile-content">
-                                <div className="avatar-upload" onClick={() => fileInputRef.current?.click()}>
-                                    {photoURL ? (
-                                        <img src={photoURL} alt="Profile" className="avatar-image" />
+                    <div className="settings-panel profile-v2">
+                        {/* Profile Hero Card */}
+                        <Card className="settings-card profile-hero-card">
+                            {/* Profile Picture Row */}
+                            <div className="profile-picture-section">
+                                <div className="hero-avatar-wrapper" onClick={() => fileInputRef.current?.click()}>
+                                    {heroAvatar ? (
+                                        <img src={heroAvatar} alt="Profile" className="hero-avatar-image" />
                                     ) : (
-                                        <div className="avatar-placeholder">
-                                            {displayName ? displayName.charAt(0).toUpperCase() : 'U'}
-                                        </div>
+                                        <div className="hero-avatar-initials">{getInitials(heroName)}</div>
                                     )}
-                                    <div className="avatar-overlay">
-                                        <Plus size={18} />
+                                    <div className="avatar-edit-overlay">
+                                        <Camera size={20} />
                                     </div>
                                     <input
                                         type="file"
@@ -405,25 +470,87 @@ export function Settings() {
                                         className="hidden-file-input"
                                         accept="image/*"
                                         onChange={handleFileChange}
-                                        title="Upload profile picture"
+                                        title="Change profile picture"
                                     />
                                 </div>
-                                <div className="profile-fields">
-                                    <div className="field-group">
-                                        <label>Display Name</label>
-                                        <Input
-                                            value={displayName}
-                                            onChange={(e) => setDisplayName(e.target.value)}
-                                            placeholder="Enter your name"
-                                            className="field-input"
-                                        />
-                                    </div>
-                                    <div className="field-group">
-                                        <label>Authentication Email</label>
-                                        <div className="field-value">{user?.email}</div>
-                                    </div>
+                                <div className="profile-info">
+                                    <h2 className="profile-name">{heroName || 'Your Name'}</h2>
+                                    <p className="profile-email">{user?.email}</p>
+                                    {memberSinceDisplay && <p className="profile-member-since">Member since {memberSinceDisplay}</p>}
                                 </div>
                             </div>
+
+                            {/* Name Input */}
+                            <div className="name-edit-section">
+                                <label className="field-label">Display Name</label>
+                                <Input
+                                    id="name-edit-input"
+                                    value={displayName}
+                                    onChange={(e) => setDisplayName(e.target.value)}
+                                    placeholder="Enter your display name"
+                                    className="name-input"
+                                />
+                            </div>
+
+                            {/* Password Update */}
+                            <div className="password-section">
+                                <Button variant="secondary" onClick={() => {
+                                    const email = user?.email;
+                                    if (email) {
+                                        window.location.href = `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=AIzaSyBgNPUQt8VNJ7Pb6U1GntxY6KuFfc7u0cI&requestType=PASSWORD_RESET&email=${encodeURIComponent(email)}`;
+                                    }
+                                }} className="password-btn">
+                                    <Lock size={16} />
+                                    Update Password
+                                </Button>
+                            </div>
+                        </Card>
+
+                        {/* Subscription Card */}
+                        <Card className="settings-card subscription-card">
+                            <div className="subscription-header">
+                                <div className="subscription-title">
+                                    <Crown size={20} />
+                                    <span>Subscription Plan</span>
+                                </div>
+                                <span className="plan-badge">Free</span>
+                            </div>
+                            
+                            <div className="plan-features">
+                                <div className="feature-item included">
+                                    <Check size={14} />
+                                    <span>1 Team Member</span>
+                                </div>
+                                <div className="feature-item included">
+                                    <Check size={14} />
+                                    <span>Smart Voice Input</span>
+                                </div>
+                                <div className="feature-item included">
+                                    <Check size={14} />
+                                    <span>Basic Reports</span>
+                                </div>
+                                <div className="feature-item">
+                                    <span className="locked">AI Coach</span>
+                                </div>
+                                <div className="feature-item">
+                                    <span className="locked">5 Team Members</span>
+                                </div>
+                                <div className="feature-item">
+                                    <span className="locked">Priority Support</span>
+                                </div>
+                                <div className="feature-item">
+                                    <span className="locked">Advanced AI Insights</span>
+                                </div>
+                            </div>
+                            
+                            <p className="subscription-note">
+                                Upgrade to Premium to unlock AI Coach, add more team members, and get priority support.
+                            </p>
+                            
+                            <Button variant="primary" className="upgrade-btn" onClick={() => showToast('Premium upgrade coming soon', 'info')}>
+                                <Rocket size={16} />
+                                Upgrade to Premium
+                            </Button>
                         </Card>
                     </div>
                 )}
@@ -546,6 +673,9 @@ export function Settings() {
                                         <span>{getRoleLabel(currentUserRole || 'viewer')}</span>
                                     </div>
                                 </div>
+                                <p className="section-description" style={{ marginBottom: 0 }}>
+                                    {getRoleDescription(currentUserRole || 'viewer')}
+                                </p>
                             </div>
                         </Card>
 
@@ -560,14 +690,26 @@ export function Settings() {
                                 Invite people to collaborate on this workspace. They'll receive an email invitation to join.
                             </p>
 
-                            <Button
-                                variant="primary"
-                                onClick={() => setShowInviteModal(true)}
-                                className="invite-team-btn"
-                            >
-                                <UserPlus size={18} />
-                                Invite Team Member
-                            </Button>
+                            {canInviteMembers ? (
+                                <Button
+                                    variant="primary"
+                                    onClick={() => setShowInviteModal(true)}
+                                    className="invite-team-btn"
+                                >
+                                    <UserPlus size={18} />
+                                    Invite Team Member
+                                </Button>
+                            ) : (
+                                <div className="permission-banner">
+                                    <Lock size={16} />
+                                    <div>
+                                        <strong>Invites are restricted</strong>
+                                        <div className="permission-subtext">
+                                            You are a {getRoleLabel(currentUserRole || 'viewer')}. Ask an admin to invite teammates.
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Sent Invitations */}
                             {sentWorkspaceInvites.length > 0 && (
@@ -584,7 +726,9 @@ export function Settings() {
                                                     <span className="invite-email">{invite.email}</span>
                                                     <div className="invite-meta">
                                                         <span className="role-tag mini">{getRoleLabel(invite.role)}</span>
-                                                        <span className="status-tag mini">Pending</span>
+                                                        <span className={`status-tag mini status-${invite.status || 'pending'}`}>
+                                                            {(invite.status || 'pending').charAt(0).toUpperCase() + (invite.status || 'pending').slice(1)}
+                                                        </span>
                                                         <span className="time-tag mini">Sent {new Date(invite.createdAt).toLocaleDateString()}</span>
                                                     </div>
                                                 </div>
@@ -592,23 +736,25 @@ export function Settings() {
                                                     <button
                                                         className="action-icon-btn"
                                                         onClick={() => invite.id && handleResendInvite(invite.id)}
-                                                        title="Resend Invitation"
-                                                        disabled={updatingInviteId === invite.id}
+                                                        title={canInviteMembers ? 'Resend Invitation' : 'Only admins can resend'}
+                                                        disabled={!canInviteMembers || updatingInviteId === invite.id || invite.status !== 'pending'}
                                                     >
                                                         <RefreshCw size={14} className={updatingInviteId === invite.id ? 'animate-spin' : ''} />
                                                     </button>
                                                     <button
                                                         className="action-icon-btn"
-                                                        onClick={() => setEditingInvite(invite)}
-                                                        title="Edit Role"
+                                                        onClick={() => canInviteMembers && setEditingInvite(invite)}
+                                                        title={canInviteMembers ? 'Edit Role' : 'Only admins can edit'}
+                                                        disabled={!canInviteMembers || invite.status !== 'pending'}
                                                     >
                                                         <Edit3 size={14} />
                                                     </button>
                                                     <button
                                                         className="action-icon-btn delete"
-                                                        onClick={() => setCancelingInvite(invite)}
-                                                        title="Cancel Invitation"
+                                                        onClick={() => canInviteMembers && setCancelingInvite(invite)}
+                                                        title={canInviteMembers ? 'Cancel Invitation' : 'Only admins can cancel'}
                                                         aria-label="Cancel Invitation"
+                                                        disabled={!canInviteMembers || updatingInviteId === invite.id || invite.status !== 'pending'}
                                                     >
                                                         <XCircle size={14} />
                                                     </button>
@@ -674,13 +820,15 @@ export function Settings() {
                                 <div><h2>Category Management</h2></div>
                             </div>
                             <p className="section-description">
-                                Define custom labels for your income and expenses to track spending with precision.
+                                Customize your income and expense categories. Edit names, delete unused ones, or add new categories.
                             </p>
 
                             <div className="category-types-list">
                                 <div className="category-type-group">
                                     <h4>Expense Categories</h4>
-                                    {categoryTypes.filter(c => c.transactionType === 'expense').map(catType => (
+                                    {categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
+                                        const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
+                                        return (
                                         <div key={catType.id} className="category-type-item">
                                             {editingCategoryTypeId === catType.id ? (
                                                 <div className="category-type-edit">
@@ -702,7 +850,8 @@ export function Settings() {
                                             ) : (
                                                 <div className="category-row">
                                                     <div className="category-type-info">
-                                                        <span className="category-type-color" data-color={catType.color} />
+                                                        <span className="category-type-icon">{catInfo.icon}</span>
+                                                        <span className="category-type-color" style={{ backgroundColor: catType.color }} />
                                                         <span className="category-type-name">{catType.name}</span>
                                                     </div>
                                                     <div className="category-type-actions">
@@ -716,11 +865,13 @@ export function Settings() {
                                                 </div>
                                             )}
                                         </div>
-                                    ))}
+                                    );})}
                                 </div>
                                 <div className="category-type-group">
                                     <h4>Income Categories</h4>
-                                    {categoryTypes.filter(c => c.transactionType === 'income').map(catType => (
+                                    {categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
+                                        const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
+                                        return (
                                         <div key={catType.id} className="category-type-item">
                                             {editingCategoryTypeId === catType.id ? (
                                                 <div className="category-type-edit">
@@ -742,7 +893,8 @@ export function Settings() {
                                             ) : (
                                                 <div className="category-row">
                                                     <div className="category-type-info">
-                                                        <span className="category-type-color" data-color={catType.color} />
+                                                        <span className="category-type-icon">{catInfo.icon}</span>
+                                                        <span className="category-type-color" style={{ backgroundColor: catType.color }} />
                                                         <span className="category-type-name">{catType.name}</span>
                                                     </div>
                                                     <div className="category-type-actions">
@@ -756,7 +908,7 @@ export function Settings() {
                                                 </div>
                                             )}
                                         </div>
-                                    ))}
+                                    )})}
                                 </div>
                             </div>
 
@@ -789,17 +941,28 @@ export function Settings() {
                                     </div>
                                     <div className="form-group">
                                         <label>Selection Color</label>
-                                        <div className="color-picker">
-                                            {COLOR_OPTIONS.map(color => (
-                                                <button
-                                                    key={color}
-                                                    type="button"
-                                                    className={`color-option ${newCategoryTypeColor === color ? 'selected' : ''}`}
-                                                    data-color={color}
-                                                    onClick={() => setNewCategoryTypeColor(color)}
-                                                    title={`Select color ${color}`}
-                                                />
-                                            ))}
+                                        <div className="color-picker-wrapper">
+                                            <input
+                                                type="color"
+                                                value={newCategoryTypeColor}
+                                                onChange={(e) => setNewCategoryTypeColor(e.target.value)}
+                                                className="native-color-input"
+                                                title="Pick a color"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={newCategoryTypeColor}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    if (/^#[0-9A-Fa-f]{0,6}$/.test(val)) {
+                                                        setNewCategoryTypeColor(val);
+                                                    }
+                                                }}
+                                                placeholder="#000000"
+                                                className="hex-input"
+                                                title="Enter hex color code"
+                                            />
+                                            <div className="color-preview" style={{ backgroundColor: newCategoryTypeColor }} />
                                         </div>
                                     </div>
                                     <div className="form-actions">
@@ -824,7 +987,7 @@ export function Settings() {
             </div>
 
             {/* Modals */}
-            {showInviteModal && (
+            {showInviteModal && canInviteMembers && (
                 <InviteTeamModal onClose={() => setShowInviteModal(false)} />
             )}
 
@@ -903,6 +1066,20 @@ export function Settings() {
                             </div>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* Floating Save Button - Shows when changes detected */}
+            {hasChanges && (
+                <div className="floating-save-container">
+                    <Button 
+                        variant="primary" 
+                        onClick={handleSave} 
+                        disabled={loading} 
+                        className="floating-save-btn"
+                    >
+                        {saved ? <><Check size={18} /> Saved</> : loading ? 'Saving...' : <><Check size={18} /> Save Changes</>}
+                    </Button>
                 </div>
             )}
         </div>
