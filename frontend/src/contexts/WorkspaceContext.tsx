@@ -3,9 +3,7 @@ import { addDoc, arrayUnion, collection, doc, getDoc, getDocs, query, setDoc, wh
 import { db } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { createNotification } from '../services/notificationService';
-import { getUserProfile } from '../services/firestore';
 import type { WorkspaceInvite, Workspace, WorkspaceMember, WorkspacePermissions, WorkspaceRole } from '../types/workspace';
-import { getPlanEntitlements } from '../utils/subscription';
 
 interface WorkspaceContextType {
     workspaces: Workspace[];
@@ -46,14 +44,6 @@ const DEFAULT_PERMISSIONS: WorkspacePermissions = {
 function derivePermissions(role: WorkspaceRole, invitePermissions?: WorkspacePermissions): WorkspacePermissions {
     if (role === 'admin') return { ...DEFAULT_PERMISSIONS };
     return invitePermissions ? { ...invitePermissions } : { ...DEFAULT_PERMISSIONS };
-}
-
-function resolveWorkspaceBillingOwnerId(workspace: Workspace, fallbackUserId: string): string {
-    if (workspace.ownerId) return workspace.ownerId;
-    if (!workspace.id) return fallbackUserId;
-    if (workspace.id === fallbackUserId) return fallbackUserId;
-    if (workspace.id.includes('_')) return workspace.id.split('_')[0] || fallbackUserId;
-    return workspace.id;
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
@@ -371,33 +361,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
         } catch (healError) {
             console.warn('[Invite] Could not verify/fix workspace ownerId:', healError);
-        }
-
-        const billingOwnerId = resolveWorkspaceBillingOwnerId(workspace, user.uid);
-        const billingOwnerProfile = await getUserProfile(billingOwnerId);
-        const entitlements = getPlanEntitlements(billingOwnerProfile);
-
-        const acceptedMembers = Object.values(workspace.members || {}).filter(member => member.status !== 'pending');
-        const hasExplicitOwnerEntry = acceptedMembers.some(member =>
-            member.role === 'owner' || member.userId === billingOwnerId
-        );
-        const currentWorkspaceMemberCount = acceptedMembers.length + (hasExplicitOwnerEntry ? 0 : 1);
-
-        const workspaceInviteQuery = query(
-            collection(db, 'workspace_invites'),
-            where('workspaceId', '==', workspaceId)
-        );
-        const workspaceInviteSnap = await getDocs(workspaceInviteQuery);
-        const pendingInviteCount = workspaceInviteSnap.docs.filter(inviteDoc => {
-            const inviteData = inviteDoc.data() as Partial<WorkspaceInvite>;
-            return (inviteData.status || 'pending') === 'pending';
-        }).length;
-
-        const reservedMemberSlots = currentWorkspaceMemberCount + pendingInviteCount;
-        if (reservedMemberSlots >= entitlements.maxWorkspaceMembers) {
-            throw new Error(
-                `Plan limit reached (${entitlements.maxWorkspaceMembers} workspace member${entitlements.maxWorkspaceMembers > 1 ? 's' : ''}). Upgrade to Premium to invite more members.`
-            );
         }
 
         const memberAlreadyExists = Object.values(workspace.members || {}).some(member =>

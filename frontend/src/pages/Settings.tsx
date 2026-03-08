@@ -11,14 +11,12 @@ import { InviteTeamModal } from '../components/InviteTeamModal';
 import { getUserProfile, updateUserProfile, createUserProfile, subscribeToCategoryTypes, initializeCategoryTypes, addCategoryType, updateCategoryType, deleteCategoryType } from '../services/firestore';
 import { updateProfile, sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase';
-import { joinPremiumWaitlist } from '../services/waitlist';
 import { useToast } from '../contexts/ToastContext';
-import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Rocket, Lock, Camera } from 'lucide-react';
+import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Lock, Camera } from 'lucide-react';
 import './Settings.css';
-import type { UserProfile, CategoryTypeConfig } from '../types';
+import type { CategoryTypeConfig } from '../types';
 import type { Workspace, WorkspaceInvite } from '../types/workspace';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
-import { getPlanEntitlements, getPlanLabel, getSubscriptionFromProfile } from '../utils/subscription';
 
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
 
@@ -38,7 +36,6 @@ export function Settings() {
         updateInvitation,
         cancelInvitation
     } = useWorkspace();
-    const [profile, setProfile] = useState<UserProfile | null>(null);
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
     const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY'>('INR');
@@ -163,7 +160,6 @@ export function Settings() {
         if (!user) return;
         getUserProfile(user.uid).then(p => {
             if (p) {
-                setProfile(p);
                 setDisplayName(p.displayName || '');
                 setPhotoURL(p.photoURL || '');
                 setCurrency(p.currency);
@@ -174,7 +170,6 @@ export function Settings() {
                 if (p.language) i18n.changeLanguage(p.language);
             } else {
                 createUserProfile(user.uid, user.email || '', user.displayName || '').then(newProfile => {
-                    setProfile(newProfile);
                     setDisplayName(newProfile.displayName || '');
                     setPhotoURL(newProfile.photoURL || '');
                     setCurrency(newProfile.currency);
@@ -259,8 +254,6 @@ export function Settings() {
                 preferredVoiceURI,
             });
             await i18n.changeLanguage(language);
-            const updatedProfile = await getUserProfile(user.uid);
-            if (updatedProfile) setProfile(updatedProfile);
             if (displayName && displayName !== user.displayName) {
                 await updateProfile(user, { displayName });
             }
@@ -426,15 +419,6 @@ export function Settings() {
     const canInviteMembers = currentUserRole === 'owner' || currentUserRole === 'admin';
     const workspaceName = activeWorkspace?.name || 'Personal Workspace';
     const workspaceRole = getRoleLabel(currentUserRole || 'owner');
-    const subscription = getSubscriptionFromProfile(profile);
-    const entitlements = getPlanEntitlements(profile);
-    const planLabel = getPlanLabel(profile);
-    const premiumActive = entitlements.isPremium;
-    const planActiveUntil = subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric'
-    }) : '';
 
     return (
         <div className="settings-page">
@@ -526,121 +510,6 @@ export function Settings() {
                             </div>
                         </Card>
 
-                        {/* Subscription Card */}
-                        <Card className="settings-card subscription-card">
-                            <div className="subscription-header">
-                                <div className="subscription-title">
-                                    <Crown size={20} />
-                                    <span>Subscription Plan</span>
-                                </div>
-                                <span className={clsx('plan-badge', premiumActive && 'premium')}>{planLabel}</span>
-                            </div>
-                            {premiumActive && planActiveUntil && (
-                                <p className="plan-status">Active until {planActiveUntil}</p>
-                            )}
-
-                            <p className="subscription-lede">
-                                Keep using Free for daily tracking, or upgrade to Premium when you want deeper insights,
-                                stronger collaboration, and faster financial decisions.
-                            </p>
-
-                            <div className="plan-grid">
-                                <div className="plan-column free-plan">
-                                    <p className="plan-kicker">{premiumActive ? 'Base Plan' : 'Current Plan'}</p>
-                                    <h3>Free</h3>
-                                    <p className="plan-price">INR 0 forever</p>
-                                    <p className="plan-caption">Best for individuals building consistent money habits.</p>
-
-                                    <div className="plan-features">
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>1 workspace member</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Smart voice and manual transaction entry</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Recurring transactions and goals tracking</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Basic reports and monthly snapshot</span>
-                                        </div>
-                                        <div className="feature-item unavailable">
-                                            <X size={14} />
-                                            <span>AI Coach action plans</span>
-                                        </div>
-                                        <div className="feature-item unavailable">
-                                            <X size={14} />
-                                            <span>Advanced analytics and forecast alerts</span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="plan-column premium-plan">
-                                    <p className="plan-kicker">{premiumActive ? 'Current Plan' : 'Upgrade Plan'}</p>
-                                    <h3>Premium</h3>
-                                    <p className="plan-price">Launch pricing announced soon</p>
-                                    <p className="plan-caption">Best for power users, families, and small teams with bigger money goals.</p>
-
-                                    <div className="plan-features">
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Everything in Free, plus AI Coach with personalized next steps</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Up to 5 workspace members with role permissions</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Advanced reports, trend breakdowns, and prediction views</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Smart spend-risk alerts and subscription cleanup suggestions</span>
-                                        </div>
-                                        <div className="feature-item included">
-                                            <Check size={14} />
-                                            <span>Priority support and faster issue resolution</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <p className="subscription-note">
-                                Premium is designed to help reduce avoidable spending, improve forecast confidence,
-                                and keep shared budgets accountable.
-                            </p>
-
-                            <Button
-                                variant="primary"
-                                className="upgrade-btn"
-                                disabled={premiumActive || loading}
-                                onClick={async () => {
-                                    if (!user) return;
-                                    setLoading(true);
-                                    try {
-                                        const result = await joinPremiumWaitlist(user.uid, user.email || '');
-                                        if (result.alreadyJoined) {
-                                            showToast("You're already on the list! We'll reach out soon.", 'info');
-                                        } else {
-                                            showToast("Awesome! You're on the premium waitlist. 🚀", 'success');
-                                        }
-                                    } catch (err) {
-                                        console.error('Waitlist error:', err);
-                                        showToast('Something went wrong. Please try again later.', 'error');
-                                    } finally {
-                                        setLoading(false);
-                                    }
-                                }}
-                            >
-                                <Rocket size={16} />
-                                {premiumActive ? 'Premium Active' : (loading ? 'Joining...' : 'Join Premium Waitlist')}
-                            </Button>
-                        </Card>
                     </div>
                 )}
 

@@ -158,7 +158,7 @@ export function Layout() {
 
                             {showPersonalPopover && (
                                 <>
-                                    <div className="mobile-dropdown-overlay" onClick={() => setShowPersonalPopover(false)} />
+                                    <div className="global-dropdown-overlay" onClick={() => setShowPersonalPopover(false)} />
                                     <div className="profile-dropdown" role="menu">
                                         <div className="dropdown-user-info">
                                             <p className="dropdown-user-name">{user?.displayName || 'User'}</p>
