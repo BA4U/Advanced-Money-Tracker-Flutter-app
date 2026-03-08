@@ -136,7 +136,7 @@ export function NotificationBell() {
 
             {isOpen && (
                 <>
-                    <div className="mobile-dropdown-overlay" onClick={() => setIsOpen(false)} />
+                    <div className="global-dropdown-overlay" onClick={() => setIsOpen(false)} />
                     <div className="notification-dropdown">
                         <div className="notification-header">
                             <h3>Notifications</h3>
