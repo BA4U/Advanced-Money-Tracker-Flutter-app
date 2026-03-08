@@ -135,53 +135,56 @@ export function NotificationBell() {
             </button>
 
             {isOpen && (
-                <div className="notification-dropdown">
-                    <div className="notification-header">
-                        <h3>Notifications</h3>
-                        {unreadCount > 0 && (
-                            <button
-                                className="mark-all-read"
-                                onClick={handleMarkAllRead}
-                            >
-                                Mark all read
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="notification-list">
-                        {notifications.length === 0 ? (
-                            <div className="empty-notifications">
-                                <p>No notifications</p>
-                            </div>
-                        ) : (
-                            notifications.map(notification => (
-                                <div
-                                    key={notification.id}
-                                    className={`notification-item ${!notification.read ? 'unread' : ''}`}
-                                    onClick={() => handleNotificationClick(notification)}
+                <>
+                    <div className="mobile-dropdown-overlay" onClick={() => setIsOpen(false)} />
+                    <div className="notification-dropdown">
+                        <div className="notification-header">
+                            <h3>Notifications</h3>
+                            {unreadCount > 0 && (
+                                <button
+                                    className="mark-all-read"
+                                    onClick={handleMarkAllRead}
                                 >
-                                    <div className="notification-content">
-                                        <p className="notification-title">{notification.title}</p>
-                                        <p className="notification-message">{notification.message}</p>
-                                        <span className="notification-date">
-                                            {new Date(notification.createdAt as number).toLocaleDateString()}
-                                        </span>
-                                        {getInviteReference(notification) && (
-                                            <button
-                                                className="invite-accept-btn"
-                                                onClick={(e) => handleAcceptInvite(notification, e)}
-                                                disabled={acceptingNotificationId === notification.id}
-                                            >
-                                                {acceptingNotificationId === notification.id ? 'Accepting...' : 'Accept Invite'}
-                                            </button>
-                                        )}
-                                    </div>
-                                    {!notification.read && <div className="unread-dot" />}
+                                    Mark all read
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="notification-list">
+                            {notifications.length === 0 ? (
+                                <div className="empty-notifications">
+                                    <p>No notifications</p>
                                 </div>
-                            ))
-                        )}
+                            ) : (
+                                notifications.map(notification => (
+                                    <div
+                                        key={notification.id}
+                                        className={`notification-item ${!notification.read ? 'unread' : ''}`}
+                                        onClick={() => handleNotificationClick(notification)}
+                                    >
+                                        <div className="notification-content">
+                                            <p className="notification-title">{notification.title}</p>
+                                            <p className="notification-message">{notification.message}</p>
+                                            <span className="notification-date">
+                                                {new Date(notification.createdAt as number).toLocaleDateString()}
+                                            </span>
+                                            {getInviteReference(notification) && (
+                                                <button
+                                                    className="invite-accept-btn"
+                                                    onClick={(e) => handleAcceptInvite(notification, e)}
+                                                    disabled={acceptingNotificationId === notification.id}
+                                                >
+                                                    {acceptingNotificationId === notification.id ? 'Accepting...' : 'Accept Invite'}
+                                                </button>
+                                            )}
+                                        </div>
+                                        {!notification.read && <div className="unread-dot" />}
+                                    </div>
+                                ))
+                            )}
+                        </div>
                     </div>
-                </div>
+                </>
             )}
         </div>
     );
