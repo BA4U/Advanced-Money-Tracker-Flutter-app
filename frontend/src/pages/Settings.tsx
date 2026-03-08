@@ -9,13 +9,16 @@ import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { InviteTeamModal } from '../components/InviteTeamModal';
 import { getUserProfile, updateUserProfile, createUserProfile, subscribeToCategoryTypes, initializeCategoryTypes, addCategoryType, updateCategoryType, deleteCategoryType } from '../services/firestore';
-import { updateProfile } from 'firebase/auth';
+import { updateProfile, sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { joinPremiumWaitlist } from '../services/waitlist';
 import { useToast } from '../contexts/ToastContext';
 import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Rocket, Lock, Camera } from 'lucide-react';
 import './Settings.css';
 import type { UserProfile, CategoryTypeConfig } from '../types';
 import type { Workspace, WorkspaceInvite } from '../types/workspace';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+import { getPlanEntitlements, getPlanLabel, getSubscriptionFromProfile } from '../utils/subscription';
 
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
 
@@ -35,7 +38,7 @@ export function Settings() {
         updateInvitation,
         cancelInvitation
     } = useWorkspace();
-    const [, setProfile] = useState<UserProfile | null>(null);
+    const [profile, setProfile] = useState<UserProfile | null>(null);
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
     const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY'>('INR');
@@ -203,7 +206,7 @@ export function Settings() {
     });
 
     useEffect(() => {
-        const hasChanges = 
+        const hasChanges =
             displayName !== initialValues.displayName ||
             photoURL !== initialValues.photoURL ||
             currency !== initialValues.currency ||
@@ -421,6 +424,17 @@ export function Settings() {
     const heroName = displayName || user?.displayName || (user?.email ? user.email.split('@')[0] : 'New User');
     const heroAvatar = photoURL || user?.photoURL || '';
     const canInviteMembers = currentUserRole === 'owner' || currentUserRole === 'admin';
+    const workspaceName = activeWorkspace?.name || 'Personal Workspace';
+    const workspaceRole = getRoleLabel(currentUserRole || 'owner');
+    const subscription = getSubscriptionFromProfile(profile);
+    const entitlements = getPlanEntitlements(profile);
+    const planLabel = getPlanLabel(profile);
+    const premiumActive = entitlements.isPremium;
+    const planActiveUntil = subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+    }) : '';
 
     return (
         <div className="settings-page">
@@ -429,6 +443,11 @@ export function Settings() {
                 <div>
                     <h1>Settings</h1>
                     <p className="page-subtitle">Manage your account and preferences.</p>
+                </div>
+                <div className="workspace-pill" title={`You are viewing ${workspaceName}`}>
+                    <Building2 size={16} />
+                    <span>{workspaceName}</span>
+                    <span className="workspace-pill-role">{workspaceRole}</span>
                 </div>
             </div>
 
@@ -474,30 +493,31 @@ export function Settings() {
                                     />
                                 </div>
                                 <div className="profile-info">
-                                    <h2 className="profile-name">{heroName || 'Your Name'}</h2>
+                                    <Input
+                                        label="Display Name"
+                                        id="name-edit-input"
+                                        value={displayName}
+                                        onChange={(e) => setDisplayName(e.target.value)}
+                                        placeholder="Enter your display name"
+                                        className="name-input inline-name-input"
+                                    />
                                     <p className="profile-email">{user?.email}</p>
                                     {memberSinceDisplay && <p className="profile-member-since">Member since {memberSinceDisplay}</p>}
                                 </div>
                             </div>
 
-                            {/* Name Input */}
-                            <div className="name-edit-section">
-                                <label className="field-label">Display Name</label>
-                                <Input
-                                    id="name-edit-input"
-                                    value={displayName}
-                                    onChange={(e) => setDisplayName(e.target.value)}
-                                    placeholder="Enter your display name"
-                                    className="name-input"
-                                />
-                            </div>
-
                             {/* Password Update */}
                             <div className="password-section">
-                                <Button variant="secondary" onClick={() => {
+                                <Button variant="secondary" onClick={async () => {
                                     const email = user?.email;
                                     if (email) {
-                                        window.location.href = `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=AIzaSyBgNPUQt8VNJ7Pb6U1GntxY6KuFfc7u0cI&requestType=PASSWORD_RESET&email=${encodeURIComponent(email)}`;
+                                        try {
+                                            await sendPasswordResetEmail(auth, email);
+                                            showToast('Password reset email sent!', 'success');
+                                        } catch (error) {
+                                            console.error('Password reset error:', error);
+                                            showToast('Failed to send reset email. Please contact support.', 'error');
+                                        }
                                     }
                                 }} className="password-btn">
                                     <Lock size={16} />
@@ -513,43 +533,112 @@ export function Settings() {
                                     <Crown size={20} />
                                     <span>Subscription Plan</span>
                                 </div>
-                                <span className="plan-badge">Free</span>
+                                <span className={clsx('plan-badge', premiumActive && 'premium')}>{planLabel}</span>
                             </div>
-                            
-                            <div className="plan-features">
-                                <div className="feature-item included">
-                                    <Check size={14} />
-                                    <span>1 Team Member</span>
-                                </div>
-                                <div className="feature-item included">
-                                    <Check size={14} />
-                                    <span>Smart Voice Input</span>
-                                </div>
-                                <div className="feature-item included">
-                                    <Check size={14} />
-                                    <span>Basic Reports</span>
-                                </div>
-                                <div className="feature-item">
-                                    <span className="locked">AI Coach</span>
-                                </div>
-                                <div className="feature-item">
-                                    <span className="locked">5 Team Members</span>
-                                </div>
-                                <div className="feature-item">
-                                    <span className="locked">Priority Support</span>
-                                </div>
-                                <div className="feature-item">
-                                    <span className="locked">Advanced AI Insights</span>
-                                </div>
-                            </div>
-                            
-                            <p className="subscription-note">
-                                Upgrade to Premium to unlock AI Coach, add more team members, and get priority support.
+                            {premiumActive && planActiveUntil && (
+                                <p className="plan-status">Active until {planActiveUntil}</p>
+                            )}
+
+                            <p className="subscription-lede">
+                                Keep using Free for daily tracking, or upgrade to Premium when you want deeper insights,
+                                stronger collaboration, and faster financial decisions.
                             </p>
-                            
-                            <Button variant="primary" className="upgrade-btn" onClick={() => showToast('Premium upgrade coming soon', 'info')}>
+
+                            <div className="plan-grid">
+                                <div className="plan-column free-plan">
+                                    <p className="plan-kicker">{premiumActive ? 'Base Plan' : 'Current Plan'}</p>
+                                    <h3>Free</h3>
+                                    <p className="plan-price">INR 0 forever</p>
+                                    <p className="plan-caption">Best for individuals building consistent money habits.</p>
+
+                                    <div className="plan-features">
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>1 workspace member</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Smart voice and manual transaction entry</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Recurring transactions and goals tracking</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Basic reports and monthly snapshot</span>
+                                        </div>
+                                        <div className="feature-item unavailable">
+                                            <X size={14} />
+                                            <span>AI Coach action plans</span>
+                                        </div>
+                                        <div className="feature-item unavailable">
+                                            <X size={14} />
+                                            <span>Advanced analytics and forecast alerts</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="plan-column premium-plan">
+                                    <p className="plan-kicker">{premiumActive ? 'Current Plan' : 'Upgrade Plan'}</p>
+                                    <h3>Premium</h3>
+                                    <p className="plan-price">Launch pricing announced soon</p>
+                                    <p className="plan-caption">Best for power users, families, and small teams with bigger money goals.</p>
+
+                                    <div className="plan-features">
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Everything in Free, plus AI Coach with personalized next steps</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Up to 5 workspace members with role permissions</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Advanced reports, trend breakdowns, and prediction views</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Smart spend-risk alerts and subscription cleanup suggestions</span>
+                                        </div>
+                                        <div className="feature-item included">
+                                            <Check size={14} />
+                                            <span>Priority support and faster issue resolution</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <p className="subscription-note">
+                                Premium is designed to help reduce avoidable spending, improve forecast confidence,
+                                and keep shared budgets accountable.
+                            </p>
+
+                            <Button
+                                variant="primary"
+                                className="upgrade-btn"
+                                disabled={premiumActive || loading}
+                                onClick={async () => {
+                                    if (!user) return;
+                                    setLoading(true);
+                                    try {
+                                        const result = await joinPremiumWaitlist(user.uid, user.email || '');
+                                        if (result.alreadyJoined) {
+                                            showToast("You're already on the list! We'll reach out soon.", 'info');
+                                        } else {
+                                            showToast("Awesome! You're on the premium waitlist. 🚀", 'success');
+                                        }
+                                    } catch (err) {
+                                        console.error('Waitlist error:', err);
+                                        showToast('Something went wrong. Please try again later.', 'error');
+                                    } finally {
+                                        setLoading(false);
+                                    }
+                                }}
+                            >
                                 <Rocket size={16} />
-                                Upgrade to Premium
+                                {premiumActive ? 'Premium Active' : (loading ? 'Joining...' : 'Join Premium Waitlist')}
                             </Button>
                         </Card>
                     </div>
@@ -829,86 +918,88 @@ export function Settings() {
                                     {categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
                                         const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
                                         return (
-                                        <div key={catType.id} className="category-type-item">
-                                            {editingCategoryTypeId === catType.id ? (
-                                                <div className="category-type-edit">
-                                                    <Input
-                                                        value={editName}
-                                                        onChange={(e) => setEditName(e.target.value)}
-                                                        className="field-input"
-                                                        autoFocus
-                                                    />
-                                                    <div className="edit-actions">
-                                                        <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                            <CheckIcon size={14} />
-                                                        </button>
-                                                        <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                            <X size={14} />
-                                                        </button>
+                                            <div key={catType.id} className="category-type-item">
+                                                {editingCategoryTypeId === catType.id ? (
+                                                    <div className="category-type-edit">
+                                                        <Input
+                                                            value={editName}
+                                                            onChange={(e) => setEditName(e.target.value)}
+                                                            className="field-input"
+                                                            autoFocus
+                                                        />
+                                                        <div className="edit-actions">
+                                                            <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
+                                                                <CheckIcon size={14} />
+                                                            </button>
+                                                            <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
+                                                                <X size={14} />
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ) : (
-                                                <div className="category-row">
-                                                    <div className="category-type-info">
-                                                        <span className="category-type-icon">{catInfo.icon}</span>
-                                                        <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                        <span className="category-type-name">{catType.name}</span>
+                                                ) : (
+                                                    <div className="category-row">
+                                                        <div className="category-type-info">
+                                                            <span className="category-type-icon">{catInfo.icon}</span>
+                                                            <span className="category-type-color" style={{ backgroundColor: catType.color }} />
+                                                            <span className="category-type-name">{catType.name}</span>
+                                                        </div>
+                                                        <div className="category-type-actions">
+                                                            <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
+                                                                <Edit size={14} />
+                                                            </button>
+                                                            <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
+                                                                <Trash2 size={14} />
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                    <div className="category-type-actions">
-                                                        <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                            <Edit size={14} />
-                                                        </button>
-                                                        <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                            <Trash2 size={14} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    );})}
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                                 <div className="category-type-group">
                                     <h4>Income Categories</h4>
                                     {categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
                                         const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
                                         return (
-                                        <div key={catType.id} className="category-type-item">
-                                            {editingCategoryTypeId === catType.id ? (
-                                                <div className="category-type-edit">
-                                                    <Input
-                                                        value={editName}
-                                                        onChange={(e) => setEditName(e.target.value)}
-                                                        className="field-input"
-                                                        autoFocus
-                                                    />
-                                                    <div className="edit-actions">
-                                                        <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                            <CheckIcon size={14} />
-                                                        </button>
-                                                        <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                            <X size={14} />
-                                                        </button>
+                                            <div key={catType.id} className="category-type-item">
+                                                {editingCategoryTypeId === catType.id ? (
+                                                    <div className="category-type-edit">
+                                                        <Input
+                                                            value={editName}
+                                                            onChange={(e) => setEditName(e.target.value)}
+                                                            className="field-input"
+                                                            autoFocus
+                                                        />
+                                                        <div className="edit-actions">
+                                                            <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
+                                                                <CheckIcon size={14} />
+                                                            </button>
+                                                            <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
+                                                                <X size={14} />
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ) : (
-                                                <div className="category-row">
-                                                    <div className="category-type-info">
-                                                        <span className="category-type-icon">{catInfo.icon}</span>
-                                                        <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                        <span className="category-type-name">{catType.name}</span>
+                                                ) : (
+                                                    <div className="category-row">
+                                                        <div className="category-type-info">
+                                                            <span className="category-type-icon">{catInfo.icon}</span>
+                                                            <span className="category-type-color" style={{ backgroundColor: catType.color }} />
+                                                            <span className="category-type-name">{catType.name}</span>
+                                                        </div>
+                                                        <div className="category-type-actions">
+                                                            <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
+                                                                <Edit size={14} />
+                                                            </button>
+                                                            <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
+                                                                <Trash2 size={14} />
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                    <div className="category-type-actions">
-                                                        <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                            <Edit size={14} />
-                                                        </button>
-                                                        <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                            <Trash2 size={14} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )})}
+                                                )}
+                                            </div>
+                                        )
+                                    })}
                                 </div>
                             </div>
 
@@ -1072,10 +1163,10 @@ export function Settings() {
             {/* Floating Save Button - Shows when changes detected */}
             {hasChanges && (
                 <div className="floating-save-container">
-                    <Button 
-                        variant="primary" 
-                        onClick={handleSave} 
-                        disabled={loading} 
+                    <Button
+                        variant="primary"
+                        onClick={handleSave}
+                        disabled={loading}
                         className="floating-save-btn"
                     >
                         {saved ? <><Check size={18} /> Saved</> : loading ? 'Saving...' : <><Check size={18} /> Save Changes</>}

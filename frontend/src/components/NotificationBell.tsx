@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { useToast } from '../contexts/ToastContext';
 import {
-    getUserNotifications,
+    subscribeToUserNotifications,
     markNotificationAsRead,
     markAllNotificationsAsRead,
     subscribeToUnreadNotifications,
@@ -44,12 +44,16 @@ export function NotificationBell() {
         return () => unsubscribe();
     }, [user]);
 
-    // Fetch notifications when dropdown opens
+    // Fetch notifications in real-time
     useEffect(() => {
-        if (isOpen && user) {
-            getUserNotifications(user.uid).then(setNotifications);
-        }
-    }, [isOpen, user]);
+        if (!user) return;
+
+        const unsubscribe = subscribeToUserNotifications(user.uid, (data: Notification[]) => {
+            setNotifications(data);
+        });
+
+        return () => unsubscribe();
+    }, [user]);
 
     const getInviteReference = (notification: Notification): string | null => {
         if (notification.type !== 'invite' || !notification.link) return null;

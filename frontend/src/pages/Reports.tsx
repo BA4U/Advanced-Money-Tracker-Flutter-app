@@ -133,14 +133,16 @@ export function Reports() {
     const categoryBreakdown = filteredTransactions
         .filter(t => t.type === 'expense')
         .reduce((acc, txn) => {
-            acc[txn.category] = (acc[txn.category] || 0) + txn.amount;
+            const name = txn.category?.trim() ? txn.category : 'Uncategorized';
+            acc[name] = (acc[name] || 0) + txn.amount;
             return acc;
         }, {} as Record<string, number>);
 
+    const totalExpenseForBreakdown = Object.values(categoryBreakdown).reduce((sum, v) => sum + v, 0);
+
     const categoryData = Object.entries(categoryBreakdown)
         .map(([name, amount]) => ({ name, amount }))
-        .sort((a, b) => b.amount - a.amount)
-        .slice(0, 5);
+        .sort((a, b) => b.amount - a.amount);
 
     // Calendar Logic
     const getDaysInMonth = (date: Date) => {
@@ -600,7 +602,9 @@ export function Reports() {
                     ) : (
                         <div className="category-bars space-y-5">
                             {categoryData.map((cat, idx) => {
-                                const percentage = (cat.amount / (balance.expense || 1)) * 100;
+                                const percentage = totalExpenseForBreakdown > 0
+                                    ? (cat.amount / totalExpenseForBreakdown) * 100
+                                    : 0;
                                 const colors = ['#3688FB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899'];
                                 const color = colors[idx % colors.length];
 
@@ -627,12 +631,12 @@ export function Reports() {
                                         </div>
                                         <div className="h-2 bg-white/5 rounded-full overflow-hidden">
                                             <div
-                                                className="h-full transition-all duration-1000 ease-out"
-                                                style={{
-                                                    width: `${percentage}%`,
-                                                    background: `linear-gradient(90deg, ${color}, ${color}dd)`,
-                                                    boxShadow: `0 0-10px ${color}44`
-                                                }}
+                                                    className="h-full transition-all duration-1000 ease-out"
+                                                    style={{
+                                                        width: `${percentage}%`,
+                                                        background: `linear-gradient(90deg, ${color}, ${color}dd)`,
+                                                        boxShadow: `0 0 10px ${color}44`
+                                                    }}
                                             />
                                         </div>
                                     </div>

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
     LayoutDashboard,
     Target,
@@ -18,7 +18,6 @@ import {
 import { NotificationBell } from './NotificationBell';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useAuth } from '../hooks/useAuth';
-import { useWorkspace } from '../contexts/WorkspaceContext';
 import { APP_VERSION } from '../version';
 import clsx from 'clsx';
 import './Layout.css';
@@ -26,9 +25,54 @@ import './Layout.css';
 export function Layout() {
     const { t } = useTranslation();
     const { user, logOut } = useAuth();
-    const { switchWorkspace } = useWorkspace();
     const navigate = useNavigate();
+    const location = useLocation();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [showPersonalPopover, setShowPersonalPopover] = useState(false);
+    const personalPopoverRef = useRef<HTMLDivElement>(null);
+
+    const getPageTitle = () => {
+        const path = location.pathname;
+        if (path === '/' || path === '') {
+            return '';
+        }
+
+        const segments = path.split('/').filter(Boolean);
+        const segment = segments[0] || '';
+
+        switch (segment) {
+            case 'transactions': return t('nav.transactions');
+            case 'budget': return t('nav.budget');
+            case 'reports': return t('nav.reports');
+            case 'ai-coach': return t('nav.aiCoach');
+            case 'settings': return t('nav.settings');
+            case 'profile': return 'Profile';
+            case 'goals': return t('nav.goals');
+            case 'trips': return 'Trips';
+            case 'loans': return t('loans.title', { defaultValue: 'Loans & EMI' });
+            case 'scheduled': return t('nav.automation');
+            default: return '';
+        }
+    };
+
+    const pageTitle = getPageTitle();
+
+    useEffect(() => {
+        const handleClickOutside = (e: MouseEvent) => {
+            if (personalPopoverRef.current && !personalPopoverRef.current.contains(e.target as Node)) {
+                setShowPersonalPopover(false);
+            }
+        };
+        const handleEsc = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setShowPersonalPopover(false);
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        document.addEventListener('keydown', handleEsc);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', handleEsc);
+        };
+    }, []);
 
     const handleLogout = async () => {
         try {
@@ -52,7 +96,6 @@ export function Layout() {
 
     return (
         <div className="layout-container">
-            {/* Mobile Menu Toggle */}
             <button
                 className="mobile-toggle"
                 onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -60,24 +103,11 @@ export function Layout() {
                 {isSidebarOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
 
-            {/* Sidebar */}
             <aside className={clsx('sidebar', isSidebarOpen && 'open')}>
                 <div className="sidebar-header">
                     <div className="logo">
                         <img src="/logo.png" alt="AMT Logo" className="logo-image" />
                         <span className="logo-text">Advanced Money Tracker</span>
-                    </div>
-                    {user && (
-                        <button
-                            className="personal-workspace-btn"
-                            onClick={() => switchWorkspace(user.uid)}
-                            title="Go to your Personal Workspace"
-                        >
-                            My Personal Workspace
-                        </button>
-                    )}
-                    <div className="workspace-container">
-                        <WorkspaceSwitcher />
                     </div>
                 </div>
 
@@ -86,7 +116,7 @@ export function Layout() {
                         <NavLink
                             key={item.path}
                             to={item.path}
-                            className={({ isActive }) => clsx('nav-link', isActive && 'active')}
+                            className={({ isActive }) => clsx('nav-link', isActive ? 'active' : '')}
                             onClick={() => setIsSidebarOpen(false)}
                         >
                             <item.icon size={20} />
@@ -96,19 +126,6 @@ export function Layout() {
                 </nav>
 
                 <div className="sidebar-footer">
-                    <div className="user-profile">
-                        <div className="user-avatar">
-                            {user?.photoURL ? (
-                                <img src={user.photoURL} alt="User" />
-                            ) : (
-                                <User size={20} />
-                            )}
-                        </div>
-                        <div className="user-info">
-                            <p className="user-name">{user?.displayName || 'User'}</p>
-                            <p className="user-email">{user?.email}</p>
-                        </div>
-                    </div>
                     <div className="app-version-display">
                         <span>v{APP_VERSION}</span>
                     </div>
@@ -119,21 +136,60 @@ export function Layout() {
                 </div>
             </aside>
 
-            {/* Main Content */}
             <main className="main-content">
                 <div className="top-bar">
-                    <div className="breadcrumb">
-                        {/* Mobile-only workspace switcher */}
-                        <div className="mobile-workspace-switcher">
-                            <WorkspaceSwitcher />
-                        </div>
+                    <div className="top-bar-title">
+                        {pageTitle && <h1 className="header-page-title">{pageTitle}</h1>}
                     </div>
                     <div className="top-bar-actions">
                         <NotificationBell />
-                        <div className="user-actions">
-                            <div className="user-avatar-small" onClick={() => navigate('/settings')}>
-                                {user?.photoURL ? <img src={user.photoURL} alt="" /> : <User size={18} />}
-                            </div>
+                        <div className="user-profile-menu" ref={personalPopoverRef}>
+                            <button
+                                className={clsx('profile-trigger', showPersonalPopover && 'active')}
+                                onClick={() => setShowPersonalPopover(!showPersonalPopover)}
+                                aria-expanded={showPersonalPopover ? "true" : "false"}
+                                aria-haspopup="true"
+                                aria-label="User menu"
+                            >
+                                <div className="profile-avatar">
+                                    {user?.photoURL ? <img src={user.photoURL} alt="" /> : <User size={20} />}
+                                </div>
+                            </button>
+
+                            {showPersonalPopover && (
+                                <div className="profile-dropdown" role="menu">
+                                    <div className="dropdown-user-info">
+                                        <p className="dropdown-user-name">{user?.displayName || 'User'}</p>
+                                        <p className="dropdown-user-email">{user?.email}</p>
+                                    </div>
+                                    <div className="dropdown-divider" />
+
+                                    <div className="dropdown-section-label">Workspaces</div>
+                                    <div className="workspace-list-dropdown p-2">
+                                        <WorkspaceSwitcher />
+                                    </div>
+
+                                    <div className="dropdown-divider" />
+                                    <button
+                                        className="dropdown-item"
+                                        onClick={() => {
+                                            navigate('/settings');
+                                            setShowPersonalPopover(false);
+                                        }}
+                                    >
+                                        <div className="item-icon"><SettingsIcon size={16} /></div>
+                                        <div className="item-text">Settings</div>
+                                    </button>
+
+                                    <button
+                                        className="dropdown-item logout"
+                                        onClick={handleLogout}
+                                    >
+                                        <div className="item-icon"><LogOut size={16} /></div>
+                                        <div className="item-text">Log Out</div>
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -142,7 +198,6 @@ export function Layout() {
                 </div>
             </main>
 
-            {/* Overlay for mobile sidebar */}
             {isSidebarOpen && (
                 <div
                     className="sidebar-overlay"

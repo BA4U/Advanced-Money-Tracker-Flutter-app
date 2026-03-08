@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, ArrowUpDown, ArrowUp, ArrowDown, Receipt, MoreVertical } from 'lucide-react';
+import { Plus, ArrowUpDown, ArrowUp, ArrowDown, Receipt, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Button } from '../components/Button';
@@ -10,7 +10,8 @@ import {
     getUserProfile,
     getCurrencySymbol,
     addTransaction,
-    calculateBalance
+    calculateBalance,
+    deleteTransaction
 } from '../services/firestore';
 import { SmartAiInput } from '../components/SmartAiInput';
 import type { Transaction, UserProfile } from '../types';
@@ -18,6 +19,7 @@ import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 import clsx from 'clsx';
 import './Transactions.css';
 import { NoData } from '../components/NoData';
+import { ConfirmModal } from '../components/ConfirmModal';
 
 export function Transactions() {
     const { t } = useTranslation();
@@ -32,6 +34,20 @@ export function Transactions() {
     const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
     const [modalType, setModalType] = useState<'income' | 'expense' | undefined>(undefined);
     const [voiceData, setVoiceData] = useState<Partial<Transaction> | undefined>(undefined);
+    const [openActionTxnId, setOpenActionTxnId] = useState<string | null>(null);
+    const [txnPendingDelete, setTxnPendingDelete] = useState<Transaction | null>(null);
+
+    useEffect(() => {
+        const closeMenus = (event: MouseEvent) => {
+            const target = event.target as HTMLElement;
+            if (!target.closest('.txn-actions-wrapper')) {
+                setOpenActionTxnId(null);
+            }
+        };
+
+        document.addEventListener('click', closeMenus);
+        return () => document.removeEventListener('click', closeMenus);
+    }, []);
 
     useEffect(() => {
         if (!user) return;
@@ -84,7 +100,26 @@ export function Transactions() {
 
     const handleEdit = (txn: Transaction) => {
         setEditingTxn(txn);
+        setOpenActionTxnId(null);
         setShowModal(true);
+    };
+
+    const toggleActionMenu = (txnId?: string) => {
+        if (!txnId) return;
+        setOpenActionTxnId(prev => prev === txnId ? null : txnId);
+    };
+
+    const handleDelete = async () => {
+        if (!txnPendingDelete?.id) return;
+        try {
+            await deleteTransaction(txnPendingDelete.id);
+        } catch (error) {
+            console.error('Failed to delete transaction:', error);
+            alert('Could not delete this transaction. Please try again.');
+        } finally {
+            setTxnPendingDelete(null);
+            setOpenActionTxnId(null);
+        }
     };
 
 
@@ -240,6 +275,9 @@ export function Transactions() {
                                     txn={txn}
                                     isActive={false}
                                     onEdit={() => handleEdit(txn)}
+                                    onDelete={() => { setTxnPendingDelete(txn); setOpenActionTxnId(null); }}
+                                    isMenuOpen={openActionTxnId === txn.id}
+                                    onToggleMenu={() => toggleActionMenu(txn.id)}
                                 />
                             ))}
                         </div>
@@ -251,6 +289,9 @@ export function Transactions() {
                             txn={txn}
                             isActive={false}
                             onEdit={() => handleEdit(txn)}
+                            onDelete={() => { setTxnPendingDelete(txn); setOpenActionTxnId(null); }}
+                            isMenuOpen={openActionTxnId === txn.id}
+                            onToggleMenu={() => toggleActionMenu(txn.id)}
                         />
                     ))
                 )}
@@ -268,6 +309,16 @@ export function Transactions() {
                     />
                 )
             }
+
+            <ConfirmModal
+                isOpen={Boolean(txnPendingDelete)}
+                onClose={() => setTxnPendingDelete(null)}
+                onConfirm={handleDelete}
+                title="Delete transaction?"
+                message="This will permanently remove the transaction. You cannot undo this action."
+                confirmLabel="Delete"
+                variant="danger"
+            />
         </div >
     );
 }
@@ -276,9 +327,12 @@ interface TransactionItemProps {
     txn: Transaction;
     isActive?: boolean;
     onEdit: () => void;
+    onDelete: () => void;
+    onToggleMenu: () => void;
+    isMenuOpen?: boolean;
 }
 
-function TransactionItem({ txn, isActive, onEdit }: TransactionItemProps) {
+function TransactionItem({ txn, isActive, onEdit, onDelete, onToggleMenu, isMenuOpen }: TransactionItemProps) {
 
     return (
         <div className={clsx('transaction-row', isActive && 'active')}>
@@ -313,9 +367,36 @@ function TransactionItem({ txn, isActive, onEdit }: TransactionItemProps) {
 
             {/* Column 4: Actions Menu (Ellipsis) */}
             <div className="txn-actions-col">
-                <button className="action-icon-btn-sm" onClick={() => onEdit()} title="More options" aria-label="More options">
-                    <MoreVertical size={20} />
-                </button>
+                <div className="txn-actions-wrapper">
+                    <button
+                        className="action-icon-btn-sm"
+                        onClick={(e) => { e.stopPropagation(); onToggleMenu(); }}
+                        title="More options"
+                        aria-label="More options"
+                    >
+                        <MoreVertical size={20} />
+                    </button>
+                    {isMenuOpen && (
+                        <div className="txn-action-menu" role="menu">
+                            <button
+                                className="txn-action-menu-item"
+                                onClick={(e) => { e.stopPropagation(); onEdit(); }}
+                                role="menuitem"
+                            >
+                                <Pencil size={16} />
+                                Edit
+                            </button>
+                            <button
+                                className="txn-action-menu-item danger"
+                                onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                                role="menuitem"
+                            >
+                                <Trash2 size={16} />
+                                Delete
+                            </button>
+                        </div>
+                    )}
+                </div>
             </div>
         </div>
     );

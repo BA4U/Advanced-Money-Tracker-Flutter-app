@@ -2,6 +2,21 @@ export type CategoryTypeLabel = 'need' | 'want' | 'investment' | 'savings' | 'sa
 
 export type CategoryType = CategoryTypeLabel;
 
+export type SubscriptionPlan = 'free' | 'pro_monthly' | 'pro_yearly';
+export type SubscriptionStatus = 'inactive' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'cancelled' | 'expired';
+
+export interface UserSubscription {
+    plan: SubscriptionPlan;
+    status: SubscriptionStatus;
+    provider?: 'razorpay' | 'manual' | 'none';
+    providerCustomerId?: string | null;
+    providerSubscriptionId?: string | null;
+    currentPeriodStart?: number | null;
+    currentPeriodEnd?: number | null;
+    cancelAtPeriodEnd?: boolean;
+    updatedAt?: number;
+}
+
 export interface UserProfile {
     uid: string;
     email: string | null;
@@ -17,6 +32,7 @@ export interface UserProfile {
     createdAt: number;
     streakCount?: number;
     lastStreakUpdate?: number;
+    subscription?: UserSubscription;
 }
 
 export interface Trip {
