@@ -286,6 +286,8 @@
 }
 
 .top-bar {
+    position: relative;
+    z-index: 2000;
     height: auto;
     min-height: 72px;
     padding: var(--spacing-md) var(--spacing-lg);
