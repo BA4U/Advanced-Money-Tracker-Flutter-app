@@ -157,38 +157,41 @@ export function Layout() {
                             </button>
 
                             {showPersonalPopover && (
-                                <div className="profile-dropdown" role="menu">
-                                    <div className="dropdown-user-info">
-                                        <p className="dropdown-user-name">{user?.displayName || 'User'}</p>
-                                        <p className="dropdown-user-email">{user?.email}</p>
+                                <>
+                                    <div className="mobile-dropdown-overlay" onClick={() => setShowPersonalPopover(false)} />
+                                    <div className="profile-dropdown" role="menu">
+                                        <div className="dropdown-user-info">
+                                            <p className="dropdown-user-name">{user?.displayName || 'User'}</p>
+                                            <p className="dropdown-user-email">{user?.email}</p>
+                                        </div>
+                                        <div className="dropdown-divider" />
+
+                                        <div className="dropdown-section-label">Workspaces</div>
+                                        <div className="workspace-list-dropdown p-2">
+                                            <WorkspaceSwitcher />
+                                        </div>
+
+                                        <div className="dropdown-divider" />
+                                        <button
+                                            className="dropdown-item"
+                                            onClick={() => {
+                                                navigate('/settings');
+                                                setShowPersonalPopover(false);
+                                            }}
+                                        >
+                                            <div className="item-icon"><SettingsIcon size={16} /></div>
+                                            <div className="item-text">Settings</div>
+                                        </button>
+
+                                        <button
+                                            className="dropdown-item logout"
+                                            onClick={handleLogout}
+                                        >
+                                            <div className="item-icon"><LogOut size={16} /></div>
+                                            <div className="item-text">Log Out</div>
+                                        </button>
                                     </div>
-                                    <div className="dropdown-divider" />
-
-                                    <div className="dropdown-section-label">Workspaces</div>
-                                    <div className="workspace-list-dropdown p-2">
-                                        <WorkspaceSwitcher />
-                                    </div>
-
-                                    <div className="dropdown-divider" />
-                                    <button
-                                        className="dropdown-item"
-                                        onClick={() => {
-                                            navigate('/settings');
-                                            setShowPersonalPopover(false);
-                                        }}
-                                    >
-                                        <div className="item-icon"><SettingsIcon size={16} /></div>
-                                        <div className="item-text">Settings</div>
-                                    </button>
-
-                                    <button
-                                        className="dropdown-item logout"
-                                        onClick={handleLogout}
-                                    >
-                                        <div className="item-icon"><LogOut size={16} /></div>
-                                        <div className="item-text">Log Out</div>
-                                    </button>
-                                </div>
+                                </>
                             )}
                         </div>
                     </div>
