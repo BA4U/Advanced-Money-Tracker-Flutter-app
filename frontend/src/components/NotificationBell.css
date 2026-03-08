@@ -59,8 +59,8 @@
 @media (max-width: 767px) {
     .notification-dropdown {
         position: fixed;
-        top: unset;
-        bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+        top: 70px;
+        bottom: auto;
         right: 12px;
         left: 12px;
         width: auto;
