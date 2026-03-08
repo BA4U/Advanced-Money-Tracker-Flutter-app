@@ -9,6 +9,42 @@
     flex-direction: column;
 }
 
+.ai-lock-card {
+    margin-top: 1rem;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.12), rgba(2, 6, 23, 0.75));
+    border-radius: 16px;
+    padding: 1.25rem;
+    color: #e2e8f0;
+    max-width: 720px;
+}
+
+.ai-lock-card h3 {
+    margin: 0 0 0.45rem 0;
+    color: #f8fafc;
+    font-size: 1.1rem;
+}
+
+.ai-lock-card p {
+    margin: 0 0 1rem 0;
+    line-height: 1.5;
+    color: #cbd5e1;
+}
+
+.ai-lock-cta {
+    border: none;
+    background: var(--color-primary);
+    color: #fff;
+    padding: 0.65rem 1rem;
+    border-radius: 10px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ai-lock-cta:hover {
+    filter: brightness(1.06);
+}
+
 .compact-header {
     margin-bottom: var(--spacing-xs);
     padding: var(--spacing-xs) 0;

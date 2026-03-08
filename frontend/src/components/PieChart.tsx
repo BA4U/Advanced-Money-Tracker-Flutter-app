@@ -11,24 +11,53 @@ interface PieChartProps {
 }
 
 export function PieChart({ data, income, currencySymbol, categoryTypes }: PieChartProps) {
-    // Determine which expense categories to show from user's category types
-    const activeExpenseTypes = categoryTypes
-        ? categoryTypes
-            .filter(ct => ct.transactionType === 'expense')
-            .map(ct => ct.name)
-        : Object.keys(CATEGORY_TYPE_INFO).filter(type => CATEGORY_TYPE_INFO[type as keyof typeof CATEGORY_TYPE_INFO]?.type === 'expense');
+    const normalizeKey = (value: string) => value.trim().toLowerCase();
+
+    const normalizedData = Object.entries(data).reduce((acc, [rawKey, value]) => {
+        const key = normalizeKey(rawKey);
+        if (!key) return acc;
+        acc[key] = (acc[key] || 0) + value;
+        return acc;
+    }, {} as Record<string, number>);
+
+    const settingsExpenseTypes = (categoryTypes || [])
+        .filter(ct => ct.transactionType === 'expense')
+        .map(ct => ct.name.trim())
+        .filter(Boolean);
+
+    const fallbackExpenseTypes = Object.keys(CATEGORY_TYPE_INFO)
+        .filter(type => CATEGORY_TYPE_INFO[type as keyof typeof CATEGORY_TYPE_INFO]?.type === 'expense');
+
+    const inferredExpenseTypes = Object.keys(normalizedData).filter(type => {
+        const info = CATEGORY_TYPE_INFO[type as keyof typeof CATEGORY_TYPE_INFO];
+        if (!info) return true; // Custom category types are treated as expense in this chart fallback.
+        return info.type === 'expense';
+    });
+
+    // Prefer configured category types, but recover automatically when settings are missing/outdated.
+    const rawExpenseTypes = settingsExpenseTypes.length > 0
+        ? [...settingsExpenseTypes, ...inferredExpenseTypes]
+        : [...fallbackExpenseTypes, ...inferredExpenseTypes];
+
+    const uniqueByNormalized = new Set<string>();
+    const activeExpenseTypes = rawExpenseTypes.filter(type => {
+        const normalized = normalizeKey(type);
+        if (!normalized || uniqueByNormalized.has(normalized)) return false;
+        uniqueByNormalized.add(normalized);
+        return true;
+    });
 
     // Create a map of category names to their custom colors from user's settings
     const customColorMap: Record<string, string> = {};
     if (categoryTypes) {
         categoryTypes.forEach(ct => {
-            customColorMap[ct.name] = ct.color;
+            customColorMap[normalizeKey(ct.name)] = ct.color;
         });
     }
 
     // Calculate total from active expense types
     const totalExpense = activeExpenseTypes.reduce((sum, type) => {
-        return sum + (data[type] || 0);
+        return sum + (normalizedData[normalizeKey(type)] || 0);
     }, 0);
     
     const remaining = Math.max(0, income - totalExpense);
@@ -38,13 +67,14 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
 
     // Build legend items for ALL categories (including those with 0 value)
     const legendItems = activeExpenseTypes.map(type => {
-        const value = data[type] || 0;
+        const normalizedType = normalizeKey(type);
+        const value = normalizedData[normalizedType] || 0;
         const percent = effectiveTotal > 0 ? (value / effectiveTotal) * 100 : 0;
-        const typeInfo = CATEGORY_TYPE_INFO[type.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO];
-        
+        const typeInfo = CATEGORY_TYPE_INFO[normalizedType as keyof typeof CATEGORY_TYPE_INFO];
+
         // Use custom color if available, otherwise use default, otherwise fallback gray
-        const color = customColorMap[type] || typeInfo?.color || '#64748B';
-        
+        const color = customColorMap[normalizedType] || typeInfo?.color || '#64748B';
+
         return {
             label: typeInfo?.label || type,
             value,

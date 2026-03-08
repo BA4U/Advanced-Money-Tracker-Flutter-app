@@ -13,7 +13,8 @@
   /* Brand Dark */
 
   /* Design Tokens */
-  --color-primary: #00A3FF;
+  --brand-blue: #3688FB;
+  --color-primary: var(--brand-blue);
   /* Azure Blue */
   --color-text: #F9FAFB;
   --color-text-muted: #9CA3AF;
@@ -24,6 +25,17 @@
   --spacing-md: 1rem;
   --spacing-lg: 1.5rem;
   --spacing-xl: 2.5rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--brand-blue);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 body {
