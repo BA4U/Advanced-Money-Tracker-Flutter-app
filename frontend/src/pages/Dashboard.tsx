@@ -177,14 +177,14 @@ export function Dashboard() {
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
 
     const getGreeting = () => {
-        if (!user?.displayName) return { prefix: t('nav.dashboard'), name: '' };
         const hour = new Date().getHours();
-        const firstName = user.displayName.split(' ')[0];
-        let prefix = '';
+        let prefix = 'Hello';
         if (hour < 12) prefix = 'Good morning';
         else if (hour < 18) prefix = 'Good afternoon';
         else prefix = 'Good evening';
-        return { prefix: `${prefix},`, name: firstName };
+
+        const name = user?.displayName ? user.displayName.split(' ')[0] : 'Anuj';
+        return { prefix: `${prefix},`, name };
     };
 
     const rangeTransactions = timeRange === 'all'

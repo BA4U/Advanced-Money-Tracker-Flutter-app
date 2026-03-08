@@ -43,7 +43,7 @@ export async function createNotification(
         type,
         title,
         message,
-        link,
+        link: link || '', // Avoid undefined in Firestore
         read: false,
         createdAt: serverTimestamp()
     };
@@ -120,6 +120,46 @@ export function subscribeToUnreadNotifications(userId: string, callback: (count:
 
     return onSnapshot(q, (snapshot) => {
         callback(snapshot.size);
+    });
+}
+
+// Subscribe to notification list (real-time updates)
+export function subscribeToUserNotifications(userId: string, callback: (notifications: Notification[]) => void, limitCount = 20) {
+    const notificationsRef = collection(db, 'notifications');
+
+    // We remove the orderBy('createdAt', 'desc') here to avoid the need for a composite index
+    // Firestore requires an index for queries with where + orderBy.
+    // We will sort in-memory instead for now to unblock the user.
+    const q = query(
+        notificationsRef,
+        where('userId', '==', userId),
+        limit(limitCount)
+    );
+
+    return onSnapshot(q, (snapshot) => {
+        const notifications = snapshot.docs.map(doc => {
+            const data = doc.data();
+            let createdAt = Date.now();
+
+            if (data.createdAt && typeof data.createdAt === 'object' && 'toMillis' in data.createdAt) {
+                createdAt = data.createdAt.toMillis();
+            } else if (typeof data.createdAt === 'number') {
+                createdAt = data.createdAt;
+            }
+
+            return {
+                id: doc.id,
+                ...data,
+                createdAt
+            } as Notification;
+        });
+
+        // Sort in memory by createdAt desc
+        const sortedNotifications = [...notifications].sort((a, b) => (b.createdAt as number) - (a.createdAt as number));
+
+        callback(sortedNotifications);
+    }, (error) => {
+        console.error("Error subscribing to notifications:", error);
     });
 }
 

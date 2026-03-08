@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Send, Bot, User, Mic, Square, Volume2, VolumeX, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { useNavigate } from 'react-router-dom';
 import './AICoach.css';
 import { getFinancialAdvice } from '../services/gemini';
 import { subscribeToTransactions, getUserProfile, getCurrencySymbol } from '../services/firestore';
@@ -10,6 +11,7 @@ import { subscribeToRecurringTransactions } from '../services/automation';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import type { Transaction, UserProfile, Goal, RecurringTransaction } from '../types';
+import { getPlanEntitlements } from '../utils/subscription';
 
 interface Message {
     role: 'user' | 'assistant';
@@ -18,6 +20,7 @@ interface Message {
 
 export function AICoach() {
     const { t } = useTranslation();
+    const navigate = useNavigate();
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
     const [messages, setMessages] = useState<Message[]>([
@@ -32,6 +35,8 @@ export function AICoach() {
     const [goals, setGoals] = useState<Goal[]>([]);
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+    const [billingProfile, setBillingProfile] = useState<UserProfile | null>(null);
+    const [billingLoading, setBillingLoading] = useState(true);
 
     // Voice State
     const [isListening, setIsListening] = useState(false);
@@ -60,6 +65,7 @@ export function AICoach() {
         if (!user) return;
 
         const workspaceId = activeWorkspace?.id || user.uid;
+        const billingOwnerId = activeWorkspace?.ownerId || activeWorkspace?.id || user.uid;
 
         // 1. Transactions Subscription
         const unsubTxns = subscribeToTransactions(workspaceId, (data) => {
@@ -73,6 +79,10 @@ export function AICoach() {
 
         // 3. One-time fetches
         getUserProfile(user.uid).then(setUserProfile);
+        setBillingLoading(true);
+        getUserProfile(billingOwnerId)
+            .then(setBillingProfile)
+            .finally(() => setBillingLoading(false));
         getGoals(workspaceId).then(setGoals);
 
         return () => {
@@ -80,11 +90,14 @@ export function AICoach() {
             unsubRecurring();
             window.speechSynthesis.cancel(); // Stop speaking on unmount
         };
-    }, [user, activeWorkspace?.id]);
+    }, [user, activeWorkspace?.id, activeWorkspace?.ownerId]);
 
     const currencySymbol = useMemo(() => {
         return getCurrencySymbol(userProfile?.currency || 'INR');
     }, [userProfile?.currency]);
+
+    const entitlements = useMemo(() => getPlanEntitlements(billingProfile), [billingProfile]);
+    const aiCoachEnabled = entitlements.canUseAiCoach;
 
     // Voice Input Helper
     const startListening = () => {
@@ -245,6 +258,52 @@ export function AICoach() {
         "Review my fixed expenses",
         "Am I overspending on Food?"
     ];
+
+    if (billingLoading) {
+        return (
+            <div className="ai-coach-page animate-fade-in">
+                <div className="goals-header compact-header">
+                    <div className="goals-title">
+                        <h1>
+                            <Sparkles className="title-icon" size={24} />
+                            {t('aiCoach.title')}
+                        </h1>
+                        <p>{t('aiCoach.subtitle', { defaultValue: "Your personal wealth advisor" })}</p>
+                    </div>
+                </div>
+                <div className="ai-lock-card">
+                    <h3>Checking subscription access...</h3>
+                </div>
+            </div>
+        );
+    }
+
+    if (!aiCoachEnabled) {
+        return (
+            <div className="ai-coach-page animate-fade-in">
+                <div className="goals-header compact-header">
+                    <div className="goals-title">
+                        <h1>
+                            <Sparkles className="title-icon" size={24} />
+                            {t('aiCoach.title')}
+                        </h1>
+                        <p>{t('aiCoach.subtitle', { defaultValue: "Your personal wealth advisor" })}</p>
+                    </div>
+                </div>
+
+                <div className="ai-lock-card">
+                    <h3>AI Coach is a Premium feature</h3>
+                    <p>
+                        Upgrade to Premium to unlock personalized action plans, deeper spend analysis,
+                        and proactive money recommendations.
+                    </p>
+                    <button className="ai-lock-cta" onClick={() => navigate('/settings')}>
+                        View Subscription Plans
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="ai-coach-page animate-fade-in">

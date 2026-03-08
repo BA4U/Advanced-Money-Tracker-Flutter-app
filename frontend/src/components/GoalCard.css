@@ -57,35 +57,36 @@
     font-size: 1.1rem;
     font-weight: 800;
     color: rgba(255, 255, 255, 0.95);
+    line-height: 1.3;
+    max-width: 100%;
 }
 
 .goal-row-badge {
-    font-size: 0.7rem;
+    font-size: 0.65rem;
     font-weight: 800;
     letter-spacing: 0.06em;
-    padding: 4px 10px;
+    padding: 2px 8px;
     border-radius: 999px;
     color: rgba(255, 255, 255, 0.85);
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.10);
     text-transform: uppercase;
+    white-space: nowrap;
 }
 
 .goal-row-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: 8px 12px;
     color: rgba(255, 255, 255, 0.60);
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
 }
 
 .goal-row-meta-item {
     display: inline-flex;
     gap: 8px;
     align-items: center;
-    color: rgba(255, 255, 255, 0.55);
-    font-weight: 500;
 }
 
 .goal-row-meta-item svg {
@@ -108,16 +109,13 @@
 }
 
 /* Specific text color for values to make them lighter/different as requested */
-.goal-row-meta-item {
+.goal-row-meta-subitem {
     color: rgba(255, 255, 255, 0.4) !important;
     font-weight: 400;
-}
-
-.goal-row-meta-item {
     transition: color 0.2s;
 }
 
-.goal-row-card:hover .goal-row-meta-item {
+.goal-row-card:hover .goal-row-meta-subitem {
     color: rgba(255, 255, 255, 0.85);
 }
 
@@ -227,19 +225,19 @@
     margin-bottom: 0;
 }
 
-.goals-widget-full .goal-row-card > div:nth-child(1) {
+.goals-widget-full .goal-row-card>div:nth-child(1) {
     grid-area: info;
 }
 
-.goals-widget-full .goal-row-card > div:nth-child(2) {
+.goals-widget-full .goal-row-card>div:nth-child(2) {
     grid-area: progress;
 }
 
-.goals-widget-full .goal-row-card > .goal-row-actions {
+.goals-widget-full .goal-row-card>.goal-row-actions {
     grid-area: actions;
 }
 
-.goals-widget-full .goal-row-card > .goal-row-tip {
+.goals-widget-full .goal-row-card>.goal-row-tip {
     grid-area: tip;
     display: block;
 }
