@@ -536,6 +536,13 @@
         left: auto;
         width: 280px;
         z-index: 9999;
+        background: #0d111b;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .header-page-title {
+        display: none;
     }
 }
 

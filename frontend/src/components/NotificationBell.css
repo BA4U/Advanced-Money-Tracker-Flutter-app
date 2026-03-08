@@ -67,6 +67,10 @@
         max-height: 70vh;
         border-radius: 1rem;
         z-index: 9999;
+        background: #0d111b;
+        background-color: #0d111b;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
 }
 
