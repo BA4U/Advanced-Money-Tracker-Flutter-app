@@ -106,7 +106,11 @@ service cloud.firestore {
     // Users collection
     match /users/{userId} {
       allow read: if isSignedIn(); 
-      allow write: if isOwner(userId);
+      allow create: if isOwner(userId)
+                    && request.resource.data.subscription == null;
+      allow update: if isOwner(userId)
+                    && !request.resource.data.diff(resource.data).changedKeys().hasAny(['subscription']);
+      allow delete: if false;
     }
     
     // Transactions collection
@@ -157,10 +161,15 @@ service cloud.firestore {
       allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
-    // Notifications collection (usually scoped to a specific user, so let's keep it to their auth.uid or workspace if they receive workspace notifications... actually notifications are usually per user)
     match /notifications/{notificationId} {
       allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn(); 
+    }
+
+    // Premium Waitlist collection
+    match /premium_waitlist/{entryId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
     // Workspace email invitations
