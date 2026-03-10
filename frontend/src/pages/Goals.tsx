@@ -20,7 +20,7 @@ type ModalMode = 'create' | 'edit';
 export function Goals() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, isEditor } = useWorkspace();
 
   const [goals, setGoals] = useState<Goal[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -186,10 +186,12 @@ export function Goals() {
         </div>
 
         <div className="goals-actions">
-          <button className="goals-primary-btn" onClick={openCreate}>
-            <Plus size={18} />
-            {t('goals.newGoal', { defaultValue: 'New Goal' })}
-          </button>
+          {isEditor && (
+            <button className="goals-primary-btn" onClick={openCreate}>
+              <Plus size={18} />
+              {t('goals.newGoal', { defaultValue: 'New Goal' })}
+            </button>
+          )}
         </div>
       </div>
 

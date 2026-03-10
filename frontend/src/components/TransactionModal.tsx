@@ -34,7 +34,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
     const [formData, setFormData] = useState({
         amount: transaction?.amount || initialData?.amount || 0,
         category: transaction?.category || initialData?.category || '',
-        categoryType: transaction?.categoryType || initialData?.categoryType || 'need' as CategoryType,
+        categoryType: transaction?.categoryType || initialData?.categoryType || (localStorage.getItem(`last_category_${transaction?.type || initialData?.type || initialType || 'expense'}`) as CategoryType) || 'need' as CategoryType,
         note: transaction?.note || initialData?.note || '',
         type: transaction?.type || initialData?.type || initialType || 'expense' as 'income' | 'expense',
         date: transaction?.date || (initialData?.date ? new Date(initialData.date).getTime() : now.getTime()),
@@ -129,12 +129,15 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
         const txnData: Omit<Transaction, 'id' | 'userId'> = {
             amount: formData.amount,
             category: formData.category,
-            categoryType: formData.type === 'expense' ? formData.categoryType : 'need',
+            categoryType: formData.categoryType,
             note: formData.note,
             type: formData.type,
             date: formData.date,
             tripId: formData.tripId || null
         };
+        
+        // Save last used category for this type
+        localStorage.setItem(`last_category_${formData.type}`, formData.categoryType);
 
         try {
             if (transaction?.id) {
@@ -212,7 +215,14 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                             <button
                                 type="button"
                                 className={clsx('type-option', formData.type === 'expense' && 'active expense')}
-                                onClick={() => setFormData({ ...formData, type: 'expense' })}
+                                onClick={() => {
+                                    const lastCat = localStorage.getItem('last_category_expense') as CategoryType;
+                                    setFormData({ 
+                                        ...formData, 
+                                        type: 'expense',
+                                        categoryType: lastCat || 'need'
+                                    });
+                                }}
                                 aria-label="Select Expense Type"
                             >
                                 Expense
@@ -220,7 +230,14 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                             <button
                                 type="button"
                                 className={clsx('type-option', formData.type === 'income' && 'active income')}
-                                onClick={() => setFormData({ ...formData, type: 'income' })}
+                                onClick={() => {
+                                    const lastCat = localStorage.getItem('last_category_income') as CategoryType;
+                                    setFormData({ 
+                                        ...formData, 
+                                        type: 'income',
+                                        categoryType: lastCat || 'salary'
+                                    });
+                                }}
                                 aria-label="Select Income Type"
                             >
                                 Income

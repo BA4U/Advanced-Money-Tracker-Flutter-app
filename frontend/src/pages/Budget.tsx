@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, Pencil, Trash2, Target, CheckCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -20,6 +21,7 @@ import './Budget.css';
 
 export function Budget() {
     const { user } = useAuth();
+    const { isEditor } = useWorkspace();
     const [categories, setCategories] = useState<Category[]>([]);
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -101,9 +103,11 @@ export function Budget() {
                     <h1>Budget & Categories</h1>
                     <p className="page-subtitle">Track your spending by category</p>
                 </div>
-                <Button variant="primary" onClick={handleAdd}>
-                    <Plus size={18} /> Add Category
-                </Button>
+                {isEditor && (
+                    <Button variant="primary" onClick={handleAdd}>
+                        <Plus size={18} /> Add Category
+                    </Button>
+                )}
             </div>
 
             {/* Financial Goals Section */}
@@ -193,14 +197,16 @@ export function Budget() {
                                         <div className="category-color" style={{ background: cat.color }}></div>
                                         <h3>{cat.name}</h3>
                                     </div>
-                                    <div className="category-actions">
-                                        <button onClick={() => handleEdit(cat)} className="icon-btn">
-                                            <Pencil size={16} />
-                                        </button>
-                                        <button onClick={() => handleDelete(cat.id!)} className="icon-btn">
-                                            <Trash2 size={16} />
-                                        </button>
-                                    </div>
+                                    {isEditor && (
+                                        <div className="category-actions">
+                                            <button onClick={() => handleEdit(cat)} className="icon-btn" title="Edit category" aria-label="Edit category">
+                                                <Pencil size={16} />
+                                            </button>
+                                            <button onClick={() => handleDelete(cat.id!)} className="icon-btn" title="Delete category" aria-label="Delete category">
+                                                <Trash2 size={16} />
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className="category-stats">

@@ -10,7 +10,12 @@
 }
 
 .page-header h1 {
-    color: var(--color-text);
+    margin: 0;
+    font-size: clamp(1.25rem, 4vw, 1.5rem);
+    font-weight: 800;
+    color: var(--color-primary);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
 }
 
 .calendar-container {

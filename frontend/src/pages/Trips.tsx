@@ -72,7 +72,7 @@ export function Trips() {
         <div className="p-6">
             <div className="flex justify-between items-center mb-8">
                 <div>
-                    <h1 className="text-2xl font-bold text-white mb-2">My Trips</h1>
+                    <h1 className="page-title-consistent mb-2">My Trips</h1>
                     <p className="text-gray-400">Plan and track your travel budgets</p>
                 </div>
                 <Button onClick={() => setIsModalOpen(true)} className="flex items-center gap-2">

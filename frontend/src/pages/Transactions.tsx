@@ -24,7 +24,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 export function Transactions() {
     const { t } = useTranslation();
     const { user } = useAuth();
-    const { activeWorkspace } = useWorkspace();
+    const { activeWorkspace, isEditor } = useWorkspace();
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [showModal, setShowModal] = useState(false);
@@ -171,7 +171,7 @@ export function Transactions() {
                     <h1>{t('nav.transactions')}</h1>
                     <p className="page-subtitle">{t('transactions.subtitle', { defaultValue: 'Manage your income and expenses' })}</p>
                 </div>
-                <Button variant="primary" onClick={handleAdd}>
+                <Button variant="primary" onClick={handleAdd} disabled={!isEditor}>
                     <Plus size={18} /> {t('transactions.addTransaction', { defaultValue: 'Add Transaction' })}
                 </Button>
             </div>
@@ -354,8 +354,22 @@ function TransactionItem({ txn, isActive, onEdit, onDelete, onToggleMenu, isMenu
 
             {/* Column 2: Category & Note */}
             <div className="txn-details-col">
-                <span className="txn-category-text">{txn.category}</span>
-                <span className="txn-note-text">{txn.note || 'write full notes here'}</span>
+                <div className="txn-category-header">
+                    <span className="txn-category-text">{txn.category}</span>
+                    <span className="txn-category-type-tag" style={{
+                        color: txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
+                            ? CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].color
+                            : 'inherit',
+                        background: txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
+                            ? `${CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].color}15`
+                            : 'transparent'
+                    }}>
+                        {txn.categoryType && CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO]
+                            ? CATEGORY_TYPE_INFO[txn.categoryType as keyof typeof CATEGORY_TYPE_INFO].label
+                            : 'Other'}
+                    </span>
+                </div>
+                <span className="txn-note-text">{txn.note || 'No notes added'}</span>
             </div>
 
             {/* Column 3: Amount */}

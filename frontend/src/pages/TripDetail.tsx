@@ -99,7 +99,7 @@ export function TripDetail() {
 
                 <div className="flex justify-between items-start">
                     <div>
-                        <h1 className="text-2xl font-bold text-white mb-2">{trip.name}</h1>
+                        <h1 className="page-title-consistent mb-2">{trip.name}</h1>
                         <div className="flex gap-4 text-sm text-gray-400">
                             <span className="flex items-center gap-1">
                                 <Calendar size={14} />
