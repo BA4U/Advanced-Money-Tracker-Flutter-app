@@ -370,20 +370,42 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             throw new Error('This user is already a member of the workspace.');
         }
 
+        // Rate Limit Check (Professional 3-invitations-per-day limit)
+        const userDocRef = doc(db, 'users', user.uid);
+        const userDocSnap = await getDoc(userDocRef);
+        const userData = userDocSnap.exists() ? userDocSnap.data() : {};
+        const inviteLogs = userData.inviteSentLogs || {};
+        const logKey = `${normalizedEmail}_${workspaceId}`;
+        const log = inviteLogs[logKey] || { count: 0, lastSent: 0 };
+        const nowNano = Date.now();
+        const lastSentDate = new Date(log.lastSent).toDateString();
+        const todayDate = new Date(nowNano).toDateString();
+
+        if (lastSentDate === todayDate && log.count >= 3) {
+            throw new Error('Daily invitation limit reached for this user (max 3/day). Please try again tomorrow.');
+        }
+
+        // Update invite logs
+        const newCount = lastSentDate === todayDate ? log.count + 1 : 1;
+        await setDoc(userDocRef, {
+            inviteSentLogs: {
+                ...inviteLogs,
+                [logKey]: { count: newCount, lastSent: nowNano }
+            }
+        }, { merge: true });
+
         // Check for any pending invite to this email for this workspace (regardless of who sent it)
         const existingInviteQuery = query(
             collection(db, 'workspace_invites'),
             where('workspaceId', '==', workspaceId),
-            where('email', '==', normalizedEmail)
+            where('email', '==', normalizedEmail),
+            where('status', '==', 'pending')
         );
         const existingInviteSnap = await getDocs(existingInviteQuery);
-        const hasPendingInvite = existingInviteSnap.docs.some(d => {
-            const data = d.data() as Partial<WorkspaceInvite>;
-            const status = data.status || 'pending';
-            return status === 'pending';
-        });
-        if (hasPendingInvite) {
-            throw new Error('A pending invitation already exists for this email.');
+
+        // If pending exists, we will mark them as 'superseded' and create a new one to trigger fresh notifications
+        for (const d of existingInviteSnap.docs) {
+            await setDoc(d.ref, { status: 'superseded' }, { merge: true });
         }
 
         const inviterName = user.displayName?.trim() || user.email?.split('@')[0] || 'Workspace owner';

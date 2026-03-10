@@ -87,6 +87,10 @@ export function Reports() {
             previousEnd = new Date(startOfYear);
         }
 
+        // Calculate Income for Currently Selected Period (before applying type/category filters)
+        // This is used as the base for income-relative percentages
+        const periodFullBalance = calculateBalance(result);
+
         // Calculate Previous Balance
         let prevBalance = { income: 0, expense: 0, total: 0 };
         if (previousStart && previousEnd) {
@@ -118,11 +122,12 @@ export function Reports() {
         return {
             filteredTransactions: result,
             balance: calculateBalance(result),
+            periodIncome: periodFullBalance.income,
             previousBalance: prevBalance
         };
     }, [transactions, dateRange, filterType, selectedCategory]);
 
-    const { filteredTransactions, balance, previousBalance } = processedData;
+    const { filteredTransactions, balance, periodIncome, previousBalance } = processedData;
 
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
 
@@ -137,8 +142,6 @@ export function Reports() {
             acc[name] = (acc[name] || 0) + txn.amount;
             return acc;
         }, {} as Record<string, number>);
-
-    const totalExpenseForBreakdown = Object.values(categoryBreakdown).reduce((sum, v) => sum + v, 0);
 
     const categoryData = Object.entries(categoryBreakdown)
         .map(([name, amount]) => ({ name, amount }))
@@ -390,14 +393,14 @@ export function Reports() {
             {/* View Toggle */}
             <div className="view-toggle-container">
                 <div className="view-toggle">
-                    <button 
-                        className={viewMode === 'calendar' ? 'active' : ''} 
+                    <button
+                        className={viewMode === 'calendar' ? 'active' : ''}
                         onClick={() => setViewMode('calendar')}
                     >
                         Calendar
                     </button>
-                    <button 
-                        className={viewMode === 'trend' ? 'active' : ''} 
+                    <button
+                        className={viewMode === 'trend' ? 'active' : ''}
                         onClick={() => setViewMode('trend')}
                     >
                         Trend
@@ -602,8 +605,8 @@ export function Reports() {
                     ) : (
                         <div className="category-bars space-y-5">
                             {categoryData.map((cat, idx) => {
-                                const percentage = totalExpenseForBreakdown > 0
-                                    ? (cat.amount / totalExpenseForBreakdown) * 100
+                                const percentage = periodIncome > 0
+                                    ? (cat.amount / periodIncome) * 100
                                     : 0;
                                 const colors = ['#3688FB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899'];
                                 const color = colors[idx % colors.length];
@@ -625,18 +628,18 @@ export function Reports() {
                                                     {currencySymbol}{cat.amount.toLocaleString()}
                                                 </div>
                                                 <div className="text-[10px] text-secondary">
-                                                    {percentage.toFixed(1)}% of total
+                                                    {percentage.toFixed(1)}% of income
                                                 </div>
                                             </div>
                                         </div>
                                         <div className="h-2 bg-white/5 rounded-full overflow-hidden">
                                             <div
-                                                    className="h-full transition-all duration-1000 ease-out"
-                                                    style={{
-                                                        width: `${percentage}%`,
-                                                        background: `linear-gradient(90deg, ${color}, ${color}dd)`,
-                                                        boxShadow: `0 0 10px ${color}44`
-                                                    }}
+                                                className="h-full transition-all duration-1000 ease-out"
+                                                style={{
+                                                    width: `${percentage}%`,
+                                                    background: `linear-gradient(90deg, ${color}, ${color}dd)`,
+                                                    boxShadow: `0 0 10px ${color}44`
+                                                }}
                                             />
                                         </div>
                                     </div>

@@ -25,10 +25,11 @@
 
 .goals-title h1 {
   margin: 0;
-  font-size: clamp(1.5rem, 5vw, 2.25rem);
+  font-size: clamp(1.25rem, 4vw, 1.5rem);
   line-height: 1.1;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--color-primary);
+  letter-spacing: -0.02em;
   word-wrap: break-word;
 }
 
@@ -919,7 +920,7 @@
   }
   
   .goals-header h1 {
-    font-size: 1.5rem;
+    font-size: 1.1rem;
   }
   
   .goal-card {

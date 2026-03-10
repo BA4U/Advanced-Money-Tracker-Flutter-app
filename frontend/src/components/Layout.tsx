@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -111,6 +112,11 @@ export function Layout() {
                     </div>
                 </div>
 
+                {/* Workspace Switcher always visible in sidebar, now at top */}
+                <div className="sidebar-workspace-section">
+                    <WorkspaceSwitcher />
+                </div>
+
                 <nav className="sidebar-nav">
                     {navItems.map((item) => (
                         <NavLink
@@ -124,6 +130,8 @@ export function Layout() {
                         </NavLink>
                     ))}
                 </nav>
+
+
 
                 <div className="sidebar-footer">
                     <div className="app-version-display">
@@ -158,7 +166,10 @@ export function Layout() {
 
                             {showPersonalPopover && (
                                 <>
-                                    <div className="global-dropdown-overlay" onClick={() => setShowPersonalPopover(false)} />
+                                    {createPortal(
+                                        <div className="global-dropdown-overlay" onClick={() => setShowPersonalPopover(false)} />,
+                                        document.body
+                                    )}
                                     <div className="profile-dropdown" role="menu">
                                         <div className="dropdown-user-info">
                                             <p className="dropdown-user-name">{user?.displayName || 'User'}</p>
@@ -166,12 +177,6 @@ export function Layout() {
                                         </div>
                                         <div className="dropdown-divider" />
 
-                                        <div className="dropdown-section-label">Workspaces</div>
-                                        <div className="workspace-list-dropdown p-2">
-                                            <WorkspaceSwitcher />
-                                        </div>
-
-                                        <div className="dropdown-divider" />
                                         <button
                                             className="dropdown-item"
                                             onClick={() => {

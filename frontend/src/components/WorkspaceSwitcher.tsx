@@ -8,6 +8,7 @@ export function WorkspaceSwitcher() {
     const { user } = useAuth();
     const {
         workspaces,
+        invitedWorkspaces,
         activeWorkspace,
         switchWorkspace,
         loading
@@ -32,9 +33,17 @@ export function WorkspaceSwitcher() {
         : null;
 
     const mergedWorkspaces = (() => {
-        if (!personalWorkspace) return workspaces;
-        const hasPersonal = workspaces.some(ws => ws.id === personalWorkspace.id);
-        return hasPersonal ? workspaces : [personalWorkspace, ...workspaces];
+        const allUserWorkspaces = personalWorkspace 
+            ? [personalWorkspace, ...workspaces.filter(w => w.id !== personalWorkspace.id), ...invitedWorkspaces]
+            : [...workspaces, ...invitedWorkspaces];
+            
+        // Filter out duplicates just in case
+        const seenIds = new Set<string>();
+        return allUserWorkspaces.filter(ws => {
+            if (!ws.id || seenIds.has(ws.id)) return false;
+            seenIds.add(ws.id);
+            return true;
+        });
     })();
 
     if (mergedWorkspaces.length === 0) return null;
@@ -43,8 +52,14 @@ export function WorkspaceSwitcher() {
         return ws.id === user?.uid;
     };
 
-    const getWorkspaceDisplayName = (ws: { name: string; ownerId: string; id?: string }) => {
+    const getWorkspaceDisplayName = (ws: any) => {
         if (isPersonalWorkspace(ws)) return 'Personal Workspace';
+        if (ws.name === 'Personal Workspace') {
+            const member = ws.members?.[user?.uid || ''] || ws.members?.[user?.email || ''];
+            if (member && member.invitedByName) {
+                return `${member.invitedByName}'s Workspace`;
+            }
+        }
         return ws.name;
     };
 

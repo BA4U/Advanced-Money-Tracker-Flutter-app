@@ -59,7 +59,7 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
     const totalExpense = activeExpenseTypes.reduce((sum, type) => {
         return sum + (normalizedData[normalizeKey(type)] || 0);
     }, 0);
-    
+
     const remaining = Math.max(0, income - totalExpense);
     const effectiveTotal = Math.max(income, totalExpense);
 
@@ -69,7 +69,8 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
     const legendItems = activeExpenseTypes.map(type => {
         const normalizedType = normalizeKey(type);
         const value = normalizedData[normalizedType] || 0;
-        const percent = effectiveTotal > 0 ? (value / effectiveTotal) * 100 : 0;
+        const visualPercent = effectiveTotal > 0 ? (value / effectiveTotal) * 100 : 0;
+        const labelPercent = income > 0 ? (value / income) * 100 : 0;
         const typeInfo = CATEGORY_TYPE_INFO[normalizedType as keyof typeof CATEGORY_TYPE_INFO];
 
         // Use custom color if available, otherwise use default, otherwise fallback gray
@@ -78,7 +79,8 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
         return {
             label: typeInfo?.label || type,
             value,
-            percent,
+            visualPercent,
+            labelPercent,
             color,
             icon: typeInfo?.icon || '📌',
             type
@@ -91,7 +93,8 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
         legendItems.push({
             label: 'Remaining',
             value: remaining,
-            percent: remainingPercent,
+            visualPercent: remainingPercent,
+            labelPercent: remainingPercent,
             color: '#374151',
             icon: '🔹',
             type: 'remaining'
@@ -113,9 +116,9 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
     // Build gradient dynamically - only from items with values
     let currentAngle = 0;
     const gradientParts: string[] = ['from 0deg'];
-    
+
     itemsWithValue.forEach((item) => {
-        const angle = (item.percent / 100) * 360;
+        const angle = (item.visualPercent / 100) * 360;
         const startAngle = currentAngle;
         const endAngle = currentAngle + angle;
         gradientParts.push(`${item.color} ${startAngle}deg ${endAngle}deg`);
@@ -155,7 +158,7 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
                             <span className="pie-legend-label">{item.label}</span>
                         </div>
                         <div className="pie-legend-values">
-                            <span className="pie-legend-percent">{item.percent.toFixed(1)}%</span>
+                            <span className="pie-legend-percent">{item.labelPercent.toFixed(1)}%</span>
                             <span className="pie-legend-amount">{currencySymbol}{item.value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
                         </div>
                     </motion.div>

@@ -36,6 +36,21 @@ h1 {
     /* Thin/Light as per guidelines */
 }
 
+.page-title-consistent {
+    margin: 0;
+    font-size: clamp(1.25rem, 4vw, 1.5rem);
+    font-weight: 800;
+    color: var(--color-primary);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+}
+
+@media (max-width: 480px) {
+    .page-title-consistent {
+        font-size: 1.1rem;
+    }
+}
+
 a {
     text-decoration: none;
     color: inherit;

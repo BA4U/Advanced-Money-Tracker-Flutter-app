@@ -28,13 +28,13 @@ export function Settings() {
     const {
         activeWorkspace,
         currentUserRole,
-        invitedWorkspaces,
         pendingWorkspaceInvites,
         sentWorkspaceInvites,
         acceptWorkspaceInvitation,
         resendInvitation,
         updateInvitation,
-        cancelInvitation
+        cancelInvitation,
+        removeMember
     } = useWorkspace();
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
@@ -57,6 +57,7 @@ export function Settings() {
     const [editName, setEditName] = useState('');
     const [tempEditRole, setTempEditRole] = useState<string | null>(null);
     const [cancelingInvite, setCancelingInvite] = useState<WorkspaceInvite | null>(null);
+    const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const processedInviteRef = useRef<string | null>(null);
     const [updatingInviteId, setUpdatingInviteId] = useState<string | null>(null);
@@ -358,13 +359,6 @@ export function Settings() {
             case 'viewer': return 'View-only access. Editing and inviting are disabled.';
             default: return 'Limited access.';
         }
-    };
-
-    const getWorkspaceRole = (workspace: Workspace) => {
-        if (!user) return 'viewer';
-        return workspace.members?.[user.uid]?.role
-            || workspace.members?.[user.email || '']?.role
-            || 'viewer';
     };
 
     const handleAcceptInvitation = async (inviteReference: string) => {
@@ -724,8 +718,70 @@ export function Settings() {
                             )}
                         </Card>
 
+                        {/* Active Members List */}
+                        {activeWorkspace && Object.keys(activeWorkspace.members || {}).filter(
+                            uid => activeWorkspace.members[uid]?.status !== 'pending'
+                        ).length > 0 && (
+                                <Card className="settings-card">
+                                    <div className="card-icon-header">
+                                        <div className="icon-circle"><Users size={22} /></div>
+                                        <div><h2>Active Members</h2></div>
+                                    </div>
+                                    <div className="active-members-list">
+                                        {Object.entries(activeWorkspace.members)
+                                            .filter(([, member]) => member.status !== 'pending')
+                                            .map(([uid, member]) => (
+                                                <div key={uid} className="active-member-row">
+                                                    <div className="member-avatar-wrap">
+                                                        <div className="member-initials-avatar">
+                                                            {(member.displayName || member.email || '?').charAt(0).toUpperCase()}
+                                                        </div>
+                                                    </div>
+                                                    <div className="member-info">
+                                                        <span className="member-display-name">
+                                                            {member.displayName || member.email}
+                                                        </span>
+                                                        <span className="member-email-sub">{member.email}</span>
+                                                    </div>
+                                                    <div className="member-role-area">
+                                                        <span className={`role-badge-pill role-${member.role}`}>
+                                                            {getRoleIcon(member.role)}
+                                                            {getRoleLabel(member.role)}
+                                                        </span>
+                                                    </div>
+                                                    {canInviteMembers && member.role !== 'owner' && (
+                                                        <button
+                                                            className="action-icon-btn delete"
+                                                            title="Remove Member"
+                                                            aria-label="Remove Member"
+                                                            disabled={removingMemberId === uid}
+                                                            onClick={async () => {
+                                                                if (!activeWorkspace.id) return;
+                                                                const ok = window.confirm(`Remove ${member.displayName || member.email} from this workspace?`);
+                                                                if (!ok) return;
+                                                                setRemovingMemberId(uid);
+                                                                try {
+                                                                    await removeMember(activeWorkspace.id, uid);
+                                                                    showToast('Member removed', 'success');
+                                                                } catch {
+                                                                    showToast('Failed to remove member', 'error');
+                                                                } finally {
+                                                                    setRemovingMemberId(null);
+                                                                }
+                                                            }}
+                                                        >
+                                                            <XCircle size={14} />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))
+                                        }
+                                    </div>
+                                </Card>
+                            )}
+
                         {/* Pending Invitations for the current user */}
-                        {(invitedWorkspaces.length > 0 || pendingWorkspaceInvites.length > 0) && (
+                        {pendingWorkspaceInvites.length > 0 && (
                             <Card className="settings-card">
                                 <div className="card-icon-header">
                                     <div className="icon-circle"><UserPlus size={22} /></div>
@@ -752,15 +808,6 @@ export function Settings() {
                                                     {acceptingInviteId === invite.id ? 'Accepting...' : 'Join Workspace'}
                                                 </Button>
                                             </div>
-                                        </div>
-                                    ))}
-                                    {invitedWorkspaces.map(ws => (
-                                        <div key={ws.id} className="invitation-card readonly">
-                                            <div className="invitation-info">
-                                                <Building2 size={18} />
-                                                <span className="invitation-name">{ws.name}</span>
-                                            </div>
-                                            <span className="role-tag">{getRoleLabel(getWorkspaceRole(ws))}</span>
                                         </div>
                                     ))}
                                 </div>

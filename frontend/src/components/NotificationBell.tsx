@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -15,7 +16,10 @@ import './NotificationBell.css';
 
 export function NotificationBell() {
     const { user } = useAuth();
-    const { acceptWorkspaceInvitation, switchWorkspace } = useWorkspace();
+    const { 
+        acceptWorkspaceInvitation, 
+        pendingWorkspaceInvites 
+    } = useWorkspace();
     const { showToast } = useToast();
     const navigate = useNavigate();
     const [isOpen, setIsOpen] = useState(false);
@@ -72,22 +76,19 @@ export function NotificationBell() {
 
         try {
             setAcceptingNotificationId(notification.id);
-            const workspaceId = await acceptWorkspaceInvitation(inviteReference);
+            // acceptWorkspaceInvitation already switches the active workspace internally
+            await acceptWorkspaceInvitation(inviteReference);
             await markNotificationAsRead(notification.id);
             setNotifications(prev => prev.map(n =>
                 n.id === notification.id ? { ...n, read: true } : n
             ));
-            switchWorkspace(workspaceId);
             showToast('Invitation accepted. Workspace added to your switcher.', 'success');
+            setIsOpen(false); // Close the dropdown so they can see the new workspace
         } catch (error: unknown) {
             console.error('Failed to accept workspace invitation:', error);
-            const msg = (error as { message?: string })?.message || '';
-            // If the invite was already accepted or email mismatch, show a specific message.
-            if (msg.includes('different email') || msg.includes('no longer active')) {
-                showToast(msg, 'error');
-            } else {
-                showToast('Could not accept invitation. Please try from Settings.', 'error');
-            }
+            const msg = error instanceof Error ? error.message : 'Could not accept invitation. Please try from Settings.';
+            showToast(msg, 'error');
+
             // Still mark the notification as read to avoid repeated failures.
             try { await markNotificationAsRead(notification.id); } catch { /* ignore */ }
             setNotifications(prev => prev.map(n =>
@@ -136,7 +137,10 @@ export function NotificationBell() {
 
             {isOpen && (
                 <>
-                    <div className="global-dropdown-overlay" onClick={() => setIsOpen(false)} />
+                    {createPortal(
+                        <div className="global-dropdown-overlay" onClick={() => setIsOpen(false)} />,
+                        document.body
+                    )}
                     <div className="notification-dropdown">
                         <div className="notification-header">
                             <h3>Notifications</h3>
@@ -168,15 +172,22 @@ export function NotificationBell() {
                                             <span className="notification-date">
                                                 {new Date(notification.createdAt as number).toLocaleDateString()}
                                             </span>
-                                            {getInviteReference(notification) && (
-                                                <button
-                                                    className="invite-accept-btn"
-                                                    onClick={(e) => handleAcceptInvite(notification, e)}
-                                                    disabled={acceptingNotificationId === notification.id}
-                                                >
-                                                    {acceptingNotificationId === notification.id ? 'Accepting...' : 'Accept Invite'}
-                                                </button>
-                                            )}
+                                            {(() => {
+                                                const inviteRef = getInviteReference(notification);
+                                                const isPending = inviteRef && (
+                                                    pendingWorkspaceInvites.some(inv => inv.id === inviteRef)
+                                                );
+                                                
+                                                return inviteRef ? (
+                                                    <button
+                                                        className="invite-accept-btn"
+                                                        onClick={(e) => handleAcceptInvite(notification, e)}
+                                                        disabled={acceptingNotificationId === notification.id || !isPending}
+                                                    >
+                                                        {acceptingNotificationId === notification.id ? 'Accepting...' : (isPending ? 'Accept Invite' : 'Joined')}
+                                                    </button>
+                                                ) : null;
+                                            })()}
                                         </div>
                                         {!notification.read && <div className="unread-dot" />}
                                     </div>
