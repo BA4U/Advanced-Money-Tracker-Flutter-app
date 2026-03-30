@@ -160,7 +160,7 @@ export function Layout() {
                                 aria-label="User menu"
                             >
                                 <div className="profile-avatar">
-                                    {user?.photoURL ? <img src={user.photoURL} alt="" /> : <User size={20} />}
+                                    {user?.photoURL ? <img src={user.photoURL} alt="User profile picture" /> : <User size={20} />}
                                 </div>
                             </button>
 

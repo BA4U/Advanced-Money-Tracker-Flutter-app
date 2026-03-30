@@ -651,34 +651,6 @@
         }
     }
 
-    /* Bottom Navigation for Mobile */
-    .bottom-nav {
-        display: none;
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        background: rgba(13, 17, 26, 0.95);
-        -webkit-backdrop-filter: blur(20px);
-        backdrop-filter: blur(20px);
-        border-top: 1px solid rgba(255, 255, 255, 0.08);
-        padding: 0.5rem 0.25rem;
-        z-index: 1000;
-        justify-content: space-around;
-        padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-        box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.3);
-    }
-
-
-    .bottom-nav {
-        display: flex;
-    }
-
-    .content-container {
-        /* Enough bottom padding for the fixed bottom nav (64px) + safe area */
-        padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
-    }
-
     /* Keep sidebar toggle visible so users can reach all pages (AI Coach, Loans, etc.) */
     .mobile-toggle {
         display: flex;
@@ -689,36 +661,4 @@
         border: none;
     }
 
-    .bottom-nav-item {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.25rem;
-        padding: 0.5rem;
-        border-radius: 12px;
-        color: var(--color-text-muted);
-        text-decoration: none;
-        font-size: 0.65rem;
-        font-weight: 500;
-        transition: all 0.2s ease;
-        min-width: 56px;
-    }
-
-    .bottom-nav-item:hover {
-        color: var(--color-text);
-        background: rgba(255, 255, 255, 0.05);
-    }
-
-    .bottom-nav-item.active {
-        color: var(--color-primary);
-        background: rgba(0, 163, 255, 0.1);
-    }
-
-    .bottom-nav-item svg {
-        transition: transform 0.2s ease;
-    }
-
-    .bottom-nav-item.active svg {
-        transform: scale(1.1);
-    }
 }

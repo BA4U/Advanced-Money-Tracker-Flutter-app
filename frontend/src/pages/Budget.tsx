@@ -31,6 +31,7 @@ export function Budget() {
         monthlySavingsGoal: 0,
         monthlyEarningGoal: 0
     });
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         if (!user) return;
@@ -43,6 +44,9 @@ export function Budget() {
                     monthlyEarningGoal: p.monthlyEarningGoal || 0
                 });
             }
+            setLoading(false);
+        }).catch(() => {
+            setLoading(false);
         });
 
         const unsubCats = subscribeToCategories(user.uid, setCategories);
@@ -95,6 +99,28 @@ export function Budget() {
             .filter(t => t.category === categoryName && t.type === 'expense')
             .reduce((sum, t) => sum + t.amount, 0);
     };
+
+    if (loading) {
+        return (
+            <div className="budget-page">
+                <div className="budget-skeleton">
+                    <div className="skeleton-header">
+                        <div className="skeleton-title"></div>
+                        <div className="skeleton-subtitle"></div>
+                    </div>
+                    <div className="skeleton-goals">
+                        <div className="skeleton-goal-card"></div>
+                        <div className="skeleton-goal-card"></div>
+                    </div>
+                    <div className="skeleton-categories">
+                        {[1, 2, 3].map(i => (
+                            <div key={i} className="skeleton-category-card"></div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="budget-page">

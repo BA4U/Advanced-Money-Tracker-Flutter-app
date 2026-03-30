@@ -5,6 +5,7 @@ import { Input } from './Input';
 import { addTransaction, updateTransaction, getTrips, subscribeToCategoryTypes } from '../services/firestore';
 import { scanReceipt } from '../services/gemini';
 import type { Transaction, CategoryType, Trip, CategoryTypeConfig } from '../types';
+import { useToast } from '../contexts/ToastContext';
 
 import clsx from 'clsx';
 import '../pages/Transactions.css';
@@ -28,6 +29,7 @@ interface TransactionModalProps {
 }
 
 export function TransactionModal({ transaction, onClose, userId, initialType = 'expense', initialData, currencySymbol, defaultTripId, onSuccess }: TransactionModalProps) {
+    const { showToast } = useToast();
     const now = new Date();
 
     // Initialize form data from transaction (edit), initialData (voice), or defaults (new)
@@ -111,7 +113,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
             }
         } catch (error) {
             console.error('Scan failed:', error);
-            alert('Could not read receipt. Please try again or enter manually.');
+            showToast('Could not read receipt. Please try again or enter manually.', 'error');
         } finally {
             setIsScanning(false);
         }
@@ -121,7 +123,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
         e.preventDefault();
 
         if (!formData.category || formData.amount <= 0) {
-            alert('Please fill all required fields');
+            showToast('Please fill all required fields', 'warning');
             return;
         }
 
@@ -152,7 +154,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
             }
         } catch (error) {
             console.error('Error saving transaction:', error);
-            alert('Failed to save transaction');
+            showToast('Failed to save transaction', 'error');
         }
     };
 

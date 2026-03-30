@@ -129,7 +129,7 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
 
     return (
         <div className="pie-chart-container">
-            <div className="pie-chart" style={{ background: gradient }}>
+            <div className="pie-chart" style={{ background: gradient }} role="img" aria-label={`Expense breakdown chart showing ${legendItems.length} categories`}>
                 <div className="pie-chart-center">
                     <div className="pie-chart-total">
                         <p className="pie-total-label">Total Income</p>
