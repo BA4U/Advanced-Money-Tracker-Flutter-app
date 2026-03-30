@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { Input } from './Input';
 import { addRecurringTransaction, updateRecurringTransaction, checkAndProcessRecurringTransactions } from '../services/automation';
 import type { RecurringTransaction } from '../types';
+import { useToast } from '../contexts/ToastContext';
 import clsx from 'clsx';
 import '../pages/Transactions.css'; // Reuse existing styles
 
@@ -15,6 +16,7 @@ interface RecurringModalProps {
 }
 
 export function RecurringModal({ rule, onClose, userId, currencySymbol }: RecurringModalProps) {
+    const { showToast } = useToast();
     const [formData, setFormData] = useState({
         amount: rule?.amount || 0,
         category: rule?.category || '',
@@ -36,7 +38,7 @@ export function RecurringModal({ rule, onClose, userId, currencySymbol }: Recurr
         }
 
         if (!formData.amount || isNaN(formData.amount)) {
-            alert("Please enter a valid amount");
+            showToast("Please enter a valid amount", 'warning');
             return;
         }
 
@@ -66,7 +68,7 @@ export function RecurringModal({ rule, onClose, userId, currencySymbol }: Recurr
             console.error('Error saving scheduled item:', error);
             // Show the actual error message from Firestore
             const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-            alert(`Failed to save scheduled item: ${errorMessage}`);
+            showToast(`Failed to save scheduled item: ${errorMessage}`, 'error');
         }
     };
 

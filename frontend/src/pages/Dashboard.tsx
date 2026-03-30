@@ -61,6 +61,7 @@ export function Dashboard() {
     const [projection, setProjection] = useState<{ projectedBalance: number; projectedSavings: number; daysRemaining: number } | null>(null);
     const [streak, setStreak] = useState(0);
     const [alertMessage, setAlertMessage] = useState<{ title: string; message: string; variant?: 'danger' | 'warning' | 'primary' | 'success' | 'info' } | null>(null);
+    const [loading, setLoading] = useState(true);
 
     const handleAddIncome = () => {
         setModalType('income');
@@ -131,10 +132,15 @@ export function Dashboard() {
         const unsubCategories = subscribeToCategories(workspaceId, setCategories);
         const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, setCategoryTypes);
 
+        let firstLoad = true;
         const unsubTxns = subscribeToTransactions(workspaceId, (txns: Transaction[]) => {
             setTransactions(txns);
             const newBalance = calculateBalance(txns);
             setBalance(newBalance);
+            if (firstLoad) {
+                setLoading(false);
+                firstLoad = false;
+            }
         });
 
         return () => {
@@ -204,6 +210,25 @@ export function Dashboard() {
 
     const rangeBreakdown = getCategoryTypeBreakdown(rangeTransactions);
     const rangeBalance = calculateBalance(rangeTransactions);
+
+    if (loading) {
+        return (
+            <div className="dashboard-container">
+                <div className="dashboard-skeleton">
+                    <div className="skeleton-header">
+                        <div className="skeleton-title"></div>
+                        <div className="skeleton-subtitle"></div>
+                    </div>
+                    <div className="skeleton-balance"></div>
+                    <div className="skeleton-grid">
+                        <div className="skeleton-card"></div>
+                        <div className="skeleton-card"></div>
+                        <div className="skeleton-card"></div>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="dashboard-container">
