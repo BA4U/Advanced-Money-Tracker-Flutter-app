@@ -15,7 +15,7 @@ import { useToast } from '../contexts/ToastContext';
 import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Lock, Camera } from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
-import type { Workspace, WorkspaceInvite } from '../types/workspace';
+import type { WorkspaceInvite } from '../types/workspace';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
