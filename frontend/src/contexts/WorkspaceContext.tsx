@@ -223,7 +223,66 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                     }
                 }
 
-                // 3. Fallback: Query by Membership (Legacy/Safety)
+                // 3. Query workspace_invites for ALL statuses by email (most reliable method)
+                // This catches workspaces where user accepted via email invite
+                const userEmail = normalizeEmail(user.email);
+                let pendingEmailInvites: WorkspaceInvite[] = [];
+                let acceptedEmailInvites: WorkspaceInvite[] = [];
+                if (userEmail) {
+                    // Fetch pending invites
+                    try {
+                        const pendingInviteQuery = query(
+                            collection(db, 'workspace_invites'),
+                            where('email', '==', userEmail),
+                            where('status', '==', 'pending')
+                        );
+                        const pendingInviteSnap = await getDocs(pendingInviteQuery);
+                        pendingEmailInvites = pendingInviteSnap.docs.map((inviteDoc) => ({
+                            id: inviteDoc.id,
+                            ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
+                        }));
+                    } catch (err) {
+                        console.warn('[WorkspaceContext] Failed to fetch pending invites:', err);
+                    }
+
+                    // Fetch accepted invitations - this is the KEY fix for workspace visibility
+                    try {
+                        const acceptedInviteQuery = query(
+                            collection(db, 'workspace_invites'),
+                            where('email', '==', userEmail),
+                            where('status', '==', 'accepted')
+                        );
+                        const acceptedInviteSnap = await getDocs(acceptedInviteQuery);
+                        acceptedEmailInvites = acceptedInviteSnap.docs.map((inviteDoc) => ({
+                            id: inviteDoc.id,
+                            ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
+                        }));
+                    } catch (err) {
+                        console.warn('[WorkspaceContext] Failed to fetch accepted invites:', err);
+                    }
+
+                    // Merge accepted invitation workspaces into invitedWs if not already present
+                    const existingIds = new Set([
+                        ...ownedWs.map(w => w.id),
+                        ...invitedWs.map(w => w.id)
+                    ]);
+                    for (const invite of acceptedEmailInvites) {
+                        if (existingIds.has(invite.workspaceId)) continue;
+                        try {
+                            const wsDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
+                            if (wsDoc.exists()) {
+                                let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
+                                workspace = await repairWorkspace(workspace);
+                                invitedWs.push(workspace);
+                                existingIds.add(invite.workspaceId);
+                            }
+                        } catch (err) {
+                            console.warn(`Failed to fetch workspace ${invite.workspaceId}:`, err);
+                        }
+                    }
+                }
+
+                // 4. Fallback: Query by Membership (Legacy/Safety)
                 // We wrap this in try-catch because it requires a Firestore index that might be missing.
                 try {
                     const invitesQuery = query(
@@ -252,55 +311,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                     }
                 } catch (idxError) {
                     // console.warn('[WorkspaceContext] Membership query failed (likely missing index):', idxError);
-                }
-
-
-                const userEmail = normalizeEmail(user.email);
-                let pendingEmailInvites: WorkspaceInvite[] = [];
-                let acceptedEmailInvites: WorkspaceInvite[] = [];
-                if (userEmail) {
-                    const pendingInviteQuery = query(
-                        collection(db, 'workspace_invites'),
-                        where('email', '==', userEmail),
-                        where('status', '==', 'pending')
-                    );
-                    const pendingInviteSnap = await getDocs(pendingInviteQuery);
-                    pendingEmailInvites = pendingInviteSnap.docs.map((inviteDoc) => ({
-                        id: inviteDoc.id,
-                        ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
-                    }));
-
-                    // Also fetch accepted invitations to ensure completeness
-                    const acceptedInviteQuery = query(
-                        collection(db, 'workspace_invites'),
-                        where('email', '==', userEmail),
-                        where('status', '==', 'accepted')
-                    );
-                    const acceptedInviteSnap = await getDocs(acceptedInviteQuery);
-                    acceptedEmailInvites = acceptedInviteSnap.docs.map((inviteDoc) => ({
-                        id: inviteDoc.id,
-                        ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
-                    }));
-
-                    // Merge accepted invitation workspaces into invitedWs if not already present
-                    const existingIds = new Set([
-                        ...ownedWs.map(w => w.id),
-                        ...invitedWs.map(w => w.id)
-                    ]);
-                    for (const invite of acceptedEmailInvites) {
-                        if (existingIds.has(invite.workspaceId)) continue;
-                        try {
-                            const wsDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
-                            if (wsDoc.exists()) {
-                                let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
-                                workspace = await repairWorkspace(workspace);
-                                invitedWs.push(workspace);
-                                existingIds.add(invite.workspaceId);
-                            }
-                        } catch (err) {
-                            console.warn(`Failed to fetch workspace ${invite.workspaceId}:`, err);
-                        }
-                    }
                 }
 
                 setWorkspaces(ownedWs);
@@ -513,18 +523,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
         }, { merge: true });
 
+        // Check for any existing invite to this email for this workspace
+        // First check if user already accepted
+        const existingAcceptedQuery = query(
+            collection(db, 'workspace_invites'),
+            where('workspaceId', '==', workspaceId),
+            where('email', '==', normalizedEmail),
+            where('status', '==', 'accepted')
+        );
+        const existingAcceptedSnap = await getDocs(existingAcceptedQuery);
+        if (!existingAcceptedSnap.empty) {
+            throw new Error('This user has already accepted an invitation to this workspace.');
+        }
+
         // Check for any pending invite to this email for this workspace (regardless of who sent it)
         const existingInviteQuery = query(
             collection(db, 'workspace_invites'),
             where('workspaceId', '==', workspaceId),
             where('email', '==', normalizedEmail),
-            where('status', '==', 'pending')
+            where('status', 'in', ['pending', 'superseded'])
         );
         const existingInviteSnap = await getDocs(existingInviteQuery);
 
-        // If pending exists, we will mark them as 'superseded' and create a new one to trigger fresh notifications
+        // If pending/superseded exists, mark them as 'revoked' and create a new one
         for (const d of existingInviteSnap.docs) {
-            await setDoc(d.ref, { status: 'superseded' }, { merge: true });
+            await setDoc(d.ref, { status: 'revoked' }, { merge: true });
         }
 
         const inviterName = user.displayName?.trim() || user.email?.split('@')[0] || 'Workspace owner';
