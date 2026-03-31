@@ -211,9 +211,15 @@ service cloud.firestore {
       allow create: if isSignedIn() && workspaceId == request.auth.uid;
       allow update: if isSignedIn() && (
                     (
+                      // Owner updating (preserving ownerId)
                       (resource.data.ownerId == request.auth.uid || isLegacyOwnerMember(resource.data))
                       && request.resource.data.ownerId == resource.data.ownerId
                     ) || (
+                      // Admin updating (preserving ownerId)
+                      hasWorkspaceAccess(workspaceId, 'admin')
+                      && request.resource.data.ownerId == resource.data.ownerId
+                    ) || (
+                      // Setting ownerId for legacy workspaces
                       resource.data.ownerId == null
                       && request.resource.data.ownerId == request.auth.uid
                       && (

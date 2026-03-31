@@ -70,7 +70,7 @@ export function WorkspaceSwitcher() {
         if (workspace.ownerId === user.uid) return 'Owner';
         const member = workspace.members?.[user.uid] || workspace.members?.[user.email || ''];
         const role = member?.role;
-        if (!role) return 'Member';
+        if (!role) return 'Viewer';
         return role.charAt(0).toUpperCase() + role.slice(1);
     };
 
