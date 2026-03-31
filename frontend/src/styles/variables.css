@@ -40,6 +40,14 @@
   --spacing-lg: 2rem;
   --spacing-xl: 3.5rem;
 
+  /* Standardized Card Padding (for consistency across all cards) */
+  --card-padding: 1.25rem;
+  --card-padding-desktop: 1.5rem;
+
+  /* Standardized Grid Gap (for consistency across all grids) */
+  --grid-gap: 1rem;
+  --grid-gap-desktop: 1.25rem;
+
   /* Border Radius */
   --radius-sm: 0.5rem;
   --radius-md: 1rem;

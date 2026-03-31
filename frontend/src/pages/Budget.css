@@ -20,12 +20,18 @@
 .categories-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 1.5rem;
+    gap: var(--grid-gap);
     margin-top: 1.5rem;
 }
 
+@media (min-width: 768px) {
+    .categories-grid {
+        gap: var(--grid-gap-desktop);
+    }
+}
+
 .category-card {
-    padding: 1.5rem;
+    padding: var(--card-padding);
 }
 
 .category-header {
@@ -130,11 +136,11 @@
 
     .categories-grid {
         grid-template-columns: 1fr;
-        gap: var(--spacing-md);
+        gap: var(--grid-gap);
     }
 
     .category-card {
-        padding: var(--spacing-md);
+        padding: var(--card-padding);
         margin: 0;
         border-radius: 12px;
     }
@@ -179,7 +185,7 @@
     }
     
     .category-card {
-        padding: 0.875rem;
+        padding: 1rem;
     }
     
     .category-info h3 {
@@ -212,7 +218,13 @@
 .goals-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: var(--spacing-xl);
+    gap: var(--grid-gap);
+}
+
+@media (min-width: 768px) {
+    .goals-grid {
+        gap: var(--grid-gap-desktop);
+    }
 }
 
 .goal-item {
@@ -318,7 +330,7 @@
 .budget-skeleton .skeleton-categories {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 1.5rem;
+    gap: var(--grid-gap);
 }
 
 .budget-skeleton .skeleton-category-card {
