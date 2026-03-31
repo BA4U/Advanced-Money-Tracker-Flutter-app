@@ -127,298 +127,166 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             try {
                 const userDoc = await getDoc(doc(db, 'users', user.uid));
                 const userData = userDoc.data();
-                const acceptedInviteIds = new Set<string>(
-                    Array.isArray(userData?.acceptedWorkspaceInvites) ? userData.acceptedWorkspaceInvites : []
-                );
+                const userEmail = normalizeEmail(user.email);
+                
+                console.log('[WorkspaceContext] ===== LOADING WORKSPACES =====');
+                console.log('[WorkspaceContext] User:', user.uid, user.email);
+                console.log('[WorkspaceContext] User data workspaces:', userData?.workspaces);
+                console.log('[WorkspaceContext] User data acceptedWorkspaceInvites:', userData?.acceptedWorkspaceInvites);
+                console.log('[WorkspaceContext] Normalized email:', userEmail);
 
                 const ownedWs: Workspace[] = [];
                 const invitedWs: Workspace[] = [];
-                const pendingLegacyWs: Workspace[] = [];
                 const pendingEmailInvites: WorkspaceInvite[] = [];
-
-                // Helper to ensure workspace data integrity
-                const repairWorkspace = async (workspace: Workspace): Promise<Workspace> => {
-                    const updates: Partial<Workspace> = {};
-                    const isPersonalWorkspace = workspace.id === user.uid;
-                    
-                    // 1. Ensure ownerId is set
-                    if (!workspace.ownerId) {
-                        if (isPersonalWorkspace) {
-                            updates.ownerId = user.uid;
-                        } else {
-                            const userMember = workspace.members?.[user.uid] || workspace.members?.[user.email || ''];
-                            if (userMember?.role === 'owner') {
-                                updates.ownerId = user.uid;
-                            }
-                        }
-                    }
-                    
-                    // 2. Ensure owner is in members map
-                    if (workspace.ownerId && (!workspace.members || !workspace.members[workspace.ownerId])) {
-                        const ownerMember: WorkspaceMember = {
-                            userId: workspace.ownerId,
-                            email: '',
-                            displayName: '',
-                            role: 'owner',
-                            joinedAt: workspace.createdAt || Date.now(),
-                            status: 'accepted'
-                        };
-                        updates.members = {
-                            ...workspace.members,
-                            [workspace.ownerId]: ownerMember
-                        };
-                    }
-                    
-                    // 3. Ensure member roles are not undefined (default to 'viewer')
-                    if (workspace.members) {
-                        let membersChanged = false;
-                        const newMembers = { ...workspace.members };
-                        for (const [key, member] of Object.entries(newMembers)) {
-                            if (!member.role) {
-                                newMembers[key] = { ...member, role: 'viewer' };
-                                membersChanged = true;
-                            }
-                        }
-                        if (membersChanged) {
-                            updates.members = newMembers;
-                        }
-                    }
-                    
-                    if (Object.keys(updates).length > 0) {
-                        const workspaceRef = doc(db, 'workspaces', workspace.id!);
-                        await setDoc(workspaceRef, updates, { merge: true });
-                        return { ...workspace, ...updates };
-                    }
-                    
-                    return workspace;
-                };
-
-                // Helper to check if user is a member of workspace
-                const isUserMember = (workspace: Workspace, userEmail: string): { isMember: boolean; status: string } => {
-                    const members = workspace.members || {};
-                    const memberByUid = members[user.uid];
-                    if (memberByUid) {
-                        return { isMember: true, status: memberByUid.status || 'accepted' };
-                    }
-                    const memberByEmail = members[userEmail];
-                    if (memberByEmail) {
-                        return { isMember: true, status: memberByEmail.status || 'accepted' };
-                    }
-                    return { isMember: false, status: '' };
-                };
-
-                // Helper to add workspace to appropriate list
                 const workspaceIds = new Set<string>();
+
+                // Helper to safely add workspace
                 const addWorkspace = (workspace: Workspace, isPending: boolean) => {
-                    if (!workspace.id) return;
-                    if (workspaceIds.has(workspace.id)) return;
+                    if (!workspace?.id) {
+                        console.warn('[WorkspaceContext] Skipping workspace with no ID:', workspace);
+                        return;
+                    }
+                    if (workspaceIds.has(workspace.id)) {
+                        console.log('[WorkspaceContext] Skipping duplicate workspace:', workspace.id);
+                        return;
+                    }
                     workspaceIds.add(workspace.id);
                     if (isPending) {
-                        pendingLegacyWs.push(workspace);
+                        pendingEmailInvites.push({} as WorkspaceInvite); // placeholder for pending
                     } else {
                         invitedWs.push(workspace);
+                        console.log('[WorkspaceContext] Added workspace:', workspace.id, workspace.name);
                     }
                 };
 
                 // 1. Fetch Owned Workspaces
                 if (userData?.workspaces && userData.workspaces.length > 0) {
+                    console.log('[WorkspaceContext] Fetching owned workspaces:', userData.workspaces);
                     for (const wsId of userData.workspaces) {
-                        const wsDoc = await getDoc(doc(db, 'workspaces', wsId));
-                        if (wsDoc.exists()) {
-                            let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
-                            workspace = await repairWorkspace(workspace);
-                            ownedWs.push(workspace);
-                            if (workspace.id) workspaceIds.add(workspace.id);
+                        try {
+                            const wsDoc = await getDoc(doc(db, 'workspaces', wsId));
+                            if (wsDoc.exists()) {
+                                const workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
+                                ownedWs.push(workspace);
+                                if (workspace.id) workspaceIds.add(workspace.id);
+                                console.log('[WorkspaceContext] Found owned workspace:', workspace.id, workspace.name);
+                            }
+                        } catch (err) {
+                            console.warn('[WorkspaceContext] Failed to fetch owned workspace:', wsId, err);
                         }
                     }
                 }
 
-                // 2. Fetch workspaces from acceptedWorkspaceInvites array
-                if (userData?.acceptedWorkspaceInvites && userData.acceptedWorkspaceInvites.length > 0) {
-                    for (const wsId of userData.acceptedWorkspaceInvites) {
-                        if (workspaceIds.has(wsId)) continue;
-                        const wsDoc = await getDoc(doc(db, 'workspaces', wsId));
-                        if (wsDoc.exists()) {
-                            let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
-                            workspace = await repairWorkspace(workspace);
-                            addWorkspace(workspace, false);
-                        }
-                    }
-                }
-
-                // 3. PRIMARY METHOD: Query ALL workspace_invites by email
-                // This is the most reliable way - we check every workspace the user was ever invited to
-                const userEmail = normalizeEmail(user.email);
+                // 2. PRIMARY METHOD: Query ALL workspace_invites by email
+                // This is the most reliable way to find all workspaces
                 if (userEmail) {
+                    console.log('[WorkspaceContext] Querying workspace_invites for email:', userEmail);
                     try {
-                        // Query ALL invites for this email (single field query, no index needed)
                         const allInvitesQuery = query(
                             collection(db, 'workspace_invites'),
                             where('email', '==', userEmail)
                         );
                         const allInvitesSnap = await getDocs(allInvitesQuery);
                         
-                        // Separate invites by status
-                        const acceptedInvites: WorkspaceInvite[] = [];
-                        allInvitesSnap.docs.forEach(doc => {
-                            const data = doc.data();
-                            if (data.status === 'pending') {
-                                pendingEmailInvites.push({
-                                    id: doc.id,
-                                    ...(data as Omit<WorkspaceInvite, 'id'>),
-                                });
-                            } else if (data.status === 'accepted') {
-                                acceptedInvites.push({
-                                    id: doc.id,
-                                    ...(data as Omit<WorkspaceInvite, 'id'>),
-                                });
-                            }
-                        });
-
-                        // For each accepted invite, add the workspace directly
-                        // The accepted invite is proof the user was accepted - no need to check membership
-                        for (const invite of acceptedInvites) {
-                            if (!invite.workspaceId || workspaceIds.has(invite.workspaceId)) continue;
-                            
-                            try {
-                                const wsDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
-                                if (wsDoc.exists()) {
-                                    let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
-                                    workspace = await repairWorkspace(workspace);
-                                    addWorkspace(workspace, false);
-                                }
-                            } catch (err) {
-                                console.warn(`Failed to fetch workspace ${invite.workspaceId}:`, err);
-                            }
-                        }
-
-                        // Also check workspaces from invites where user might be a member but invite status is unclear
+                        console.log('[WorkspaceContext] Found total invites:', allInvitesSnap.docs.length);
+                        
                         const workspaceIdsFromInvites = new Set<string>();
+                        const pendingInvites: WorkspaceInvite[] = [];
+                        
                         allInvitesSnap.docs.forEach(doc => {
                             const data = doc.data();
                             if (data.workspaceId) {
                                 workspaceIdsFromInvites.add(data.workspaceId);
                             }
+                            if (data.status === 'pending') {
+                                pendingInvites.push({
+                                    id: doc.id,
+                                    ...(data as Omit<WorkspaceInvite, 'id'>),
+                                });
+                            }
                         });
 
+                        console.log('[WorkspaceContext] Workspace IDs from invites:', [...workspaceIdsFromInvites]);
+                        console.log('[WorkspaceContext] Pending invites:', pendingInvites.length);
+
+                        // Fetch each workspace from invites
                         for (const wsId of workspaceIdsFromInvites) {
-                            if (workspaceIds.has(wsId)) continue;
+                            if (workspaceIds.has(wsId)) {
+                                console.log('[WorkspaceContext] Workspace already loaded:', wsId);
+                                continue;
+                            }
                             
                             try {
+                                console.log('[WorkspaceContext] Fetching workspace from invite:', wsId);
                                 const wsDoc = await getDoc(doc(db, 'workspaces', wsId));
                                 if (wsDoc.exists()) {
-                                    let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
+                                    const workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
                                     
-                                    // Check membership directly from workspace document
-                                    const membership = isUserMember(workspace, userEmail);
+                                    // Check if user is a member with accepted status
+                                    const members = workspace.members || {};
+                                    const memberByUid = members[user.uid];
+                                    const memberByEmail = members[userEmail];
+                                    const member = memberByUid || memberByEmail;
                                     
-                                    if (membership.isMember && (membership.status === 'accepted' || membership.status === '')) {
-                                        workspace = await repairWorkspace(workspace);
+                                    console.log('[WorkspaceContext] Workspace members check:', {
+                                        wsId,
+                                        memberByUid: memberByUid?.status,
+                                        memberByEmail: memberByEmail?.status,
+                                        hasMember: !!member
+                                    });
+                                    
+                                    // Add workspace if user is a member (accepted or no status = accepted)
+                                    if (member && (member.status === 'accepted' || !member.status)) {
                                         addWorkspace(workspace, false);
+                                    } else if (!member) {
+                                        // User was invited but not yet added as member - check if invite is accepted
+                                        const inviteDoc = allInvitesSnap.docs.find(d => d.data().workspaceId === wsId);
+                                        if (inviteDoc && inviteDoc.data().status === 'accepted') {
+                                            console.log('[WorkspaceContext] Adding workspace from accepted invite (not yet member):', wsId);
+                                            addWorkspace(workspace, false);
+                                        }
                                     }
+                                } else {
+                                    console.warn('[WorkspaceContext] Workspace document does not exist:', wsId);
                                 }
                             } catch (err) {
-                                console.warn(`Failed to fetch workspace ${wsId}:`, err);
+                                console.warn('[WorkspaceContext] Failed to fetch workspace:', wsId, err);
                             }
                         }
-                    } catch (err) {
-                        console.warn('[WorkspaceContext] Failed to fetch invites:', err);
-                    }
-                }
 
-                // 4. Fallback: Query by Membership (requires Firestore index, may fail)
-                try {
-                    const invitesQuery = query(
-                        collection(db, 'workspaces'),
-                        where(`members.${user.uid}`, '!=', null)
-                    );
-                    const invitesSnap = await getDocs(invitesQuery);
-                    for (const wsDoc of invitesSnap.docs) {
-                        let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
-                        if (!workspace.id) continue;
-                        if (workspaceIds.has(workspace.id)) continue;
-
-                        const member = workspace.members?.[user.uid];
-                        if (!member) continue;
-
-                        const hasAcceptedFlag = Boolean(workspace.id && acceptedInviteIds.has(workspace.id));
-                        const isAccepted = member.status === 'accepted' || !member.status || hasAcceptedFlag;
-
-                        workspace = await repairWorkspace(workspace);
-                        addWorkspace(workspace, !isAccepted);
-                    }
-                } catch (idxError) {
-                    // Index may not exist, ignore
-                }
-
-                // 5. Cleanup: Remove duplicate invites (same email + workspace with superseded/revoked status)
-                // This runs once per session to clean up the database
-                if (userEmail) {
-                    try {
-                        const allInvitesQuery = query(
-                            collection(db, 'workspace_invites'),
-                            where('email', '==', userEmail)
-                        );
-                        const allInvitesSnap = await getDocs(allInvitesQuery);
-                        const invitesByWorkspace = new Map<string, { id: string; status: string; createdAt: number }[]>();
+                        // Set pending invites
+                        pendingEmailInvites.push(...pendingInvites);
                         
-                        // Group invites by workspaceId
-                        allInvitesSnap.docs.forEach((inviteDoc) => {
-                            const data = inviteDoc.data();
-                            const workspaceId = data.workspaceId;
-                            if (!workspaceId) return;
-                            if (!invitesByWorkspace.has(workspaceId)) {
-                                invitesByWorkspace.set(workspaceId, []);
-                            }
-                            invitesByWorkspace.get(workspaceId)!.push({
-                                id: inviteDoc.id,
-                                status: data.status,
-                                createdAt: data.createdAt || 0
-                            });
-                        });
-
-                        // For each workspace, keep only the most recent invite (accepted > pending > others)
-                        const batch = writeBatch(db);
-                        let cleanupCount = 0;
-                        invitesByWorkspace.forEach((invites) => {
-                            const accepted = invites.filter(i => i.status === 'accepted');
-                            const pending = invites.filter(i => i.status === 'pending');
-                            
-                            // If accepted exists, remove all others
-                            if (accepted.length > 0) {
-                                const others = invites.filter(i => i.status !== 'accepted');
-                                others.forEach(i => {
-                                    batch.delete(doc(db, 'workspace_invites', i.id));
-                                    cleanupCount++;
-                                });
-                            }
-                            // If pending exists, keep only the most recent one
-                            else if (pending.length > 1) {
-                                pending.sort((a, b) => b.createdAt - a.createdAt);
-                                pending.slice(1).forEach(i => {
-                                    batch.delete(doc(db, 'workspace_invites', i.id));
-                                    cleanupCount++;
-                                });
-                            }
-                            // Remove all superseded/revoked
-                            invites.filter(i => i.status === 'superseded' || i.status === 'revoked').forEach(i => {
-                                batch.delete(doc(db, 'workspace_invites', i.id));
-                                cleanupCount++;
-                            });
-                        });
-
-                        if (cleanupCount > 0) {
-                            await batch.commit();
-                            console.log(`[WorkspaceContext] Cleaned up ${cleanupCount} duplicate invites`);
-                        }
                     } catch (err) {
-                        console.warn('[WorkspaceContext] Failed to cleanup duplicate invites:', err);
+                        console.error('[WorkspaceContext] Failed to query workspace_invites:', err);
                     }
                 }
+
+                // 3. Fallback: Query by acceptedWorkspaceInvites array
+                if (userData?.acceptedWorkspaceInvites && userData.acceptedWorkspaceInvites.length > 0) {
+                    console.log('[WorkspaceContext] Fetching from acceptedWorkspaceInvites:', userData.acceptedWorkspaceInvites);
+                    for (const wsId of userData.acceptedWorkspaceInvites) {
+                        if (workspaceIds.has(wsId)) continue;
+                        try {
+                            const wsDoc = await getDoc(doc(db, 'workspaces', wsId));
+                            if (wsDoc.exists()) {
+                                const workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
+                                addWorkspace(workspace, false);
+                            }
+                        } catch (err) {
+                            console.warn('[WorkspaceContext] Failed to fetch workspace from acceptedWorkspaceInvites:', wsId, err);
+                        }
+                    }
+                }
+
+                console.log('[WorkspaceContext] ===== WORKSPACE LOADING COMPLETE =====');
+                console.log('[WorkspaceContext] Owned:', ownedWs.length, ownedWs.map(w => w.name));
+                console.log('[WorkspaceContext] Invited:', invitedWs.length, invitedWs.map(w => w.name));
+                console.log('[WorkspaceContext] Pending:', pendingEmailInvites.length);
+                console.log('[WorkspaceContext] All workspace IDs:', [...workspaceIds]);
 
                 setWorkspaces(ownedWs);
                 setInvitedWorkspaces(invitedWs);
-                setPendingLegacyInvitedWorkspaces(pendingLegacyWs);
                 setPendingWorkspaceInvites(pendingEmailInvites);
 
                 const lastActive = userData?.lastActiveWorkspace;
