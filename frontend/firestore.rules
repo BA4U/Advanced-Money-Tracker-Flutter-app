@@ -36,12 +36,9 @@ service cloud.firestore {
 
     // Helper: Check if signed-in user can create invites for a workspace
     function canInviteForWorkspace(workspaceId) {
-      // Primary: owner/admin with accepted access
-      if (hasWorkspaceAccess(workspaceId, 'admin')) return true;
-
-      // Fallback: workspace doc may be missing ownerId (legacy). Allow if workspaceId
-      // is clearly tied to the inviter (personal or derived id pattern).
-      return workspaceId == request.auth.uid || workspaceId.matches('^' + request.auth.uid + '(_.*)?$');
+      let isAdminOrOwner = hasWorkspaceAccess(workspaceId, 'admin');
+      let isPersonalOrDerived = workspaceId == request.auth.uid || workspaceId.matches('^' + request.auth.uid + '(_.*)?$');
+      return isAdminOrOwner || isPersonalOrDerived;
     }
 
     // Helper: Invite recipient can add only their own member record from a pending invite
@@ -212,6 +209,9 @@ service cloud.firestore {
       allow update: if isSignedIn() && (
                     (
                       (resource.data.ownerId == request.auth.uid || isLegacyOwnerMember(resource.data))
+                      && request.resource.data.ownerId == resource.data.ownerId
+                    ) || (
+                      hasWorkspaceAccess(workspaceId, 'admin')
                       && request.resource.data.ownerId == resource.data.ownerId
                     ) || (
                       resource.data.ownerId == null
