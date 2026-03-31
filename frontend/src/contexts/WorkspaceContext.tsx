@@ -258,7 +258,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                         );
                         const allInvitesSnap = await getDocs(allInvitesQuery);
                         
-                        // Process each invite
+                        // Separate invites by status
+                        const acceptedInvites: WorkspaceInvite[] = [];
                         allInvitesSnap.docs.forEach(doc => {
                             const data = doc.data();
                             if (data.status === 'pending') {
@@ -266,10 +267,32 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                                     id: doc.id,
                                     ...(data as Omit<WorkspaceInvite, 'id'>),
                                 });
+                            } else if (data.status === 'accepted') {
+                                acceptedInvites.push({
+                                    id: doc.id,
+                                    ...(data as Omit<WorkspaceInvite, 'id'>),
+                                });
                             }
                         });
 
-                        // Get unique workspace IDs from invites
+                        // For each accepted invite, add the workspace directly
+                        // The accepted invite is proof the user was accepted - no need to check membership
+                        for (const invite of acceptedInvites) {
+                            if (!invite.workspaceId || workspaceIds.has(invite.workspaceId)) continue;
+                            
+                            try {
+                                const wsDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
+                                if (wsDoc.exists()) {
+                                    let workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
+                                    workspace = await repairWorkspace(workspace);
+                                    addWorkspace(workspace, false);
+                                }
+                            } catch (err) {
+                                console.warn(`Failed to fetch workspace ${invite.workspaceId}:`, err);
+                            }
+                        }
+
+                        // Also check workspaces from invites where user might be a member but invite status is unclear
                         const workspaceIdsFromInvites = new Set<string>();
                         allInvitesSnap.docs.forEach(doc => {
                             const data = doc.data();
@@ -278,7 +301,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                             }
                         });
 
-                        // For each unique workspace, check if user is a member
                         for (const wsId of workspaceIdsFromInvites) {
                             if (workspaceIds.has(wsId)) continue;
                             
@@ -294,7 +316,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                                         workspace = await repairWorkspace(workspace);
                                         addWorkspace(workspace, false);
                                     }
-                                    // If not a member yet, the invite is still pending - don't add to workspace list
                                 }
                             } catch (err) {
                                 console.warn(`Failed to fetch workspace ${wsId}:`, err);
@@ -801,9 +822,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             // Use a batch write so all three updates succeed or fail together.
             const batch = writeBatch(db);
 
+            // First, fetch current workspace to preserve existing members
+            const currentWorkspaceDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
+            const currentWorkspace = currentWorkspaceDoc.exists() ? currentWorkspaceDoc.data() : {};
+            const currentMembers = currentWorkspace.members || {};
+
             // 1. Add member to workspace (merge preserves existing members)
             batch.set(doc(db, 'workspaces', invite.workspaceId), {
-                members: { [user.uid]: member }
+                members: { ...currentMembers, [user.uid]: member }
             }, { merge: true });
 
             // 2. Mark invite as accepted
