@@ -313,6 +313,71 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                     // console.warn('[WorkspaceContext] Membership query failed (likely missing index):', idxError);
                 }
 
+                // 5. Cleanup: Remove duplicate invites (same email + workspace with superseded/revoked status)
+                // This runs once per session to clean up the database
+                if (userEmail) {
+                    try {
+                        const allInvitesQuery = query(
+                            collection(db, 'workspace_invites'),
+                            where('email', '==', userEmail)
+                        );
+                        const allInvitesSnap = await getDocs(allInvitesQuery);
+                        const invitesByWorkspace = new Map<string, { id: string; status: string; createdAt: number }[]>();
+                        
+                        // Group invites by workspaceId
+                        allInvitesSnap.docs.forEach((inviteDoc) => {
+                            const data = inviteDoc.data();
+                            const workspaceId = data.workspaceId;
+                            if (!workspaceId) return;
+                            if (!invitesByWorkspace.has(workspaceId)) {
+                                invitesByWorkspace.set(workspaceId, []);
+                            }
+                            invitesByWorkspace.get(workspaceId)!.push({
+                                id: inviteDoc.id,
+                                status: data.status,
+                                createdAt: data.createdAt || 0
+                            });
+                        });
+
+                        // For each workspace, keep only the most recent invite (accepted > pending > others)
+                        const batch = writeBatch(db);
+                        let cleanupCount = 0;
+                        invitesByWorkspace.forEach((invites) => {
+                            const accepted = invites.filter(i => i.status === 'accepted');
+                            const pending = invites.filter(i => i.status === 'pending');
+                            
+                            // If accepted exists, remove all others
+                            if (accepted.length > 0) {
+                                const others = invites.filter(i => i.status !== 'accepted');
+                                others.forEach(i => {
+                                    batch.delete(doc(db, 'workspace_invites', i.id));
+                                    cleanupCount++;
+                                });
+                            }
+                            // If pending exists, keep only the most recent one
+                            else if (pending.length > 1) {
+                                pending.sort((a, b) => b.createdAt - a.createdAt);
+                                pending.slice(1).forEach(i => {
+                                    batch.delete(doc(db, 'workspace_invites', i.id));
+                                    cleanupCount++;
+                                });
+                            }
+                            // Remove all superseded/revoked
+                            invites.filter(i => i.status === 'superseded' || i.status === 'revoked').forEach(i => {
+                                batch.delete(doc(db, 'workspace_invites', i.id));
+                                cleanupCount++;
+                            });
+                        });
+
+                        if (cleanupCount > 0) {
+                            await batch.commit();
+                            console.log(`[WorkspaceContext] Cleaned up ${cleanupCount} duplicate invites`);
+                        }
+                    } catch (err) {
+                        console.warn('[WorkspaceContext] Failed to cleanup duplicate invites:', err);
+                    }
+                }
+
                 setWorkspaces(ownedWs);
                 setInvitedWorkspaces(invitedWs);
                 setPendingLegacyInvitedWorkspaces(pendingLegacyWs);
