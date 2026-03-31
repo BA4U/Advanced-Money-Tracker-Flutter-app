@@ -154,14 +154,20 @@
 .loans-hero-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 1.5rem;
+    gap: var(--grid-gap);
+}
+
+@media (min-width: 768px) {
+    .loans-hero-grid {
+        gap: var(--grid-gap-desktop);
+    }
 }
 
 .loans-hero-card {
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid var(--color-border-subtle);
     border-radius: 16px;
-    padding: 1.25rem;
+    padding: var(--card-padding);
     transition: all 0.3s ease;
 }
 
@@ -229,11 +235,11 @@
 
     .loans-hero-grid {
         grid-template-columns: 1fr;
-        gap: 1rem;
+        gap: var(--grid-gap);
     }
 
     .loans-hero-card {
-        padding: 1rem;
+        padding: var(--card-padding);
     }
 
     .loans-hero-card-value {
@@ -251,7 +257,13 @@
 }
 
 .loans-summary-card {
-    padding: var(--spacing-lg);
+    padding: var(--card-padding);
+}
+
+@media (min-width: 768px) {
+    .loans-summary-card {
+        padding: var(--card-padding-desktop);
+    }
 }
 
 .loans-summary-head {
@@ -322,7 +334,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--spacing-lg);
+    padding: var(--card-padding);
+}
+
+@media (min-width: 768px) {
+    .loan-card {
+        padding: var(--card-padding-desktop);
+    }
 }
 
 .loan-info {

@@ -47,7 +47,7 @@
     }
 
     .main-grid {
-        gap: 0.75rem;
+        gap: var(--grid-gap);
     }
 
     /* Android phone specific fixes */
@@ -206,12 +206,12 @@
 }
 
 .breakdown-card {
-    padding: 1.5rem;
+    padding: var(--card-padding);
 }
 
 @media (min-width: 768px) {
     .breakdown-card {
-        padding: 2rem;
+        padding: var(--card-padding-desktop);
     }
 }
 
@@ -285,9 +285,15 @@
 .main-grid {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: var(--grid-gap);
     margin-top: 2rem;
     width: 100%;
+}
+
+@media (min-width: 768px) {
+    .main-grid {
+        gap: var(--grid-gap-desktop);
+    }
 }
 
 .goals-widget-full {
@@ -302,7 +308,7 @@
 .activity-section {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: var(--grid-gap);
 }
 
 .activity-section .section-header {
@@ -312,14 +318,14 @@
 @media (min-width: 768px) {
 
     .activity-section {
-        gap: 1.5rem;
+        gap: var(--grid-gap-desktop);
     }
 }
 
 .transaction-list {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--grid-gap);
 }
 
 .transaction-item {
@@ -516,7 +522,7 @@
 
     .main-grid {
         grid-template-columns: 1fr;
-        gap: 1rem;
+        gap: var(--grid-gap);
     }
 
     .balance-amount {

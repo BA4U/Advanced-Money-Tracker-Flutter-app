@@ -187,6 +187,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
                 const userEmail = normalizeEmail(user.email);
                 let pendingEmailInvites: WorkspaceInvite[] = [];
+                let acceptedEmailInvites: WorkspaceInvite[] = [];
                 if (userEmail) {
                     const pendingInviteQuery = query(
                         collection(db, 'workspace_invites'),
@@ -198,6 +199,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                         id: inviteDoc.id,
                         ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
                     }));
+
+                    // Also fetch accepted invitations to ensure completeness
+                    const acceptedInviteQuery = query(
+                        collection(db, 'workspace_invites'),
+                        where('email', '==', userEmail),
+                        where('status', '==', 'accepted')
+                    );
+                    const acceptedInviteSnap = await getDocs(acceptedInviteQuery);
+                    acceptedEmailInvites = acceptedInviteSnap.docs.map((inviteDoc) => ({
+                        id: inviteDoc.id,
+                        ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
+                    }));
+
+                    // Merge accepted invitation workspaces into invitedWs if not already present
+                    const existingIds = new Set([
+                        ...ownedWs.map(w => w.id),
+                        ...invitedWs.map(w => w.id)
+                    ]);
+                    for (const invite of acceptedEmailInvites) {
+                        if (existingIds.has(invite.workspaceId)) continue;
+                        try {
+                            const wsDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
+                            if (wsDoc.exists()) {
+                                const workspace = { id: wsDoc.id, ...wsDoc.data() } as Workspace;
+                                invitedWs.push(workspace);
+                                existingIds.add(invite.workspaceId);
+                            }
+                        } catch (err) {
+                            console.warn(`Failed to fetch workspace ${invite.workspaceId}:`, err);
+                        }
+                    }
                 }
 
                 setWorkspaces(ownedWs);

@@ -1,13 +1,19 @@
 .card {
     background-color: var(--color-surface);
     border-radius: var(--radius-lg);
-    padding: var(--spacing-lg);
+    padding: var(--card-padding);
     box-shadow: var(--shadow-card);
     position: relative;
     overflow: hidden;
     transition: transform 0.2s ease, box-shadow 0.2s ease;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     /* Subtle top light source */
+}
+
+@media (min-width: 768px) {
+    .card {
+        padding: var(--card-padding-desktop);
+    }
 }
 
 /* Glassmorphism Variant */
