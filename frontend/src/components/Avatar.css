@@ -1,0 +1,105 @@
+/* Avatar Component Styles */
+.avatar {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.avatar-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+.avatar-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, var(--color-primary), #007bbd);
+    color: white;
+    font-weight: 700;
+    border-radius: 50%;
+}
+
+/* Avatar Sizes */
+.avatar-sm {
+    width: 28px;
+    height: 28px;
+}
+
+.avatar-md {
+    width: 38px;
+    height: 38px;
+}
+
+.avatar-lg {
+    width: 48px;
+    height: 48px;
+}
+
+/* Status Indicator */
+.avatar-status {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid var(--color-background, #030712);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
+    transition: background-color 0.2s;
+}
+
+.avatar-sm .avatar-status {
+    width: 8px;
+    height: 8px;
+    border-width: 1.5px;
+}
+
+.avatar-lg .avatar-status {
+    width: 12px;
+    height: 12px;
+    border-width: 2.5px;
+}
+
+/* Status Colors */
+.avatar-status-online {
+    background-color: #10B981;
+}
+
+.avatar-status-offline {
+    background-color: #6B7280;
+    opacity: 0.6;
+}
+
+.avatar-status-away {
+    background-color: #F59E0B;
+}
+
+/* Avatar Group (for showing multiple users) */
+.avatar-group {
+    display: flex;
+    align-items: center;
+}
+
+.avatar-group .avatar {
+    margin-left: -8px;
+    border: 2px solid var(--color-background, #030712);
+    transition: transform 0.2s, z-index 0.2s;
+}
+
+.avatar-group .avatar:first-child {
+    margin-left: 0;
+}
+
+.avatar-group .avatar:hover {
+    transform: translateY(-2px);
+    z-index: 10;
+}
