@@ -34,7 +34,8 @@ export function Settings() {
         resendInvitation,
         updateInvitation,
         cancelInvitation,
-        removeMember
+        removeMember,
+        updateMemberRole
     } = useWorkspace();
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
@@ -621,8 +622,8 @@ export function Settings() {
                                         <span>{activeWorkspace?.name || 'Personal Workspace'}</span>
                                     </div>
                                     <div className="role-badge">
-                                        {getRoleIcon(currentUserRole || 'viewer')}
-                                        <span>{getRoleLabel(currentUserRole || 'viewer')}</span>
+                                        {getRoleIcon(currentUserRole || 'owner')}
+                                        <span>{getRoleLabel(currentUserRole || 'owner')}</span>
                                     </div>
                                 </div>
                                 <p className="section-description" style={{ marginBottom: 0 }}>
@@ -657,7 +658,7 @@ export function Settings() {
                                     <div>
                                         <strong>Invites are restricted</strong>
                                         <div className="permission-subtext">
-                                            You are a {getRoleLabel(currentUserRole || 'viewer')}. Ask an admin to invite teammates.
+                                            You are a {getRoleLabel(currentUserRole || 'owner')}. Ask an admin to invite teammates.
                                         </div>
                                     </div>
                                 </div>
@@ -744,12 +745,35 @@ export function Settings() {
                                                         <span className="member-email-sub">{member.email}</span>
                                                     </div>
                                                     <div className="member-role-area">
-                                                        <span className={`role-badge-pill role-${member.role}`}>
-                                                            {getRoleIcon(member.role)}
-                                                            {getRoleLabel(member.role)}
-                                                        </span>
+                                                        {canInviteMembers && member.role !== 'owner' && uid !== user?.uid ? (
+                                                            <select
+                                                                className="role-select-dropdown"
+                                                                value={member.role || 'viewer'}
+                                                                onChange={async (e) => {
+                                                                    const newRole = e.target.value as 'admin' | 'editor' | 'viewer' | 'commenter';
+                                                                    if (!activeWorkspace.id) return;
+                                                                    try {
+                                                                        await updateMemberRole(activeWorkspace.id, uid, newRole);
+                                                                        showToast(`Role updated to ${getRoleLabel(newRole)}`, 'success');
+                                                                    } catch (error) {
+                                                                        const msg = error instanceof Error ? error.message : 'Failed to update role';
+                                                                        showToast(msg, 'error');
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <option value="admin">Admin</option>
+                                                                <option value="editor">Editor</option>
+                                                                <option value="viewer">Viewer</option>
+                                                                <option value="commenter">Commenter</option>
+                                                            </select>
+                                                        ) : (
+                                                            <span className={`role-badge-pill role-${member.role}`}>
+                                                                {getRoleIcon(member.role)}
+                                                                {getRoleLabel(member.role)}
+                                                            </span>
+                                                        )}
                                                     </div>
-                                                    {canInviteMembers && member.role !== 'owner' && (
+                                                    {canInviteMembers && member.role !== 'owner' && uid !== user?.uid && (
                                                         <button
                                                             className="action-icon-btn delete"
                                                             title="Remove Member"
