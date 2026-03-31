@@ -10,10 +10,7 @@
     position: fixed;
     inset: 0;
     z-index: 1990;
-    /* Just below the menu */
-    background: rgba(0, 0, 0, 0.4);
-    -webkit-backdrop-filter: blur(2px);
-    backdrop-filter: blur(2px);
+    background: transparent;
 }
 
 /* No-switch state (single workspace) */
@@ -382,16 +379,17 @@
 
     .workspace-menu {
         position: fixed;
-        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
-        right: 16px;
-        left: 16px;
+        top: 70px;
+        right: 12px;
+        left: 12px;
         width: auto;
-        z-index: 10000;
+        z-index: 10001;
         border-radius: 16px;
-        box-shadow: 0 -4px 40px rgba(0, 0, 0, 0.8);
+        box-shadow: 0 8px 40px rgba(0, 0, 0, 0.9);
         background: #0d111b;
         border: 1px solid rgba(255, 255, 255, 0.15);
         max-height: 70vh;
+        overflow-y: auto;
     }
     
     .workspace-menu-header {

@@ -215,7 +215,18 @@ service cloud.firestore {
     
     // Workspaces collection
     match /workspaces/{workspaceId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'viewer');
+      allow read: if isSignedIn() && (
+                    // Personal workspace
+                    workspaceId == request.auth.uid ||
+                    // Owner
+                    resource.data.ownerId == request.auth.uid ||
+                    // Member by UID
+                    (resource.data.members != null && request.auth.uid in resource.data.members) ||
+                    // Member by email
+                    (resource.data.members != null && request.auth.token.email != null && request.auth.token.email in resource.data.members) ||
+                    // Legacy: workspace ID matches user UID pattern
+                    workspaceId.matches('^' + request.auth.uid + '(_.*)?$')
+                  );
       allow create: if isSignedIn() && workspaceId == request.auth.uid;
       allow update: if isSignedIn() && (
                     (
