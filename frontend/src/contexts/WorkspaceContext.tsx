@@ -127,6 +127,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             try {
                 const userDoc = await getDoc(doc(db, 'users', user.uid));
                 const userData = userDoc.data();
+                console.log('[WorkspaceContext] User data loaded:', { uid: user.uid, email: user.email, workspaces: userData?.workspaces, acceptedInvites: userData?.acceptedWorkspaceInvites });
                 const acceptedInviteIds = new Set<string>(
                     Array.isArray(userData?.acceptedWorkspaceInvites) ? userData.acceptedWorkspaceInvites : []
                 );
@@ -229,6 +230,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 let pendingEmailInvites: WorkspaceInvite[] = [];
                 let acceptedEmailInvites: WorkspaceInvite[] = [];
                 if (userEmail) {
+                    console.log('[WorkspaceContext] Loading workspaces for email:', userEmail);
+                    
                     // Fetch pending invites
                     try {
                         const pendingInviteQuery = query(
@@ -241,6 +244,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                             id: inviteDoc.id,
                             ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
                         }));
+                        console.log('[WorkspaceContext] Found pending invites:', pendingEmailInvites.length);
                     } catch (err) {
                         console.warn('[WorkspaceContext] Failed to fetch pending invites:', err);
                     }
@@ -257,6 +261,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                             id: inviteDoc.id,
                             ...(inviteDoc.data() as Omit<WorkspaceInvite, 'id'>),
                         }));
+                        console.log('[WorkspaceContext] Found accepted invites:', acceptedEmailInvites.length, acceptedEmailInvites.map(i => ({ wsId: i.workspaceId, status: i.status })));
                     } catch (err) {
                         console.warn('[WorkspaceContext] Failed to fetch accepted invites:', err);
                     }
@@ -266,8 +271,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                         ...ownedWs.map(w => w.id),
                         ...invitedWs.map(w => w.id)
                     ]);
+                    console.log('[WorkspaceContext] Existing workspace IDs before accepted merge:', [...existingIds]);
                     for (const invite of acceptedEmailInvites) {
-                        if (existingIds.has(invite.workspaceId)) continue;
+                        if (existingIds.has(invite.workspaceId)) {
+                            console.log('[WorkspaceContext] Skipping already-present workspace:', invite.workspaceId);
+                            continue;
+                        }
                         try {
                             const wsDoc = await getDoc(doc(db, 'workspaces', invite.workspaceId));
                             if (wsDoc.exists()) {
@@ -275,11 +284,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                                 workspace = await repairWorkspace(workspace);
                                 invitedWs.push(workspace);
                                 existingIds.add(invite.workspaceId);
+                                console.log('[WorkspaceContext] Added workspace from accepted invite:', invite.workspaceId, workspace.name);
+                            } else {
+                                console.warn('[WorkspaceContext] Workspace document does not exist:', invite.workspaceId);
                             }
                         } catch (err) {
                             console.warn(`Failed to fetch workspace ${invite.workspaceId}:`, err);
                         }
                     }
+                    console.log('[WorkspaceContext] Final invited workspaces:', invitedWs.map(w => ({ id: w.id, name: w.name })));
                 }
 
                 // 4. Fallback: Query by Membership (Legacy/Safety)
