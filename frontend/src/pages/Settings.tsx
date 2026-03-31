@@ -50,6 +50,7 @@ export function Settings() {
     const [showInviteModal, setShowInviteModal] = useState(false);
     const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(null);
     const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
+    const [categoryTypesLoading, setCategoryTypesLoading] = useState(true);
     const [showAddCategoryType, setShowAddCategoryType] = useState(false);
     const [editingCategoryTypeId, setEditingCategoryTypeId] = useState<string | null>(null);
     const [newCategoryTypeName, setNewCategoryTypeName] = useState('');
@@ -101,14 +102,40 @@ export function Settings() {
 
     useEffect(() => {
         if (!user) return;
-        const workspaceId = activeWorkspace?.id || user.uid;
-        initializeCategoryTypes(workspaceId).then(() => {
-            const unsubscribe = subscribeToCategoryTypes(workspaceId, (types) => {
-                setCategoryTypes(types);
-            });
-            return () => unsubscribe();
-        });
-    }, [user, activeWorkspace?.id]);
+        let cancelled = false;
+        let unsubscribe: (() => void) | undefined;
+        
+        setCategoryTypesLoading(true);
+        
+        const setupCategories = async () => {
+            try {
+                // First, initialize default categories if they don't exist
+                await initializeCategoryTypes(user.uid);
+                
+                if (cancelled) return;
+                
+                // Then set up real-time subscription
+                unsubscribe = subscribeToCategoryTypes(user.uid, (types) => {
+                    if (cancelled) return;
+                    console.log('[Settings] Received category types:', types.length, types);
+                    setCategoryTypes(types);
+                    setCategoryTypesLoading(false);
+                });
+            } catch (error) {
+                console.error('[Settings] Failed to setup categories:', error);
+                if (!cancelled) {
+                    setCategoryTypesLoading(false);
+                }
+            }
+        };
+        
+        setupCategories();
+        
+        return () => {
+            cancelled = true;
+            if (unsubscribe) unsubscribe();
+        };
+    }, [user]);
 
     const handleAddCategoryType = async () => {
         if (!newCategoryTypeName.trim() || !user) return;
@@ -855,91 +882,103 @@ export function Settings() {
                             <div className="category-types-list">
                                 <div className="category-type-group">
                                     <h4>Expense Categories</h4>
-                                    {categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
-                                        const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
-                                        return (
-                                            <div key={catType.id} className="category-type-item">
-                                                {editingCategoryTypeId === catType.id ? (
-                                                    <div className="category-type-edit">
-                                                        <Input
-                                                            value={editName}
-                                                            onChange={(e) => setEditName(e.target.value)}
-                                                            className="field-input"
-                                                            autoFocus
-                                                        />
-                                                        <div className="edit-actions">
-                                                            <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                                <CheckIcon size={14} />
-                                                            </button>
-                                                            <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                                <X size={14} />
-                                                            </button>
+                                    {categoryTypesLoading ? (
+                                        <p className="text-muted">Loading categories...</p>
+                                    ) : categoryTypes.filter(c => c.transactionType === 'expense').length === 0 ? (
+                                        <p className="text-muted">No expense categories found. Default categories will be created automatically.</p>
+                                    ) : (
+                                        categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
+                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
+                                            return (
+                                                <div key={catType.id} className="category-type-item">
+                                                    {editingCategoryTypeId === catType.id ? (
+                                                        <div className="category-type-edit">
+                                                            <Input
+                                                                value={editName}
+                                                                onChange={(e) => setEditName(e.target.value)}
+                                                                className="field-input"
+                                                                autoFocus
+                                                            />
+                                                            <div className="edit-actions">
+                                                                <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
+                                                                    <CheckIcon size={14} />
+                                                                </button>
+                                                                <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
+                                                                    <X size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                ) : (
-                                                    <div className="category-row">
-                                                        <div className="category-type-info">
-                                                            <span className="category-type-icon">{catInfo.icon}</span>
-                                                            <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                            <span className="category-type-name">{catType.name}</span>
+                                                    ) : (
+                                                        <div className="category-row">
+                                                            <div className="category-type-info">
+                                                                <span className="category-type-icon">{catInfo.icon}</span>
+                                                                <span className="category-type-color" style={{ backgroundColor: catType.color }} />
+                                                                <span className="category-type-name">{catType.name}</span>
+                                                            </div>
+                                                            <div className="category-type-actions">
+                                                                <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
+                                                                    <Edit size={14} />
+                                                                </button>
+                                                                <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
+                                                                    <Trash2 size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                        <div className="category-type-actions">
-                                                            <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                                <Edit size={14} />
-                                                            </button>
-                                                            <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                                <Trash2 size={14} />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
                                 </div>
                                 <div className="category-type-group">
                                     <h4>Income Categories</h4>
-                                    {categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
-                                        const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
-                                        return (
-                                            <div key={catType.id} className="category-type-item">
-                                                {editingCategoryTypeId === catType.id ? (
-                                                    <div className="category-type-edit">
-                                                        <Input
-                                                            value={editName}
-                                                            onChange={(e) => setEditName(e.target.value)}
-                                                            className="field-input"
-                                                            autoFocus
-                                                        />
-                                                        <div className="edit-actions">
-                                                            <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                                <CheckIcon size={14} />
-                                                            </button>
-                                                            <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                                <X size={14} />
-                                                            </button>
+                                    {categoryTypesLoading ? (
+                                        <p className="text-muted">Loading categories...</p>
+                                    ) : categoryTypes.filter(c => c.transactionType === 'income').length === 0 ? (
+                                        <p className="text-muted">No income categories found. Default categories will be created automatically.</p>
+                                    ) : (
+                                        categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
+                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
+                                            return (
+                                                <div key={catType.id} className="category-type-item">
+                                                    {editingCategoryTypeId === catType.id ? (
+                                                        <div className="category-type-edit">
+                                                            <Input
+                                                                value={editName}
+                                                                onChange={(e) => setEditName(e.target.value)}
+                                                                className="field-input"
+                                                                autoFocus
+                                                            />
+                                                            <div className="edit-actions">
+                                                                <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
+                                                                    <CheckIcon size={14} />
+                                                                </button>
+                                                                <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
+                                                                    <X size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                ) : (
-                                                    <div className="category-row">
-                                                        <div className="category-type-info">
-                                                            <span className="category-type-icon">{catInfo.icon}</span>
-                                                            <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                            <span className="category-type-name">{catType.name}</span>
+                                                    ) : (
+                                                        <div className="category-row">
+                                                            <div className="category-type-info">
+                                                                <span className="category-type-icon">{catInfo.icon}</span>
+                                                                <span className="category-type-color" style={{ backgroundColor: catType.color }} />
+                                                                <span className="category-type-name">{catType.name}</span>
+                                                            </div>
+                                                            <div className="category-type-actions">
+                                                                <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
+                                                                    <Edit size={14} />
+                                                                </button>
+                                                                <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
+                                                                    <Trash2 size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                        <div className="category-type-actions">
-                                                            <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                                <Edit size={14} />
-                                                            </button>
-                                                            <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                                <Trash2 size={14} />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )
-                                    })}
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
                                 </div>
                             </div>
 
