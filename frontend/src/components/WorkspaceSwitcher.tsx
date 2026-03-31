@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
-import { ChevronDown, Check, Building2, User } from 'lucide-react';
+import { ChevronDown, Check, Building2, User, Users } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import './WorkspaceSwitcher.css';
 
@@ -30,7 +30,7 @@ export function WorkspaceSwitcher() {
 
     // Ensure personal workspace is always available
     const personalWorkspace = user
-        ? { id: user.uid, name: 'Personal Workspace', ownerId: user.uid, members: {} as any }
+        ? { id: user.uid, name: 'Personal Workspace', ownerId: user.uid, members: { [user.uid]: { userId: user.uid, email: user.email || '', displayName: user.displayName || '', role: 'owner' as const, joinedAt: Date.now(), status: 'accepted' } } }
         : null;
 
     const mergedWorkspaces = (() => {
@@ -74,6 +74,11 @@ export function WorkspaceSwitcher() {
         return role.charAt(0).toUpperCase() + role.slice(1);
     };
 
+    const getMemberCount = (ws: { members?: Record<string, { status?: string }> }) => {
+        if (!ws.members) return 1;
+        return Object.values(ws.members).filter(m => m.status !== 'pending').length;
+    };
+
     const getWorkspaceSubtext = (ws: { ownerId: string; id?: string; members: Record<string, { role?: string; invitedByName?: string }> }) => {
         if (isPersonalWorkspace(ws)) return 'Your personal space';
         const role = getWorkspaceRoleLabel(ws);
@@ -112,14 +117,15 @@ export function WorkspaceSwitcher() {
                     <div className="workspace-list-scroll">
                         {mergedWorkspaces.map(ws => {
                             const isPendingInvitation = invitedWorkspaces.some(inv => inv.id === ws.id);
+                            const memberCount = getMemberCount(ws);
+                            const isPersonal = isPersonalWorkspace(ws);
+                            
                             return (
                                 <button
                                     key={ws.id}
                                     className={`workspace-menu-item ${ws.id === activeWorkspace?.id ? 'active' : ''} ${isPendingInvitation ? 'pending' : ''}`}
                                     onClick={() => {
                                         if (isPendingInvitation) {
-                                            // For pending invitations, we might want to show accept button
-                                            // but for now just switch
                                             switchWorkspace(ws.id || '');
                                         } else {
                                             switchWorkspace(ws.id || '');
@@ -128,11 +134,17 @@ export function WorkspaceSwitcher() {
                                     }}
                                 >
                                     <div className="workspace-icon">
-                                        {isPersonalWorkspace(ws) ? <User size={18} /> : <Building2 size={18} />}
+                                        {isPersonal ? <User size={18} /> : <Building2 size={18} />}
                                     </div>
                                     <div className="workspace-info" title={ws.name}>
                                         <span className="workspace-name">{getWorkspaceDisplayName(ws)}</span>
-                                        <span className="workspace-role">{getWorkspaceSubtext(ws)}</span>
+                                        <div className="workspace-meta">
+                                            <span className="workspace-role">{getWorkspaceSubtext(ws)}</span>
+                                            <span className="workspace-members">
+                                                <Users size={12} />
+                                                {memberCount}
+                                            </span>
+                                        </div>
                                         {isPendingInvitation && (
                                             <span className="workspace-pending-badge">Invitation Pending</span>
                                         )}

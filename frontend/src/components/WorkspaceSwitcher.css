@@ -216,11 +216,25 @@
 .workspace-role {
     font-size: 0.75rem;
     color: rgba(255, 255, 255, 0.6);
-    /* Brighter muted color */
     text-transform: capitalize;
     display: flex;
     align-items: center;
     gap: 4px;
+}
+
+.workspace-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.workspace-members {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.7rem;
+    color: rgba(255, 255, 255, 0.5);
 }
 
 .workspace-pending-badge {
