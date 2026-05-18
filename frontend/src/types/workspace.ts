@@ -26,6 +26,7 @@ export interface Workspace {
     ownerId: string;
     members: Record<string, WorkspaceMember>;
     createdAt: number;
+    invitedByName?: string; // For invited workspaces
 }
 
 export interface WorkspaceInvite {

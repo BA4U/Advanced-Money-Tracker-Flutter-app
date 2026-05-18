@@ -36,6 +36,7 @@ export function Transactions() {
     const [voiceData, setVoiceData] = useState<Partial<Transaction> | undefined>(undefined);
     const [openActionTxnId, setOpenActionTxnId] = useState<string | null>(null);
     const [txnPendingDelete, setTxnPendingDelete] = useState<Transaction | null>(null);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         const closeMenus = (event: MouseEvent) => {
@@ -55,8 +56,13 @@ export function Transactions() {
         getUserProfile(user.uid).then(setUserProfile);
 
         const workspaceId = activeWorkspace?.id || user.uid;
+        let firstLoad = true;
         const unsubscribe = subscribeToTransactions(workspaceId, (txns) => {
             setTransactions(txns);
+            if (firstLoad) {
+                setLoading(false);
+                firstLoad = false;
+            }
         });
 
         return () => unsubscribe();
@@ -163,6 +169,29 @@ export function Transactions() {
     }, [sortedTransactions, sortBy, t]);
 
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
+
+    if (loading) {
+        return (
+            <div className="transactions-page">
+                <div className="transactions-skeleton">
+                    <div className="skeleton-header">
+                        <div className="skeleton-title"></div>
+                        <div className="skeleton-subtitle"></div>
+                    </div>
+                    <div className="skeleton-stats">
+                        <div className="skeleton-stat-card"></div>
+                        <div className="skeleton-stat-card"></div>
+                        <div className="skeleton-stat-card"></div>
+                    </div>
+                    <div className="skeleton-list">
+                        {[1, 2, 3].map(i => (
+                            <div key={i} className="skeleton-transaction"></div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="transactions-page">

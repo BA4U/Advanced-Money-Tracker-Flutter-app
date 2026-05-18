@@ -125,13 +125,19 @@
 
 /* ===== CARD BASE ===== */
 .settings-card {
-    padding: 1.5rem !important;
+    padding: var(--card-padding) !important;
     background: var(--color-glass) !important;
     border: 1px solid var(--color-border-subtle) !important;
     border-radius: 16px !important;
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28);
+}
+
+@media (min-width: 768px) {
+    .settings-card {
+        padding: var(--card-padding-desktop) !important;
+    }
 }
 
 /* ===== CARD HEADER ===== */
@@ -672,10 +678,16 @@
     background: linear-gradient(135deg, var(--color-primary-glow), rgba(0, 0, 0, 0.2));
     border: 1px solid var(--color-primary-glow);
     border-radius: 14px;
-    padding: 1rem 1.25rem;
+    padding: var(--card-padding);
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+}
+
+@media (min-width: 768px) {
+    .invitation-card {
+        padding: var(--card-padding-desktop);
+    }
 }
 
 .invitation-info {
@@ -781,6 +793,41 @@
 
 .member-role-area {
     flex-shrink: 0;
+}
+
+.role-select-dropdown {
+    padding: 0.3rem 1.8rem 0.3rem 0.65rem;
+    border-radius: 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--color-text);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.4rem center;
+    transition: all 0.2s;
+}
+
+.role-select-dropdown:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.role-select-dropdown:focus {
+    outline: none;
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px rgba(var(--color-primary-rgb, 0, 163, 255), 0.3);
+}
+
+.role-select-dropdown option {
+    background: #1a1a2e;
+    color: var(--color-text);
+    padding: 0.5rem;
 }
 
 .role-badge-pill {
@@ -917,6 +964,12 @@
     padding: 0.75rem 1rem;
 }
 
+@media (min-width: 768px) {
+    .category-row {
+        padding: 1rem;
+    }
+}
+
 .category-type-info {
     display: flex;
     align-items: center;
@@ -977,9 +1030,15 @@
 .add-category-type-form {
     background: rgba(0, 0, 0, 0.3);
     border-radius: 14px;
-    padding: 1.25rem;
+    padding: var(--card-padding);
     margin-top: 1rem;
     border: 1px dashed var(--color-border-subtle);
+}
+
+@media (min-width: 768px) {
+    .add-category-type-form {
+        padding: var(--card-padding-desktop);
+    }
 }
 
 .add-category-btn {
@@ -1052,12 +1111,18 @@
     flex-direction: column;
     align-items: center;
     gap: 1.25rem;
-    padding: 1.9rem !important;
+    padding: 1.5rem !important;
     background: radial-gradient(circle at 20% 15%, rgba(0, 163, 255, 0.18), transparent 35%), radial-gradient(circle at 80% 10%, rgba(255, 255, 255, 0.08), transparent 30%), #0d1324;
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 18px;
     box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
     text-align: center;
+}
+
+@media (min-width: 768px) {
+    .profile-hero-card {
+        padding: 2rem !important;
+    }
 }
 
 /* ===== NEW PROFILE HERO ===== */
@@ -1291,7 +1356,13 @@
 .profile-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 1.25rem;
+    gap: var(--grid-gap);
+}
+
+@media (min-width: 768px) {
+    .profile-grid {
+        gap: var(--grid-gap-desktop);
+    }
 }
 
 .overview-card {
@@ -1422,17 +1493,29 @@
 .member-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 0.75rem;
+    gap: var(--grid-gap);
+}
+
+@media (min-width: 768px) {
+    .member-grid {
+        gap: var(--grid-gap-desktop);
+    }
 }
 
 .member-card {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.9rem 1rem;
+    padding: 0.75rem 1rem;
     background: #0b1220;
     border: 1px solid #111827;
     border-radius: 14px;
+}
+
+@media (min-width: 768px) {
+    .member-card {
+        padding: 1rem;
+    }
 }
 
 .member-avatar {
@@ -1673,7 +1756,7 @@
     }
 
     .profile-grid {
-        gap: 1rem;
+        gap: var(--grid-gap);
     }
 
     .field-stack {
@@ -1706,7 +1789,7 @@
     }
 
     .category-type-item {
-        padding: 0.75rem;
+        padding: 1rem;
     }
 
     .category-type-edit {
