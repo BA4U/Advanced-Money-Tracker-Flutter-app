@@ -10,10 +10,7 @@
     position: fixed;
     inset: 0;
     z-index: 1990;
-    /* Just below the menu */
-    background: rgba(0, 0, 0, 0.4);
-    -webkit-backdrop-filter: blur(2px);
-    backdrop-filter: blur(2px);
+    background: transparent;
 }
 
 /* No-switch state (single workspace) */
@@ -63,13 +60,31 @@
     color: #00A3FF;
 }
 
+.workspace-toggle-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    flex: 1;
+    min-width: 0;
+}
+
+.workspace-toggle-label {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: rgba(255, 255, 255, 0.6);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
 .workspace-toggle-name {
-    font-weight: 500;
+    font-weight: 600;
     font-size: 0.9rem;
     max-width: 150px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    color: #ffffff;
 }
 
 .workspace-chevron {
@@ -198,27 +213,234 @@
 .workspace-role {
     font-size: 0.75rem;
     color: rgba(255, 255, 255, 0.6);
-    /* Brighter muted color */
     text-transform: capitalize;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.workspace-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+}
+
+.workspace-members {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.7rem;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.workspace-pending-badge {
+    font-size: 0.65rem;
+    padding: 2px 6px;
+    background: rgba(245, 158, 11, 0.2);
+    color: #f59e0b;
+    border-radius: 10px;
+    font-weight: 600;
+    margin-left: 4px;
+}
+
+.workspace-menu-item.pending {
+    border-left: 2px solid #f59e0b;
+    padding-left: 10px;
+}
+
+.workspace-invitations-section {
+    padding: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    margin-top: 4px;
+}
+
+.workspace-invitations-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: rgba(255, 255, 255, 0.5);
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.workspace-invitations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.workspace-invitation-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+}
+
+.workspace-invitation-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.15);
+    color: #f59e0b;
+    flex-shrink: 0;
+}
+
+.workspace-invitation-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.workspace-invitation-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.workspace-invitation-role {
+    font-size: 0.7rem;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.workspace-invitation-accept {
+    padding: 6px 12px;
+    background: rgba(16, 185, 129, 0.2);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+
+.workspace-invitation-accept:hover {
+    background: rgba(16, 185, 129, 0.3);
+    transform: translateY(-1px);
+}
+
+.workspace-help-section {
+    padding: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    margin-top: 4px;
+}
+
+.workspace-help-title {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.8);
+    margin-bottom: 6px;
+}
+
+.workspace-help-text {
+    font-size: 0.7rem;
+    color: rgba(255, 255, 255, 0.5);
+    line-height: 1.5;
 }
 
 @media (max-width: 768px) {
+    .workspace-switcher {
+        margin-right: 8px;
+    }
+    
+    .workspace-toggle {
+        padding: 4px 8px;
+        gap: 6px;
+    }
+    
+    .workspace-toggle-icon {
+        width: 20px;
+        height: 20px;
+    }
+    
     .workspace-toggle-name {
-        max-width: 100px;
+        max-width: 80px;
         font-size: 0.8rem;
+    }
+    
+    .workspace-toggle-label {
+        font-size: 0.6rem;
     }
 
     .workspace-menu {
         position: fixed;
-        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
-        right: 16px;
-        left: 16px;
+        top: 70px;
+        right: 12px;
+        left: 12px;
         width: auto;
-        z-index: 10000;
+        z-index: 10001;
         border-radius: 16px;
-        box-shadow: 0 -4px 40px rgba(0, 0, 0, 0.8);
+        box-shadow: 0 8px 40px rgba(0, 0, 0, 0.9);
         background: #0d111b;
         border: 1px solid rgba(255, 255, 255, 0.15);
+        max-height: 70vh;
+        overflow-y: auto;
+    }
+    
+    .workspace-menu-header {
+        font-size: 0.65rem;
+        padding: 8px 12px 4px;
+    }
+    
+    .workspace-menu-item {
+        padding: 10px;
+        gap: 10px;
+    }
+    
+    .workspace-icon {
+        width: 32px;
+        height: 32px;
+        font-size: 14px;
+    }
+    
+    .workspace-name {
+        font-size: 0.9rem;
+    }
+    
+    .workspace-role {
+        font-size: 0.7rem;
+    }
+    
+    .workspace-invitations-section {
+        padding: 10px;
+    }
+    
+    .workspace-invitation-item {
+        padding: 8px;
+        gap: 8px;
+    }
+    
+    .workspace-invitation-icon {
+        width: 28px;
+        height: 28px;
+    }
+    
+    .workspace-invitation-name {
+        font-size: 0.8rem;
+    }
+    
+    .workspace-invitation-accept {
+        padding: 5px 10px;
+        font-size: 0.7rem;
+    }
+    
+    .workspace-help-section {
+        padding: 10px;
     }
 }
 

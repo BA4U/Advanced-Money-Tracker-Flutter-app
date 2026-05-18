@@ -15,10 +15,13 @@ import {
     MessageSquare,
     Settings as SettingsIcon,
     Landmark,
+    Users,
 } from 'lucide-react';
 import { NotificationBell } from './NotificationBell';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { Avatar } from './Avatar';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { APP_VERSION } from '../version';
 import clsx from 'clsx';
 import './Layout.css';
@@ -26,11 +29,30 @@ import './Layout.css';
 export function Layout() {
     const { t } = useTranslation();
     const { user, logOut } = useAuth();
+    const { activeWorkspace } = useWorkspace();
     const navigate = useNavigate();
     const location = useLocation();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [showPersonalPopover, setShowPersonalPopover] = useState(false);
+    const [showMembersPopover, setShowMembersPopover] = useState(false);
     const personalPopoverRef = useRef<HTMLDivElement>(null);
+    const membersPopoverRef = useRef<HTMLDivElement>(null);
+
+    // Close members popover when clicking outside
+    useEffect(() => {
+        function handleClickOutside(event: MouseEvent) {
+            if (membersPopoverRef.current && !membersPopoverRef.current.contains(event.target as Node)) {
+                setShowMembersPopover(false);
+            }
+        }
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+
+    // Get workspace members for display
+    const workspaceMembers = activeWorkspace?.members ? Object.entries(activeWorkspace.members)
+        .filter(([, member]) => member.status !== 'pending')
+        .map(([uid, member]) => ({ uid, ...member })) : [];
 
     const getPageTitle = () => {
         const path = location.pathname;
@@ -150,6 +172,62 @@ export function Layout() {
                         {pageTitle && <h1 className="header-page-title">{pageTitle}</h1>}
                     </div>
                     <div className="top-bar-actions">
+                        {/* Workspace Members Display */}
+                        {workspaceMembers.length > 0 && (
+                            <div className="members-display" ref={membersPopoverRef}>
+                                <button
+                                    className={clsx('members-trigger', showMembersPopover && 'active')}
+                                    onClick={() => setShowMembersPopover(!showMembersPopover)}
+                                    aria-expanded={showMembersPopover ? "true" : "false"}
+                                    aria-haspopup="true"
+                                    aria-label="Workspace members"
+                                >
+                                    <div className="members-avatars">
+                                        {workspaceMembers.slice(0, 5).map((member, idx) => (
+                                            <Avatar
+                                                key={member.uid}
+                                                fallback={member.displayName || member.email || '?'}
+                                                size="sm"
+                                                className={idx > 0 ? 'member-avatar-overlap' : ''}
+                                            />
+                                        ))}
+                                        {workspaceMembers.length > 5 && (
+                                            <span className="members-more-count">+{workspaceMembers.length - 5}</span>
+                                        )}
+                                    </div>
+                                </button>
+
+                                {showMembersPopover && (
+                                    <>
+                                        {createPortal(
+                                            <div className="global-dropdown-overlay" onClick={() => setShowMembersPopover(false)} />,
+                                            document.body
+                                        )}
+                                        <div className="members-dropdown" role="menu">
+                                            <div className="members-dropdown-header">
+                                                <Users size={16} />
+                                                <span>{activeWorkspace?.name || 'Workspace'} Members</span>
+                                            </div>
+                                            <div className="members-list">
+                                                {workspaceMembers.map(member => (
+                                                    <div key={member.uid} className="member-dropdown-item">
+                                                        <Avatar
+                                                            fallback={member.displayName || member.email || '?'}
+                                                            size="sm"
+                                                        />
+                                                        <div className="member-dropdown-info">
+                                                            <span className="member-dropdown-name">{member.displayName || member.email}</span>
+                                                            <span className="member-dropdown-role">{member.role}</span>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                        
                         <NotificationBell />
                         <div className="user-profile-menu" ref={personalPopoverRef}>
                             <button
@@ -160,7 +238,7 @@ export function Layout() {
                                 aria-label="User menu"
                             >
                                 <div className="profile-avatar">
-                                    {user?.photoURL ? <img src={user.photoURL} alt="" /> : <User size={20} />}
+                                    {user?.photoURL ? <img src={user.photoURL} alt="User profile picture" /> : <User size={20} />}
                                 </div>
                             </button>
 

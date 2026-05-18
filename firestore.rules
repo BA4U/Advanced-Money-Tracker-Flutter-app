@@ -37,11 +37,11 @@ service cloud.firestore {
     // Helper: Check if signed-in user can create invites for a workspace
     function canInviteForWorkspace(workspaceId) {
       // Primary: owner/admin with accepted access
-      if (hasWorkspaceAccess(workspaceId, 'admin')) return true;
-
+      let isAdminOrOwner = hasWorkspaceAccess(workspaceId, 'admin');
       // Fallback: workspace doc may be missing ownerId (legacy). Allow if workspaceId
       // is clearly tied to the inviter (personal or derived id pattern).
-      return workspaceId == request.auth.uid || workspaceId.matches('^' + request.auth.uid + '(_.*)?$');
+      let isPersonalOrDerived = workspaceId == request.auth.uid || workspaceId.matches('^' + request.auth.uid + '(_.*)?$');
+      return isAdminOrOwner || isPersonalOrDerived;
     }
 
     // Helper: Invite recipient can add only their own member record from a pending invite
@@ -129,6 +129,14 @@ service cloud.firestore {
       allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
+    // Category Types collection (customizable categories like Need, Want, etc.)
+    match /categoryTypes/{categoryTypeId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    
     // Recurring Transactions collection
     match /recurring_transactions/{ruleId} {
       allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
@@ -207,13 +215,30 @@ service cloud.firestore {
     
     // Workspaces collection
     match /workspaces/{workspaceId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(workspaceId, 'viewer');
+      allow read: if isSignedIn() && (
+                    // Personal workspace
+                    workspaceId == request.auth.uid ||
+                    // Owner
+                    resource.data.ownerId == request.auth.uid ||
+                    // Member by UID
+                    (resource.data.members != null && request.auth.uid in resource.data.members) ||
+                    // Member by email
+                    (resource.data.members != null && request.auth.token.email != null && request.auth.token.email in resource.data.members) ||
+                    // Legacy: workspace ID matches user UID pattern
+                    workspaceId.matches('^' + request.auth.uid + '(_.*)?$')
+                  );
       allow create: if isSignedIn() && workspaceId == request.auth.uid;
       allow update: if isSignedIn() && (
                     (
+                      // Owner updating (preserving ownerId)
                       (resource.data.ownerId == request.auth.uid || isLegacyOwnerMember(resource.data))
                       && request.resource.data.ownerId == resource.data.ownerId
                     ) || (
+                      // Admin updating (preserving ownerId)
+                      hasWorkspaceAccess(workspaceId, 'admin')
+                      && request.resource.data.ownerId == resource.data.ownerId
+                    ) || (
+                      // Setting ownerId for legacy workspaces
                       resource.data.ownerId == null
                       && request.resource.data.ownerId == request.auth.uid
                       && (

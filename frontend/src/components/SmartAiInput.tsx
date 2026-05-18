@@ -3,6 +3,7 @@ import { Mic, Send, Sparkles, Loader2, Camera, CheckCircle } from 'lucide-react'
 import { Card } from './Card';
 import { parseTransactionNaturalLanguage, scanReceipt } from '../services/gemini';
 import type { Transaction } from '../types';
+import { useToast } from '../contexts/ToastContext';
 import './SmartAiInput.css';
 
 interface SmartAiInputProps {
@@ -54,6 +55,7 @@ const PLACEHOLDERS = [
 ];
 
 export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) {
+    const { showToast } = useToast();
     const [inputValue, setInputValue] = useState('');
     const [isListening, setIsListening] = useState(false);
     const [isProcessing, setIsProcessing] = useState(false);
@@ -86,7 +88,7 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                     setInputValue('');
                 }, 4000);
             } else {
-                alert('Could not understand transaction. Please try editing the text.');
+                showToast('Could not understand transaction. Please try editing the text.', 'warning');
                 setInputValue(text); // Keep text for editing
             }
         } catch (err) {
@@ -133,7 +135,7 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
 
     const toggleListening = () => {
         if (!recognitionRef.current) {
-            alert('Voice input not supported in this browser.');
+            showToast('Voice input not supported in this browser.', 'error');
             return;
         }
         if (isListening) {
@@ -165,11 +167,11 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
                 onComplete(formattedResult);
                 setInputValue(''); // Clear on success
             } else {
-                alert('Could not scan receipt. Please try again or enter manually.');
+                showToast('Could not scan receipt. Please try again or enter manually.', 'warning');
             }
         } catch (err) {
             console.error('Scanner error:', err);
-            alert('Failed to scan receipt. Please try manual entry.');
+            showToast('Failed to scan receipt. Please try manual entry.', 'error');
         } finally {
             setIsScanning(false);
             setIsProcessing(false);

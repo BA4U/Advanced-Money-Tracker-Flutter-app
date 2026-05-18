@@ -15,7 +15,7 @@ import { useToast } from '../contexts/ToastContext';
 import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Lock, Camera } from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
-import type { Workspace, WorkspaceInvite } from '../types/workspace';
+import type { WorkspaceInvite } from '../types/workspace';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
@@ -34,7 +34,8 @@ export function Settings() {
         resendInvitation,
         updateInvitation,
         cancelInvitation,
-        removeMember
+        removeMember,
+        updateMemberRole
     } = useWorkspace();
     const [displayName, setDisplayName] = useState('');
     const [photoURL, setPhotoURL] = useState('');
@@ -49,6 +50,7 @@ export function Settings() {
     const [showInviteModal, setShowInviteModal] = useState(false);
     const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(null);
     const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
+    const [categoryTypesLoading, setCategoryTypesLoading] = useState(true);
     const [showAddCategoryType, setShowAddCategoryType] = useState(false);
     const [editingCategoryTypeId, setEditingCategoryTypeId] = useState<string | null>(null);
     const [newCategoryTypeName, setNewCategoryTypeName] = useState('');
@@ -100,14 +102,40 @@ export function Settings() {
 
     useEffect(() => {
         if (!user) return;
-        const workspaceId = activeWorkspace?.id || user.uid;
-        initializeCategoryTypes(workspaceId).then(() => {
-            const unsubscribe = subscribeToCategoryTypes(workspaceId, (types) => {
-                setCategoryTypes(types);
-            });
-            return () => unsubscribe();
-        });
-    }, [user, activeWorkspace?.id]);
+        let cancelled = false;
+        let unsubscribe: (() => void) | undefined;
+        
+        setCategoryTypesLoading(true);
+        
+        const setupCategories = async () => {
+            try {
+                // First, initialize default categories if they don't exist
+                await initializeCategoryTypes(user.uid);
+                
+                if (cancelled) return;
+                
+                // Then set up real-time subscription
+                unsubscribe = subscribeToCategoryTypes(user.uid, (types) => {
+                    if (cancelled) return;
+                    console.log('[Settings] Received category types:', types.length, types);
+                    setCategoryTypes(types);
+                    setCategoryTypesLoading(false);
+                });
+            } catch (error) {
+                console.error('[Settings] Failed to setup categories:', error);
+                if (!cancelled) {
+                    setCategoryTypesLoading(false);
+                }
+            }
+        };
+        
+        setupCategories();
+        
+        return () => {
+            cancelled = true;
+            if (unsubscribe) unsubscribe();
+        };
+    }, [user]);
 
     const handleAddCategoryType = async () => {
         if (!newCategoryTypeName.trim() || !user) return;
@@ -621,8 +649,8 @@ export function Settings() {
                                         <span>{activeWorkspace?.name || 'Personal Workspace'}</span>
                                     </div>
                                     <div className="role-badge">
-                                        {getRoleIcon(currentUserRole || 'viewer')}
-                                        <span>{getRoleLabel(currentUserRole || 'viewer')}</span>
+                                        {getRoleIcon(currentUserRole || 'owner')}
+                                        <span>{getRoleLabel(currentUserRole || 'owner')}</span>
                                     </div>
                                 </div>
                                 <p className="section-description" style={{ marginBottom: 0 }}>
@@ -657,7 +685,7 @@ export function Settings() {
                                     <div>
                                         <strong>Invites are restricted</strong>
                                         <div className="permission-subtext">
-                                            You are a {getRoleLabel(currentUserRole || 'viewer')}. Ask an admin to invite teammates.
+                                            You are a {getRoleLabel(currentUserRole || 'owner')}. Ask an admin to invite teammates.
                                         </div>
                                     </div>
                                 </div>
@@ -744,12 +772,35 @@ export function Settings() {
                                                         <span className="member-email-sub">{member.email}</span>
                                                     </div>
                                                     <div className="member-role-area">
-                                                        <span className={`role-badge-pill role-${member.role}`}>
-                                                            {getRoleIcon(member.role)}
-                                                            {getRoleLabel(member.role)}
-                                                        </span>
+                                                        {canInviteMembers && member.role !== 'owner' && uid !== user?.uid ? (
+                                                            <select
+                                                                className="role-select-dropdown"
+                                                                value={member.role || 'viewer'}
+                                                                onChange={async (e) => {
+                                                                    const newRole = e.target.value as 'admin' | 'editor' | 'viewer' | 'commenter';
+                                                                    if (!activeWorkspace.id) return;
+                                                                    try {
+                                                                        await updateMemberRole(activeWorkspace.id, uid, newRole);
+                                                                        showToast(`Role updated to ${getRoleLabel(newRole)}`, 'success');
+                                                                    } catch (error) {
+                                                                        const msg = error instanceof Error ? error.message : 'Failed to update role';
+                                                                        showToast(msg, 'error');
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <option value="admin">Admin</option>
+                                                                <option value="editor">Editor</option>
+                                                                <option value="viewer">Viewer</option>
+                                                                <option value="commenter">Commenter</option>
+                                                            </select>
+                                                        ) : (
+                                                            <span className={`role-badge-pill role-${member.role}`}>
+                                                                {getRoleIcon(member.role)}
+                                                                {getRoleLabel(member.role)}
+                                                            </span>
+                                                        )}
                                                     </div>
-                                                    {canInviteMembers && member.role !== 'owner' && (
+                                                    {canInviteMembers && member.role !== 'owner' && uid !== user?.uid && (
                                                         <button
                                                             className="action-icon-btn delete"
                                                             title="Remove Member"
@@ -831,91 +882,103 @@ export function Settings() {
                             <div className="category-types-list">
                                 <div className="category-type-group">
                                     <h4>Expense Categories</h4>
-                                    {categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
-                                        const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
-                                        return (
-                                            <div key={catType.id} className="category-type-item">
-                                                {editingCategoryTypeId === catType.id ? (
-                                                    <div className="category-type-edit">
-                                                        <Input
-                                                            value={editName}
-                                                            onChange={(e) => setEditName(e.target.value)}
-                                                            className="field-input"
-                                                            autoFocus
-                                                        />
-                                                        <div className="edit-actions">
-                                                            <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                                <CheckIcon size={14} />
-                                                            </button>
-                                                            <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                                <X size={14} />
-                                                            </button>
+                                    {categoryTypesLoading ? (
+                                        <p className="text-muted">Loading categories...</p>
+                                    ) : categoryTypes.filter(c => c.transactionType === 'expense').length === 0 ? (
+                                        <p className="text-muted">No expense categories found. Default categories will be created automatically.</p>
+                                    ) : (
+                                        categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
+                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
+                                            return (
+                                                <div key={catType.id} className="category-type-item">
+                                                    {editingCategoryTypeId === catType.id ? (
+                                                        <div className="category-type-edit">
+                                                            <Input
+                                                                value={editName}
+                                                                onChange={(e) => setEditName(e.target.value)}
+                                                                className="field-input"
+                                                                autoFocus
+                                                            />
+                                                            <div className="edit-actions">
+                                                                <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
+                                                                    <CheckIcon size={14} />
+                                                                </button>
+                                                                <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
+                                                                    <X size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                ) : (
-                                                    <div className="category-row">
-                                                        <div className="category-type-info">
-                                                            <span className="category-type-icon">{catInfo.icon}</span>
-                                                            <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                            <span className="category-type-name">{catType.name}</span>
+                                                    ) : (
+                                                        <div className="category-row">
+                                                            <div className="category-type-info">
+                                                                <span className="category-type-icon">{catInfo.icon}</span>
+                                                                <span className="category-type-color" style={{ backgroundColor: catType.color }} />
+                                                                <span className="category-type-name">{catType.name}</span>
+                                                            </div>
+                                                            <div className="category-type-actions">
+                                                                <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
+                                                                    <Edit size={14} />
+                                                                </button>
+                                                                <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
+                                                                    <Trash2 size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                        <div className="category-type-actions">
-                                                            <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                                <Edit size={14} />
-                                                            </button>
-                                                            <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                                <Trash2 size={14} />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
                                 </div>
                                 <div className="category-type-group">
                                     <h4>Income Categories</h4>
-                                    {categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
-                                        const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
-                                        return (
-                                            <div key={catType.id} className="category-type-item">
-                                                {editingCategoryTypeId === catType.id ? (
-                                                    <div className="category-type-edit">
-                                                        <Input
-                                                            value={editName}
-                                                            onChange={(e) => setEditName(e.target.value)}
-                                                            className="field-input"
-                                                            autoFocus
-                                                        />
-                                                        <div className="edit-actions">
-                                                            <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                                <CheckIcon size={14} />
-                                                            </button>
-                                                            <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                                <X size={14} />
-                                                            </button>
+                                    {categoryTypesLoading ? (
+                                        <p className="text-muted">Loading categories...</p>
+                                    ) : categoryTypes.filter(c => c.transactionType === 'income').length === 0 ? (
+                                        <p className="text-muted">No income categories found. Default categories will be created automatically.</p>
+                                    ) : (
+                                        categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
+                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
+                                            return (
+                                                <div key={catType.id} className="category-type-item">
+                                                    {editingCategoryTypeId === catType.id ? (
+                                                        <div className="category-type-edit">
+                                                            <Input
+                                                                value={editName}
+                                                                onChange={(e) => setEditName(e.target.value)}
+                                                                className="field-input"
+                                                                autoFocus
+                                                            />
+                                                            <div className="edit-actions">
+                                                                <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
+                                                                    <CheckIcon size={14} />
+                                                                </button>
+                                                                <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
+                                                                    <X size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                ) : (
-                                                    <div className="category-row">
-                                                        <div className="category-type-info">
-                                                            <span className="category-type-icon">{catInfo.icon}</span>
-                                                            <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                            <span className="category-type-name">{catType.name}</span>
+                                                    ) : (
+                                                        <div className="category-row">
+                                                            <div className="category-type-info">
+                                                                <span className="category-type-icon">{catInfo.icon}</span>
+                                                                <span className="category-type-color" style={{ backgroundColor: catType.color }} />
+                                                                <span className="category-type-name">{catType.name}</span>
+                                                            </div>
+                                                            <div className="category-type-actions">
+                                                                <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
+                                                                    <Edit size={14} />
+                                                                </button>
+                                                                <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
+                                                                    <Trash2 size={14} />
+                                                                </button>
+                                                            </div>
                                                         </div>
-                                                        <div className="category-type-actions">
-                                                            <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                                <Edit size={14} />
-                                                            </button>
-                                                            <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                                <Trash2 size={14} />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )
-                                    })}
+                                                    )}
+                                                </div>
+                                            );
+                                        })
+                                    )}
                                 </div>
                             </div>
 

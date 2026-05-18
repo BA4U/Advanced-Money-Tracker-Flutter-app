@@ -70,7 +70,7 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
         const normalizedType = normalizeKey(type);
         const value = normalizedData[normalizedType] || 0;
         const visualPercent = effectiveTotal > 0 ? (value / effectiveTotal) * 100 : 0;
-        const labelPercent = income > 0 ? (value / income) * 100 : 0;
+        const labelPercent = effectiveTotal > 0 ? (value / effectiveTotal) * 100 : 0;
         const typeInfo = CATEGORY_TYPE_INFO[normalizedType as keyof typeof CATEGORY_TYPE_INFO];
 
         // Use custom color if available, otherwise use default, otherwise fallback gray
@@ -101,8 +101,14 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
         });
     }
 
+    // Sort expense items by percentage descending, keep remaining at the end
+    const remainingItem = legendItems.find(item => item.type === 'remaining');
+    const expenseItems = legendItems.filter(item => item.type !== 'remaining');
+    expenseItems.sort((a, b) => b.labelPercent - a.labelPercent);
+    const sortedLegendItems = [...expenseItems, ...(remainingItem ? [remainingItem] : [])];
+    
     // Filter items with value for the pie chart gradient (0% angles cause display issues)
-    const itemsWithValue = legendItems.filter(item => item.value > 0);
+    const itemsWithValue = sortedLegendItems.filter(item => item.value > 0);
 
     // If no items with values at all, show a message
     if (itemsWithValue.length === 0) {
@@ -129,7 +135,7 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
 
     return (
         <div className="pie-chart-container">
-            <div className="pie-chart" style={{ background: gradient }}>
+            <div className="pie-chart" style={{ background: gradient }} role="img" aria-label={`Expense breakdown chart showing ${sortedLegendItems.length} categories`}>
                 <div className="pie-chart-center">
                     <div className="pie-chart-total">
                         <p className="pie-total-label">Total Income</p>
@@ -139,7 +145,7 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
             </div>
 
             <div className="pie-legend">
-                {legendItems.map(item => (
+                {sortedLegendItems.map(item => (
                     <motion.div
                         key={item.type}
                         className="pie-legend-item"
