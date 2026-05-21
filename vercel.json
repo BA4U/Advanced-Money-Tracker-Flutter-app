@@ -1,11 +1,5 @@
 {
-  "buildCommand": "cd frontend && npm run build",
-  "outputDirectory": "frontend/dist",
-  "installCommand": "cd frontend && npm install",
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
-  ]
+  "buildCommand": "cd website-blueprint/website && npm run build",
+  "outputDirectory": "website-blueprint/website/out",
+  "installCommand": "cd website-blueprint/website && npm install"
 }
