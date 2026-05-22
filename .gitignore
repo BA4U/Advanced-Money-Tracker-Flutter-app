@@ -6,11 +6,24 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+test_output.txt
+test_output.log
+build_errors.txt
+lint_errors.txt
+current_lint_analysis.txt
+final_lint_check.txt
+fresh_lint.txt
+lint_output.txt
+lint_results.txt
+tsc_errors.txt
+current_tsc_analysis.txt
 
 node_modules
 dist
 dist-ssr
 *.local
+*.tmp
+*.temp
 
 # Editor directories and files
 .vscode/*
@@ -38,3 +51,6 @@ firebase-debug.log*
 # Build artifacts
 frontend/dist
 build/
+.vercel
+website-out/
+test-results/

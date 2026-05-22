@@ -1,26 +1,11 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "../firestore.rules"
   },
   "hosting": [
     {
       "target": "app",
       "public": "dist",
-      "ignore": [
-        "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "rewrites": [
-        {
-          "source": "**",
-          "destination": "/index.html"
-        }
-      ]
-    },
-    {
-      "target": "website",
-      "public": "website-out",
       "ignore": [
         "firebase.json",
         "**/.*",
