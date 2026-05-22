@@ -1,5 +1,0 @@
-{
-  "buildCommand": "cd website-blueprint/website && npm run build",
-  "outputDirectory": "website-blueprint/website/out",
-  "installCommand": "cd website-blueprint/website && npm install"
-}
