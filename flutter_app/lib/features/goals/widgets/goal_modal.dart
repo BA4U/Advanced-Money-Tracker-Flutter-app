@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/colors.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../../core/services/auth_service.dart';
+import '../models/goal.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+class GoalModal extends ConsumerStatefulWidget {
+  final Goal? goal;
+  const GoalModal({super.key, this.goal});
+
+  @override
+  ConsumerState<GoalModal> createState() => _GoalModalState();
+}
+
+class _GoalModalState extends ConsumerState<GoalModal> {
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _nameController;
+  late TextEditingController _targetAmountController;
+  late TextEditingController _currentSavedController;
+  late String _category;
+  bool _loading = false;
+
+  final List<String> _categories = ['general', 'trip', 'emergency', 'purchase'];
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.goal?.name ?? '');
+    _targetAmountController = TextEditingController(text: widget.goal?.targetAmount.toString() ?? '');
+    _currentSavedController = TextEditingController(text: widget.goal?.currentSaved.toString() ?? '0');
+    _category = widget.goal?.category ?? 'general';
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _targetAmountController.dispose();
+    _currentSavedController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final goal = Goal(
+      id: widget.goal?.id,
+      userId: user.uid,
+      name: _nameController.text,
+      targetAmount: double.parse(_targetAmountController.text),
+      currentSaved: double.parse(_currentSavedController.text),
+      category: _category,
+      targetDate: widget.goal?.targetDate ?? DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch,
+      createdAt: widget.goal?.createdAt ?? DateTime.now().millisecondsSinceEpoch,
+    );
+
+    try {
+      if (widget.goal == null) {
+        await ref.read(firestoreServiceProvider).goals.add(goal.toMap());
+      } else {
+        await ref.read(firestoreServiceProvider).goals.doc(goal.id).update(goal.toMap());
+      }
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(widget.goal == null ? 'Set New Goal' : 'Edit Goal',
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                IconButton(
+                  icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            TextFormField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: 'Goal Name',
+                prefixIcon: Icon(PhosphorIcons.flag(), color: AppColors.primaryColor),
+              ),
+              validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _targetAmountController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Target Amount',
+                      prefixIcon: Icon(PhosphorIcons.target(), color: AppColors.primaryColor),
+                    ),
+                    validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _currentSavedController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Already Saved',
+                      prefixIcon: Icon(PhosphorIcons.piggyBank(), color: AppColors.primaryColor),
+                    ),
+                    validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              value: _category,
+              items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase()))).toList(),
+              onChanged: (v) => setState(() => _category = v!),
+              decoration: InputDecoration(
+                labelText: 'Category',
+                prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+              ),
+            ),
+            const SizedBox(height: 32),
+            ElevatedButton(
+              onPressed: _loading ? null : _save,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                minimumSize: const Size(double.infinity, 56),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              child: _loading
+                  ? const CircularProgressIndicator(color: Colors.white)
+                  : const Text('Save Goal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

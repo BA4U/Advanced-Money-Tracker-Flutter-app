@@ -1,0 +1,208 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/colors.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../../core/services/auth_service.dart';
+import '../models/loan.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+class LoanModal extends ConsumerStatefulWidget {
+  final Loan? loan;
+  const LoanModal({super.key, this.loan});
+
+  @override
+  ConsumerState<LoanModal> createState() => _LoanModalState();
+}
+
+class _LoanModalState extends ConsumerState<LoanModal> {
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _nameController;
+  late TextEditingController _totalAmountController;
+  late TextEditingController _remainingAmountController;
+  late TextEditingController _emiAmountController;
+  late TextEditingController _interestRateController;
+  late String _category;
+  bool _loading = false;
+
+  final List<String> _categories = ['Housing', 'Vehicle', 'Education', 'Personal', 'Business', 'Other'];
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.loan?.name ?? '');
+    _totalAmountController = TextEditingController(text: widget.loan?.totalAmount.toString() ?? '');
+    _remainingAmountController = TextEditingController(text: widget.loan?.remainingAmount.toString() ?? '');
+    _emiAmountController = TextEditingController(text: widget.loan?.emiAmount.toString() ?? '');
+    _interestRateController = TextEditingController(text: widget.loan?.interestRate.toString() ?? '');
+    _category = widget.loan?.category ?? 'Other';
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _totalAmountController.dispose();
+    _remainingAmountController.dispose();
+    _emiAmountController.dispose();
+    _interestRateController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _loading = true);
+
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final loan = Loan(
+      id: widget.loan?.id,
+      userId: user.uid,
+      name: _nameController.text,
+      totalAmount: double.parse(_totalAmountController.text),
+      remainingAmount: double.parse(_remainingAmountController.text),
+      emiAmount: double.parse(_emiAmountController.text),
+      interestRate: double.parse(_interestRateController.text),
+      category: _category,
+      startDate: widget.loan?.startDate ?? DateTime.now().millisecondsSinceEpoch,
+      endDate: widget.loan?.endDate ?? DateTime.now().add(const Duration(days: 365)).millisecondsSinceEpoch,
+      createdAt: widget.loan?.createdAt ?? DateTime.now().millisecondsSinceEpoch,
+    );
+
+    try {
+      if (widget.loan == null) {
+        await ref.read(firestoreServiceProvider).loans.add(loan.toMap());
+      } else {
+        await ref.read(firestoreServiceProvider).loans.doc(loan.id).update(loan.toMap());
+      }
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(widget.loan == null ? 'Track New Loan' : 'Edit Loan',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  IconButton(
+                    icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _nameController,
+                decoration: InputDecoration(
+                  labelText: 'Loan Provider / Name',
+                  prefixIcon: Icon(PhosphorIcons.bank(), color: AppColors.primaryColor),
+                ),
+                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _totalAmountController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Total Loan',
+                        prefixIcon: Icon(PhosphorIcons.money(), color: AppColors.primaryColor),
+                      ),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _remainingAmountController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Remaining',
+                        prefixIcon: Icon(PhosphorIcons.chartLineDown(), color: AppColors.primaryColor),
+                      ),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _emiAmountController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Monthly EMI',
+                        prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                      ),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _interestRateController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Interest %',
+                        prefixIcon: Icon(PhosphorIcons.percent(), color: AppColors.primaryColor),
+                      ),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _category,
+                items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                onChanged: (v) => setState(() => _category = v!),
+                decoration: InputDecoration(
+                  labelText: 'Loan Category',
+                  prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                ),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: _loading ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryColor,
+                  minimumSize: const Size(double.infinity, 56),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                child: _loading
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text('Save Loan Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

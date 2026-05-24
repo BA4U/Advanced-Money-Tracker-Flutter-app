@@ -1,0 +1,58 @@
+class Goal {
+  final String? id;
+  final String userId;
+  final String name;
+  final double targetAmount;
+  final int targetDate;
+  final int createdAt;
+  final double currentSaved;
+  final String? notes;
+  final String? category;
+
+  Goal({
+    this.id,
+    required this.userId,
+    required this.name,
+    required this.targetAmount,
+    required this.targetDate,
+    required this.createdAt,
+    this.currentSaved = 0,
+    this.notes,
+    this.category,
+  });
+
+  factory Goal.fromMap(Map<String, dynamic> map, String docId) {
+    return Goal(
+      id: docId,
+      userId: map['userId'] as String? ?? '',
+      name: map['name'] as String? ?? '',
+      targetAmount: (map['targetAmount'] as num?)?.toDouble() ?? 0,
+      targetDate: map['targetDate'] as int? ?? 0,
+      createdAt: map['createdAt'] as int? ?? 0,
+      currentSaved: (map['currentSaved'] as num?)?.toDouble() ?? 0,
+      notes: map['notes'] as String?,
+      category: map['category'] as String? ?? 'general',
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'userId': userId,
+      'name': name,
+      'targetAmount': targetAmount,
+      'targetDate': targetDate,
+      'createdAt': createdAt,
+      'currentSaved': currentSaved,
+      if (notes != null) 'notes': notes,
+      if (category != null) 'category': category,
+    };
+  }
+
+  double get progress => targetAmount > 0 ? (currentSaved / targetAmount).clamp(0, 1) : 0;
+
+  int get daysRemaining {
+    final now = DateTime.now();
+    final target = DateTime.fromMillisecondsSinceEpoch(targetDate);
+    return target.difference(now).inDays;
+  }
+}

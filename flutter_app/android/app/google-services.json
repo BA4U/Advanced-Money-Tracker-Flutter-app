@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "707018305287",
+    "project_id": "advanced-money-tracker",
+    "storage_bucket": "advanced-money-tracker.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:707018305287:android:2396e471257c982ddadfa2",
+        "android_client_info": {
+          "package_name": "com.advancedmoneytracker.advanced_money_tracker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "707018305287-lr3plgu85urehdtt9kpmgm4c7vd9g3m3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLuowqjfzxaJyhbouIE3ColtUwUm36ofU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "707018305287-2ovmagoaogdc2tst8p3tiqlficq3l0uh.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
