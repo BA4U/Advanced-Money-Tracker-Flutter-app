@@ -1,0 +1,287 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/theme/colors.dart';
+import '../../../core/services/gemini_service.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../../core/services/auth_service.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+
+class AICoachScreen extends ConsumerStatefulWidget {
+  const AICoachScreen({super.key});
+
+  @override
+  ConsumerState<AICoachScreen> createState() => _AICoachScreenState();
+}
+
+class _AICoachScreenState extends ConsumerState<AICoachScreen> {
+  final _messageController = TextEditingController();
+  final _messages = <_ChatMessage>[];
+  final _scrollController = ScrollController();
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendMessage() async {
+    final text = _messageController.text.trim();
+    if (text.isEmpty) return;
+
+    setState(() {
+      _messages.add(_ChatMessage(role: 'user', text: text));
+      _loading = true;
+    });
+    _messageController.clear();
+
+    try {
+      final user = ref.read(currentUserProvider);
+      String contextData = '';
+      if (user != null) {
+        final firestore = ref.read(firestoreServiceProvider);
+        final txs = await firestore.transactions.where('userId', isEqualTo: user.uid).limit(20).get();
+        contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
+      }
+
+      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(text, contextData);
+      if (mounted) {
+        setState(() {
+          _messages.add(_ChatMessage(role: 'assistant', text: response));
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, I encountered an error. Please try again.'));
+          _loading = false;
+        });
+      }
+    }
+
+    _scrollToBottom();
+  }
+
+  void _scrollToBottom() {
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      appBar: AppBar(
+        title: const Text('AI Coach', style: TextStyle(fontWeight: FontWeight.w800)),
+        actions: [
+          IconButton(
+            icon: Icon(PhosphorIcons.trash(), color: AppColors.textMuted),
+            onPressed: () => setState(() => _messages.clear()),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _messages.isEmpty
+                ? _buildWelcomeState()
+                : ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.all(20),
+                    itemCount: _messages.length + (_loading ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index == _messages.length) {
+                        return _buildTypingIndicator();
+                      }
+                      return _buildMessageBubble(_messages[index]);
+                    },
+                  ),
+          ),
+          _buildInputArea(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWelcomeState() {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: AppColors.primaryColor.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(PhosphorIcons.robot(), color: AppColors.primaryColor, size: 48),
+            ),
+            const SizedBox(height: 24),
+            const Text('Smart Financial Coach',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+            const SizedBox(height: 12),
+            const Text('Ask me about your spending, how to save more, or explain complex financial terms!',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMuted, fontSize: 15, height: 1.5)),
+            const SizedBox(height: 40),
+            _buildSuggestionCard('How can I save \$500 this month?'),
+            _buildSuggestionCard('Analyze my top spending categories'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSuggestionCard(String text) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: () {
+            _messageController.text = text;
+            _sendMessage();
+          },
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Icon(PhosphorIcons.sparkle(), color: AppColors.primaryColor, size: 18),
+                const SizedBox(width: 12),
+                Expanded(child: Text(text, style: const TextStyle(color: AppColors.textMain, fontSize: 14))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageBubble(_ChatMessage msg) {
+    final isUser = msg.role == 'user';
+    return Align(
+      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(16),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
+        decoration: BoxDecoration(
+          color: isUser ? AppColors.primaryColor : AppColors.surface,
+          borderRadius: BorderRadius.circular(20).copyWith(
+            bottomRight: isUser ? const Radius.circular(4) : const Radius.circular(20),
+            bottomLeft: isUser ? const Radius.circular(20) : const Radius.circular(4),
+          ),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+          ],
+        ),
+        child: isUser
+            ? Text(msg.text, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500))
+            : MarkdownBody(
+                data: msg.text,
+                styleSheet: MarkdownStyleSheet(
+                  p: const TextStyle(color: AppColors.textMain, fontSize: 15, height: 1.6),
+                  strong: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold),
+                  listBullet: const TextStyle(color: AppColors.primaryColor),
+                  h3: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildTypingIndicator() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
+        child: const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+    );
+  }
+
+  Widget _buildInputArea() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      decoration: BoxDecoration(
+        color: AppColors.bgDeep,
+        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.5))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: AppColors.border.withOpacity(0.5)),
+              ),
+              child: TextField(
+                controller: _messageController,
+                style: const TextStyle(color: AppColors.textMain),
+                decoration: const InputDecoration(
+                  hintText: 'Type your message...',
+                  hintStyle: TextStyle(color: AppColors.textMuted),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                ),
+                onSubmitted: (_) => _sendMessage(),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          _CircleActionButton(
+            icon: PhosphorIcons.paperPlaneRight(),
+            onTap: _sendMessage,
+            isEnabled: !_loading,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CircleActionButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool isEnabled;
+  const _CircleActionButton({required this.icon, required this.onTap, this.isEnabled = true});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: isEnabled ? AppColors.primaryColor : AppColors.surface,
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: isEnabled ? onTap : null,
+        customBorder: const CircleBorder(),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          child: Icon(icon, color: Colors.white, size: 22),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatMessage {
+  final String role;
+  final String text;
+  _ChatMessage({required this.role, required this.text});
+}

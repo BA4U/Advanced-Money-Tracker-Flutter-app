@@ -235,16 +235,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                                         hasMember: !!member
                                     });
                                     
-                                    // Add workspace if user is a member (accepted or no status = accepted)
-                                    if (member && (member.status === 'accepted' || !member.status)) {
-                                        addWorkspace(workspace, false);
-                                    } else if (!member) {
-                                        // User was invited but not yet added as member - check if invite is accepted
-                                        const inviteDoc = allInvitesSnap.docs.find(d => d.data().workspaceId === wsId);
-                                        if (inviteDoc && inviteDoc.data().status === 'accepted') {
-                                            console.log('[WorkspaceContext] Adding workspace from accepted invite (not yet member):', wsId);
+                                    if (workspace.name) {
+                                        // Include owner implicitly
+                                        const isOwner = workspace.ownerId === user.uid;
+                                        
+                                        if (isOwner) {
                                             addWorkspace(workspace, false);
+                                        } else if (member && (member.status === 'accepted' || !member.status)) {
+                                            addWorkspace(workspace, false);
+                                        } else if (!member) {
+                                            // User was invited but not yet added as member - check if invite is accepted
+                                            const inviteDoc = allInvitesSnap.docs.find(d => d.data().workspaceId === wsId);
+                                            if (inviteDoc && inviteDoc.data().status === 'accepted') {
+                                                console.log('[WorkspaceContext] Adding workspace from accepted invite (not yet member):', wsId);
+                                                addWorkspace(workspace, false);
+                                            }
                                         }
+                                    } else {
+                                        console.warn('[WorkspaceContext] Workspace has no name, skipping:', wsId);
                                     }
                                 } else {
                                     console.warn('[WorkspaceContext] Workspace document does not exist:', wsId);

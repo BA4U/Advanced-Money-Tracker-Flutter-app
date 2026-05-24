@@ -115,49 +115,49 @@ service cloud.firestore {
     
     // Transactions collection
     match /transactions/{transactionId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
-      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
-      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
-      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'viewer'));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
+      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
+      allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor')) && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
     }
     
     // Categories collection
     match /categories/{categoryId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
-      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
-      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
-      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'viewer'));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
+      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
+      allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor')) && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
     }
     
     // Category Types collection (customizable categories like Need, Want, etc.)
     match /categoryTypes/{categoryTypeId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'viewer'));
+      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
+      allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
     }
     
     // Recurring Transactions collection
     match /recurring_transactions/{ruleId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
-      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
-      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
-      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'viewer'));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
+      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
+      allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor')) && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
     }
     
     // Goals collection
     match /goals/{goalId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
-      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
-      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
-      allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'viewer'));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
+      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
+      allow update: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor')) && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
     }
     
     // Trips collection
     match /trips/{tripId} {
-      allow read: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'viewer');
-      allow delete: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor');
-      allow create: if isSignedIn() && hasWorkspaceAccess(request.resource.data.userId, 'editor');
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'viewer'));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || hasWorkspaceAccess(resource.data.userId, 'editor'));
+      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || hasWorkspaceAccess(request.resource.data.userId, 'editor'));
       allow update: if isSignedIn() && hasWorkspaceAccess(resource.data.userId, 'editor') && hasWorkspaceAccess(request.resource.data.userId, 'editor');
     }
     
