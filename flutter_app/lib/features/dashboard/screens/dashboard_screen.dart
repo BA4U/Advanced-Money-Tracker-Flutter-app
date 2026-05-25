@@ -216,12 +216,12 @@ class _DashboardView extends ConsumerWidget {
             _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
             const SizedBox(height: 32),
 
-            const _SectionHeader(title: 'Speak to Track', actionLabel: '', onAction: null),
+            const _SectionHeader(title: 'Track Income & Expenses', actionLabel: '', onAction: null),
             const SizedBox(height: 12),
             SmartAiInput(currency: data.currency),
             const SizedBox(height: 40),
 
-            const _SectionHeader(title: 'Spending Analysis', actionLabel: '', onAction: null),
+            const _SectionHeader(title: 'Expense Breakdown', actionLabel: '', onAction: null),
             const SizedBox(height: 12),
             DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
             const SizedBox(height: 40),
