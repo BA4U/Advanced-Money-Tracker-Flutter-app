@@ -9,6 +9,9 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
 import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
+import '../../features/workspace_v2/providers/navigation_provider.dart';
+import '../../features/workspace_v2/providers/notification_provider.dart';
+import '../../features/workspace_v2/widgets/notification_panel.dart';
 
 class AppScaffold extends ConsumerWidget {
   final Widget child;
@@ -121,7 +124,7 @@ class _Sidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.toString();
-    final navItems = _sidebarNavItems;
+    final navItems = ref.watch(filteredNavItemsProvider);
     final user = ref.watch(currentUserProvider);
 
     return Container(
@@ -245,7 +248,7 @@ class _TopBar extends ConsumerWidget {
           const SizedBox(width: 12),
           Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain), overflow: TextOverflow.ellipsis)),
           const SizedBox(width: 12),
-          _TopBarAction(icon: PhosphorIcons.bell(), onTap: () {}),
+          _NotificationBell(),
           const SizedBox(width: 12),
           const _UserAvatar(),
         ],
@@ -258,6 +261,109 @@ class _TopBar extends ConsumerWidget {
     final name = route.split('/').last.replaceAll('-', ' ').split('?').first;
     if (name.isEmpty) return 'Dashboard';
     return name[0].toUpperCase() + name.substring(1);
+  }
+}
+
+class _NotificationBell extends ConsumerStatefulWidget {
+  const _NotificationBell();
+
+  @override
+  ConsumerState<_NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends ConsumerState<_NotificationBell> {
+  final _layerLink = LayerLink();
+  OverlayEntry? _overlayEntry;
+
+  @override
+  Widget build(BuildContext context) {
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
+
+    return CompositedTransformTarget(
+      link: _layerLink,
+      child: InkWell(
+        onTap: _togglePanel,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.border.withOpacity(0.5)),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(PhosphorIcons.bell(), color: AppColors.textMuted, size: 20),
+              if (unreadCount > 0)
+                Positioned(
+                  right: -4,
+                  top: -4,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: AppColors.danger,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                    child: Text(
+                      unreadCount > 99 ? '99+' : '$unreadCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w900,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _togglePanel() {
+    if (_overlayEntry != null) {
+      _overlayEntry!.remove();
+      _overlayEntry = null;
+    } else {
+      _overlayEntry = _createOverlayEntry();
+      Overlay.of(context).insert(_overlayEntry!);
+    }
+  }
+
+  OverlayEntry _createOverlayEntry() {
+    return OverlayEntry(
+      builder: (context) => GestureDetector(
+        onTap: () {
+          _overlayEntry?.remove();
+          _overlayEntry = null;
+        },
+        behavior: HitTestBehavior.translucent,
+        child: Stack(
+          children: [
+            Positioned(
+              right: 16,
+              top: kToolbarHeight + 8,
+              child: CompositedTransformFollower(
+                link: _layerLink,
+                targetAnchor: Alignment.topRight,
+                followerAnchor: Alignment.topRight,
+                child: const NotificationPanel(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _overlayEntry?.remove();
+    super.dispose();
   }
 }
 
@@ -311,6 +417,13 @@ class _UserAvatar extends ConsumerWidget {
   }
 }
 
+class _NavItemData {
+  final IconData icon;
+  final String label;
+  final String? route;
+  const _NavItemData(this.icon, this.label, this.route);
+}
+
 class _NavItem extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -354,21 +467,4 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-final _sidebarNavItems = [
-  _NavItemData(PhosphorIcons.chartLine(), 'Dashboard', '/'),
-  _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Transactions', '/transactions'),
-  _NavItemData(PhosphorIcons.clockCounterClockwise(), 'Scheduled', '/scheduled'),
-  _NavItemData(PhosphorIcons.target(), 'Goals', '/goals'),
-  _NavItemData(PhosphorIcons.chartBar(), 'Reports', '/reports'),
-  _NavItemData(PhosphorIcons.currencyCircleDollar(), 'Loans & EMI', '/loans'),
-  _NavItemData(PhosphorIcons.robot(), 'AI Coach', '/ai-coach'),
-  _NavItemData(PhosphorIcons.clockCounterClockwise(), 'Activity History', '/activity-logs'),
-  _NavItemData(PhosphorIcons.gear(), 'Settings', '/settings'),
-];
 
-class _NavItemData {
-  final IconData icon;
-  final String label;
-  final String? route;
-  const _NavItemData(this.icon, this.label, this.route);
-}
