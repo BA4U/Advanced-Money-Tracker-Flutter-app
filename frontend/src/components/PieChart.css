@@ -69,10 +69,47 @@
     line-height: 1.1;
 }
 
-.pie-chart-empty {
+.pie-chart-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.5rem;
+    padding: 3rem 1rem;
     text-align: center;
-    padding: var(--spacing-xl);
+    width: 100%;
+}
+
+.empty-chart-circle {
+    width: 180px;
+    height: 180px;
+    border-radius: 50%;
+    border: 4px dashed rgba(255, 255, 255, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.01);
+}
+
+.empty-chart-circle p {
     color: var(--color-text-muted);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.8rem;
+}
+
+.empty-chart-text h4 {
+    margin: 0 0 0.5rem 0;
+    font-size: 1.1rem;
+    color: var(--color-text-main);
+}
+
+.empty-chart-text p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--color-text-muted);
+    max-width: 250px;
 }
 
 /* Legend */

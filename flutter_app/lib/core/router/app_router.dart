@@ -5,16 +5,13 @@ import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/signup_screen.dart';
 import '../../features/dashboard/screens/dashboard_screen.dart';
 import '../../features/transactions/screens/transactions_screen.dart';
-import '../../features/budget/screens/budget_screen.dart';
 import '../../features/goals/screens/goals_screen.dart';
 import '../../features/loans/screens/loans_screen.dart';
 import '../../features/reports/screens/reports_screen.dart';
-import '../../features/trips/screens/trips_screen.dart';
-import '../../features/trips/screens/trip_detail_screen.dart';
 import '../../features/scheduled/screens/scheduled_screen.dart';
 import '../../features/ai_coach/screens/ai_coach_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
-import '../../features/profile/screens/profile_screen.dart';
+import '../../features/activity_logs/screens/activity_logs_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../services/auth_service.dart';
 
@@ -57,10 +54,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const TransactionsScreen(),
           ),
           GoRoute(
-            path: '/budget',
-            builder: (context, state) => const BudgetScreen(),
-          ),
-          GoRoute(
             path: '/goals',
             builder: (context, state) => const GoalsScreen(),
           ),
@@ -71,16 +64,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/reports',
             builder: (context, state) => const ReportsScreen(),
-          ),
-          GoRoute(
-            path: '/trips',
-            builder: (context, state) => const TripsScreen(),
-          ),
-          GoRoute(
-            path: '/trips/:id',
-            builder: (context, state) => TripDetailScreen(
-              tripId: state.pathParameters['id']!,
-            ),
           ),
           GoRoute(
             path: '/scheduled',
@@ -95,8 +78,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const SettingsScreen(),
           ),
           GoRoute(
+            path: '/activity-logs',
+            builder: (context, state) => const ActivityLogsScreen(),
+          ),
+          GoRoute(
             path: '/profile',
-            builder: (context, state) => const ProfileScreen(),
+            builder: (context, state) => const SettingsScreen(),
           ),
         ],
       ),

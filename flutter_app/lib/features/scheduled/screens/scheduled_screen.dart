@@ -7,11 +7,15 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/recurring_transaction.dart';
+import '../widgets/recurring_modal.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 final recurringProvider = FutureProvider.family<List<RecurringTransaction>, String>((ref, userId) async {
   final firestore = ref.read(firestoreServiceProvider);
-  final snapshot = await firestore.userRecurring(userId).get();
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  
+  final snapshot = await firestore.recurring.where('userId', isEqualTo: activeWorkspaceId).get();
   return snapshot.docs
       .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
       .toList();
@@ -27,98 +31,169 @@ class ScheduledScreen extends ConsumerWidget {
 
     final recurringAsync = ref.watch(recurringProvider(user.uid));
 
-    return recurringAsync.when(
-      loading: () => const LoadingWidget(),
-      error: (e, _) => Center(child: Text('Error: $e')),
-      data: (items) => items.isEmpty
-          ? const EmptyState(message: 'No scheduled transactions', actionLabel: 'Add Recurring')
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: items.length,
-              itemBuilder: (context, index) {
-                final item = items[index];
-                final isDue = item.isProcessingDue;
-                return Container(
-                  margin: const EdgeInsets.symmetric(vertical: 6),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDue ? AppColors.warning.withOpacity(0.5) : AppColors.border,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 40, height: 40,
-                            decoration: BoxDecoration(
-                              color: (item.type == 'income' ? AppColors.income : AppColors.expense).withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              PhosphorIcons.clockCounterClockwise(),
-                              color: item.type == 'income' ? AppColors.income : AppColors.expense,
-                              size: 20,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(item.description,
-                                  style: const TextStyle(fontWeight: FontWeight.bold)),
-                                Text(item.frequency.substring(0, 1).toUpperCase() + item.frequency.substring(1),
-                                  style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                              ],
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(Formatters.compactCurrency(item.amount),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: item.type == 'income' ? AppColors.income : AppColors.expense,
-                                )),
-                              Text(item.category, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Icon(PhosphorIcons.clock(), size: 14, color: AppColors.textMuted),
-                          const SizedBox(width: 4),
-                          Text('Next: ${Formatters.date(item.nextDueDate)}',
-                            style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                          const Spacer(),
-                          if (isDue)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: AppColors.warning.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text('DUE', style: TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.bold)),
-                            ),
-                          const SizedBox(width: 8),
-                          Icon(
-                            item.active ? PhosphorIcons.toggleLeft() : PhosphorIcons.toggleRight(),
-                            color: item.active ? AppColors.success : AppColors.textMuted,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: recurringAsync.when(
+        loading: () => const LoadingWidget(message: 'Loading scheduled items...'),
+        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+        data: (items) => items.isEmpty
+            ? EmptyState(
+                message: 'Automate your regular expenses and income.', 
+                actionLabel: 'Add Recurring', 
+                onAction: () => _showAddModal(context)
+              )
+            : ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return _RecurringCard(
+                    item: item,
+                    onTap: () => _showEditModal(context, item),
+                  );
+                },
+              ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _showAddModal(context),
+        backgroundColor: AppColors.primaryColor,
+        child: Icon(PhosphorIcons.plus(), color: Colors.white),
+      ),
+    );
+  }
+
+  void _showAddModal(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => const RecurringModal(),
+    );
+  }
+
+  void _showEditModal(BuildContext context, RecurringTransaction item) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => RecurringModal(item: item),
+    );
+  }
+}
+
+class _RecurringCard extends StatelessWidget {
+  final RecurringTransaction item;
+  final VoidCallback onTap;
+  const _RecurringCard({required this.item, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDue = item.isProcessingDue;
+    final color = item.type == 'income' ? AppColors.income : AppColors.expense;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(24),
+          child: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: isDue ? AppColors.warning.withOpacity(0.5) : AppColors.border.withOpacity(0.3),
+                width: isDue ? 2 : 1,
+              ),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 44, height: 44,
+                      decoration: BoxDecoration(
+                        color: color.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        PhosphorIcons.clockCounterClockwise(),
+                        color: color,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(item.description,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain)),
+                          Text('${item.frequency.toUpperCase()} • ${item.category}',
+                            style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(Formatters.compactCurrency(item.amount),
+                          style: TextStyle(fontWeight: FontWeight.w900, color: color, fontSize: 16)),
+                        if (isDue)
+                          const Text('DUE NOW', style: TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Icon(PhosphorIcons.calendar(), size: 14, color: AppColors.textMuted),
+                    const SizedBox(width: 6),
+                    Text('Next: ${Formatters.date(item.nextDueDate)}',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                    const Spacer(),
+                    _StatusToggle(active: item.active),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusToggle extends StatelessWidget {
+  final bool active;
+  const _StatusToggle({required this.active});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: (active ? AppColors.success : AppColors.textMuted).withOpacity(0.1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8, height: 8,
+            decoration: BoxDecoration(
+              color: active ? AppColors.success : AppColors.textMuted,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(active ? 'ACTIVE' : 'PAUSED', 
+            style: TextStyle(color: active ? AppColors.success : AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold)),
+        ],
+      ),
     );
   }
 }

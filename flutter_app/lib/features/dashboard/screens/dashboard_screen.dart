@@ -11,84 +11,108 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' as firestore_api;
 import 'package:go_router/go_router.dart';
 import '../../transactions/widgets/transaction_modal.dart';
+import '../widgets/smart_ai_input.dart';
+import '../widgets/dashboard_pie_chart.dart';
+import '../../workspace/providers/workspace_provider.dart';
 
-final dashboardDataProvider = FutureProvider.family<DashboardData, String>((ref, userId) async {
-  final firestore = ref.read(firestoreServiceProvider);
+// Time range state
+enum TimeRange { week, month, all }
+final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
+
+// Streams for each component
+final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
+  return ref.read(firestoreServiceProvider).transactions
+      .where('userId', isEqualTo: workspaceId)
+      .snapshots()
+      .map((snap) => snap.docs
+          .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+          .toList());
+});
+
+final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
+  return ref.read(firestoreServiceProvider).userGoals(workspaceId)
+      .snapshots()
+      .map((snap) => snap.docs
+          .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+          .toList());
+});
+
+final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
+  return ref.read(firestoreServiceProvider).userDoc(userId)
+      .snapshots()
+      .map((doc) => doc.data() ?? {});
+});
+
+final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, String>((ref, userId) {
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final range = ref.watch(timeRangeProvider);
   
-  try {
-    final results = await Future.wait([
-      firestore.transactions.where('userId', isEqualTo: userId).get(),
-      firestore.userGoals(userId).get(),
-      firestore.userDoc(userId).get(),
-    ]).timeout(const Duration(seconds: 15));
+  final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
+  final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
+  final userAsync = ref.watch(userProfileStreamProvider(userId));
 
-    final txSnapshot = results[0] as firestore_api.QuerySnapshot;
-    final goalsSnapshot = results[1] as firestore_api.QuerySnapshot;
-    final userDoc = results[2] as firestore_api.DocumentSnapshot;
+  if (txAsync.hasError) return AsyncValue.error(txAsync.error!, txAsync.stackTrace!);
+  if (goalsAsync.hasError) return AsyncValue.error(goalsAsync.error!, goalsAsync.stackTrace!);
+  if (userAsync.hasError) return AsyncValue.error(userAsync.error!, userAsync.stackTrace!);
 
-    final transactions = txSnapshot.docs
-        .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-        .toList();
-    transactions.sort((a, b) => b.date.compareTo(a.date));
-
-    final goals = goalsSnapshot.docs
-        .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-        .toList();
-
-    Map<String, dynamic> userData = {};
-    if (userDoc.exists) {
-      userData = userDoc.data() as Map<String, dynamic>;
-    } else {
-      final authUser = ref.read(authServiceProvider).currentUser;
-      if (authUser != null) {
-        await firestore.createUserProfile(
-          uid: authUser.uid,
-          email: authUser.email ?? '',
-          displayName: authUser.displayName,
-        );
-      }
-    }
-    
-    final name = userData['displayName'] as String? ?? 'User';
-    final currency = userData['currency'] as String? ?? 'INR';
-    
-    final now = DateTime.now();
-    final startOfMonth = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
-    
-    double totalIncome = 0;
-    double totalExpense = 0;
-    double totalBalance = 0;
-
-    for (final tx in transactions) {
-      if (tx.type == 'income') {
-        totalBalance += tx.amount;
-        if (tx.date >= startOfMonth) totalIncome += tx.amount;
-      } else {
-        totalBalance -= tx.amount;
-        if (tx.date >= startOfMonth) totalExpense += tx.amount;
-      }
-    }
-
-    return DashboardData(
-      name: name,
-      totalIncome: totalIncome,
-      totalExpense: totalExpense,
-      transactions: transactions,
-      goals: goals,
-      currency: currency,
-      balance: totalBalance,
-    );
-  } catch (e) {
-    return DashboardData(
-      name: 'User',
-      totalIncome: 0,
-      totalExpense: 0,
-      transactions: [],
-      goals: [],
-      currency: 'INR',
-      balance: 0,
-    );
+  if (!txAsync.hasValue || !goalsAsync.hasValue || !userAsync.hasValue) {
+    return const AsyncValue.loading();
   }
+
+  final transactions = txAsync.value!;
+  final goals = goalsAsync.value!;
+  final userData = userAsync.value!;
+
+  final name = userData['displayName'] as String? ?? 'User';
+  final currency = userData['currency'] as String? ?? 'INR';
+  
+  final now = DateTime.now();
+  int startTimestamp = 0;
+  
+  if (range == TimeRange.week) {
+    final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
+    startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
+  } else if (range == TimeRange.month) {
+    startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+  }
+  
+  double totalIncome = 0;
+  double totalExpense = 0;
+  double totalBalance = 0;
+  Map<String, double> categoryBreakdown = {};
+
+  final sortedTx = [...transactions];
+  sortedTx.sort((a, b) => b.date.compareTo(a.date));
+
+  for (final tx in sortedTx) {
+    // Total balance is always all-time
+    if (tx.type == 'income') {
+      totalBalance += tx.amount;
+    } else {
+      totalBalance -= tx.amount;
+    }
+
+    // Filters for range stats
+    if (range == TimeRange.all || tx.date >= startTimestamp) {
+      if (tx.type == 'income') {
+        totalIncome += tx.amount;
+      } else {
+        totalExpense += tx.amount;
+        categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
+      }
+    }
+  }
+
+  return AsyncValue.data(DashboardData(
+    name: name,
+    totalIncome: totalIncome,
+    totalExpense: totalExpense,
+    transactions: sortedTx,
+    goals: goals,
+    currency: currency,
+    balance: totalBalance,
+    categoryBreakdown: categoryBreakdown,
+  ));
 });
 
 class DashboardData {
@@ -99,6 +123,7 @@ class DashboardData {
   final List<Goal> goals;
   final String currency;
   final double balance;
+  final Map<String, double> categoryBreakdown;
 
   DashboardData({
     required this.name,
@@ -108,6 +133,7 @@ class DashboardData {
     required this.goals,
     required this.currency,
     required this.balance,
+    required this.categoryBreakdown,
   });
 }
 
@@ -124,7 +150,7 @@ class DashboardScreen extends ConsumerWidget {
       data: (user) {
         if (user == null) return const SizedBox();
 
-        final dataAsync = ref.watch(dashboardDataProvider(user.uid));
+        final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
         return dataAsync.when(
           loading: () => const LoadingWidget(message: 'Loading dashboard...'),
@@ -139,7 +165,7 @@ class DashboardScreen extends ConsumerWidget {
                   Text('Error: $e', style: const TextStyle(color: AppColors.danger), textAlign: TextAlign.center),
                   const SizedBox(height: 16),
                   ElevatedButton(
-                    onPressed: () => ref.refresh(dashboardDataProvider(user.uid)),
+                    onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
                     child: const Text('Retry'),
                   ),
                 ],
@@ -153,17 +179,17 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _DashboardView extends StatelessWidget {
+class _DashboardView extends ConsumerWidget {
   final DashboardData data;
   const _DashboardView({required this.data});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isMobile = MediaQuery.of(context).size.width < 600;
 
     return RefreshIndicator(
       onRefresh: () async {
-        // Trigger a refresh logic
+        ref.invalidate(dashboardDataStreamProvider(ref.read(authServiceProvider).currentUser!.uid));
       },
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -180,38 +206,27 @@ class _DashboardView extends StatelessWidget {
                   children: [
                     Text('Good ${_getGreeting()},',
                         style: const TextStyle(fontSize: 14, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
-                    Text(data.name.split(' ').first,
+                    Text(data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
                         style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
                   ],
                 ),
                 _ActionButtons(),
               ],
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
             
-            _TotalBalanceCard(balance: data.balance, currency: data.currency),
-            const SizedBox(height: 28),
+            _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
+            const SizedBox(height: 24),
 
-            Row(
-              children: [
-                Expanded(child: _StatCard(
-                  label: 'Income',
-                  amount: data.totalIncome,
-                  currency: data.currency,
-                  color: AppColors.income,
-                  icon: PhosphorIcons.trendUp(),
-                )),
-                const SizedBox(width: 16),
-                Expanded(child: _StatCard(
-                  label: 'Spent',
-                  amount: data.totalExpense,
-                  currency: data.currency,
-                  color: AppColors.expense,
-                  icon: PhosphorIcons.trendDown(),
-                )),
-              ],
-            ),
-            const SizedBox(height: 40),
+            const _SectionHeader(title: 'Quick Add with AI', actionLabel: '', onAction: null),
+            const SizedBox(height: 12),
+            SmartAiInput(currency: data.currency),
+            const SizedBox(height: 32),
+
+            const _SectionHeader(title: 'Spending Analysis', actionLabel: '', onAction: null),
+            const SizedBox(height: 12),
+            DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+            const SizedBox(height: 32),
 
             _SectionHeader(title: 'Recent Activity', actionLabel: 'View All', onAction: () => context.push('/transactions')),
             const SizedBox(height: 16),
@@ -230,8 +245,8 @@ class _DashboardView extends StatelessWidget {
               _EmptyDashboardState(message: 'Set your first goal!', icon: PhosphorIcons.target())
             else
               ...data.goals.take(3).map((goal) => _GoalCard(goal: goal, currency: data.currency)),
-              
-            const SizedBox(height: 100),
+            
+            const SizedBox(height: 120),
           ],
         ),
       ),
@@ -249,7 +264,7 @@ class _DashboardView extends StatelessWidget {
 class _SectionHeader extends StatelessWidget {
   final String title;
   final String actionLabel;
-  final VoidCallback onAction;
+  final VoidCallback? onAction;
   const _SectionHeader({required this.title, required this.actionLabel, required this.onAction});
 
   @override
@@ -258,10 +273,11 @@ class _SectionHeader extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textMain)),
-        TextButton(
-          onPressed: onAction,
-          child: Text(actionLabel, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold)),
-        ),
+        if (onAction != null && actionLabel.isNotEmpty)
+          TextButton(
+            onPressed: onAction,
+            child: Text(actionLabel, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold)),
+          ),
       ],
     );
   }
@@ -293,28 +309,39 @@ class _EmptyDashboardState extends StatelessWidget {
   }
 }
 
-class _TotalBalanceCard extends StatelessWidget {
+class _TotalBalanceCard extends ConsumerWidget {
   final double balance;
   final String currency;
-  const _TotalBalanceCard({required this.balance, required this.currency});
+  final double income;
+  final double expense;
+
+  const _TotalBalanceCard({
+    required this.balance,
+    required this.currency,
+    required this.income,
+    required this.expense,
+  });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final range = ref.watch(timeRangeProvider);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(28),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF3688FB), Color(0xFF00A3FF)],
+          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: Colors.white.withOpacity(0.05)),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF3688FB).withOpacity(0.4),
-            blurRadius: 25,
-            offset: const Offset(0, 12),
+            color: Colors.black.withOpacity(0.3),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -324,39 +351,117 @@ class _TotalBalanceCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Total Balance',
+              const Text('Total Net Balance',
                   style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-              Icon(PhosphorIcons.shieldCheck(), color: Colors.white.withOpacity(0.5), size: 18),
+              _RangeToggle(
+                current: range,
+                onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
+              ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(Formatters.compactCurrency(balance, currencyCode: currency),
               style: const TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: -1)),
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(PhosphorIcons.chartLineUp(), size: 12, color: Colors.white),
-                    const SizedBox(width: 5),
-                    const Text('Live Updates',
-                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Text('Secured with AI',
-                  style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.w500)),
+              _MiniStat(label: 'Income', amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)),
+              const SizedBox(width: 20),
+              Container(width: 1, height: 24, color: Colors.white.withOpacity(0.1)),
+              const SizedBox(width: 20),
+              _MiniStat(label: 'Spent', amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RangeToggle extends StatelessWidget {
+  final TimeRange current;
+  final ValueChanged<TimeRange> onChanged;
+
+  const _RangeToggle({required this.current, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _RangeBtn(label: 'W', active: current == TimeRange.week, onTap: () => onChanged(TimeRange.week)),
+          _RangeBtn(label: 'M', active: current == TimeRange.month, onTap: () => onChanged(TimeRange.month)),
+          _RangeBtn(label: 'ALL', active: current == TimeRange.all, onTap: () => onChanged(TimeRange.all)),
+        ],
+      ),
+    );
+  }
+}
+
+class _RangeBtn extends StatelessWidget {
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _RangeBtn({required this.label, required this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primaryColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(label,
+            style: TextStyle(
+              color: active ? Colors.white : Colors.white60,
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+            )),
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final String label;
+  final double amount;
+  final String currency;
+  final IconData icon;
+  final Color color;
+
+  const _MiniStat({
+    required this.label,
+    required this.amount,
+    required this.currency,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, color: color, size: 14),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+            Text(Formatters.compactCurrency(amount, currencyCode: currency),
+                style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w800)),
+          ],
+        ),
+      ],
     );
   }
 }

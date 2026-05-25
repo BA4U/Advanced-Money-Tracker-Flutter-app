@@ -1,0 +1,234 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import '../../../core/theme/colors.dart';
+import '../../../core/utils/formatters.dart';
+
+class DashboardPieChart extends StatefulWidget {
+  final Map<String, double> data;
+  final String currency;
+  final double totalIncome;
+
+  const DashboardPieChart({
+    super.key,
+    required this.data,
+    required this.currency,
+    required this.totalIncome,
+  });
+
+  @override
+  State<DashboardPieChart> createState() => _DashboardPieChartState();
+}
+
+class _DashboardPieChartState extends State<DashboardPieChart> {
+  int touchedIndex = -1;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.data.isEmpty) {
+      return Container(
+        height: 200,
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        ),
+        child: const Center(
+          child: Text('No data for this period',
+              style: TextStyle(color: AppColors.textMuted)),
+        ),
+      );
+    }
+
+    final totalExpense = widget.data.values.fold(0.0, (sum, val) => sum + val);
+    final sortedEntries = widget.data.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Expense Breakdown', 
+            style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                flex: 1,
+                child: SizedBox(
+                  height: 200,
+                  child: PieChart(
+                    PieChartData(
+                      pieTouchData: PieChartTouchData(
+                        touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                          setState(() {
+                            if (!event.isInterestedForInteractions ||
+                                pieTouchResponse == null ||
+                                pieTouchResponse.touchedSection == null) {
+                              touchedIndex = -1;
+                              return;
+                            }
+                            touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                          });
+                        },
+                      ),
+                      sectionsSpace: 4,
+                      centerSpaceRadius: 50,
+                      sections: _buildSections(sortedEntries, totalExpense),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                flex: 1,
+                child: _buildLegend(sortedEntries, totalExpense),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries, double total) {
+    final List<Color> colors = [
+      AppColors.primaryColor,
+      const Color(0xFF8B5CF6),
+      const Color(0xFFF59E0B),
+      const Color(0xFFEC4899),
+      const Color(0xFF06B6D4),
+    ];
+
+    // Show top 4 and combine others
+    final topEntries = entries.take(4).toList();
+    final otherValue = entries.length > 4 
+      ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
+      : 0.0;
+
+    List<PieChartSectionData> sections = [];
+
+    for (int i = 0; i < topEntries.length; i++) {
+      final isTouched = i == touchedIndex;
+      final radius = isTouched ? 25.0 : 20.0;
+      final color = colors[i % colors.length];
+      
+      sections.add(PieChartSectionData(
+        color: color,
+        value: topEntries[i].value,
+        title: '', // No overlapping text
+        radius: radius,
+        showTitle: false,
+      ));
+    }
+
+    if (otherValue > 0) {
+      final isTouched = touchedIndex == topEntries.length;
+      sections.add(PieChartSectionData(
+        color: AppColors.textMuted.withOpacity(0.2),
+        value: otherValue,
+        title: '',
+        radius: isTouched ? 25.0 : 20.0,
+        showTitle: false,
+      ));
+    }
+
+    return sections;
+  }
+
+  Widget _buildLegend(List<MapEntry<String, double>> entries, double total) {
+    final List<Color> colors = [
+      AppColors.primaryColor,
+      const Color(0xFF8B5CF6),
+      const Color(0xFFF59E0B),
+      const Color(0xFFEC4899),
+      const Color(0xFF06B6D4),
+    ];
+
+    final topEntries = entries.take(4).toList();
+    final hasOthers = entries.length > 4;
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        ...topEntries.asMap().entries.map((e) {
+          final i = e.key;
+          final entry = e.value;
+          final pct = (entry.value / total) * 100;
+          return _LegendItem(
+            color: colors[i % colors.length],
+            label: entry.key,
+            amount: Formatters.compactCurrency(entry.value, currencyCode: widget.currency),
+            percent: '${pct.toStringAsFixed(0)}%',
+            isTouched: i == touchedIndex,
+          );
+        }),
+        if (hasOthers)
+          _LegendItem(
+            color: AppColors.textMuted.withOpacity(0.2),
+            label: 'Others',
+            amount: '',
+            percent: '',
+            isTouched: touchedIndex == 4,
+          ),
+      ],
+    );
+  }
+}
+
+class _LegendItem extends StatelessWidget {
+  final Color color;
+  final String label;
+  final String amount;
+  final String percent;
+  final bool isTouched;
+
+  const _LegendItem({
+    required this.color,
+    required this.label,
+    required this.amount,
+    required this.percent,
+    required this.isTouched,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isTouched ? AppColors.textMain : AppColors.textMain.withOpacity(0.8),
+                      fontWeight: isTouched ? FontWeight.w800 : FontWeight.w600,
+                      fontSize: 12,
+                    )),
+                if (percent.isNotEmpty)
+                  Text(percent, style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+              ],
+            ),
+          ),
+          if (amount.isNotEmpty)
+            Text(amount, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+}

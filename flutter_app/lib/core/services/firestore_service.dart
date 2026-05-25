@@ -7,6 +7,8 @@ final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreSe
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
+  FirebaseFirestore get db => _db;
+
   // User profile
   Future<void> createUserProfile({
     required String uid,
@@ -72,14 +74,6 @@ class FirestoreService {
     return loans.where('userId', isEqualTo: userId);
   }
 
-  // Trips
-  CollectionReference get trips =>
-      _db.collection(FirebaseConstants.tripsCollection);
-
-  Query userTrips(String userId) {
-    return trips.where('userId', isEqualTo: userId);
-  }
-
   // Recurring
   CollectionReference get recurring =>
       _db.collection(FirebaseConstants.recurringCollection);
@@ -100,6 +94,31 @@ class FirestoreService {
     return notifications
         .where('userId', isEqualTo: userId)
         .orderBy('createdAt', descending: true);
+  }
+
+  // Logs
+  CollectionReference get logs => _db.collection('activity_logs');
+
+  Future<void> recordLog({
+    required String workspaceId,
+    required String userId,
+    required String userName,
+    required String action,
+    required String entityType,
+    required String entityName,
+    Map<String, dynamic>? details,
+  }) {
+    return logs.add({
+      'workspaceId': workspaceId, // Keep for backward compatibility/clarity
+      'userId': userId,           // Performer
+      'workspaceRef': workspaceId, // For rule consistency if needed
+      'userName': userName,
+      'action': action,
+      'entityType': entityType,
+      'entityName': entityName,
+      'details': details,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    });
   }
 
   // Generic helpers

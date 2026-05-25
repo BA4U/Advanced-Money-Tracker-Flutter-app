@@ -7,6 +7,8 @@ import '../../core/services/auth_service.dart';
 import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
+import '../../features/workspace/providers/workspace_provider.dart';
+import '../../features/workspace/widgets/workspace_switcher.dart';
 
 class AppScaffold extends ConsumerWidget {
   final Widget child;
@@ -48,9 +50,9 @@ class _BottomNav extends StatelessWidget {
     final navItems = [
       _NavItemData(PhosphorIcons.house(), 'Home', '/'),
       _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Txns', '/transactions'),
-      _NavItemData(PhosphorIcons.plusCircle(), 'Add', '/transactions'), // Navigation to transactions for now
+      _NavItemData(PhosphorIcons.plusCircle(), 'Add', '/transactions'),
       _NavItemData(PhosphorIcons.target(), 'Goals', '/goals'),
-      _NavItemData(PhosphorIcons.list(), 'More', null), // Opens drawer
+      _NavItemData(PhosphorIcons.list(), 'More', null),
     ];
 
     return Container(
@@ -67,7 +69,7 @@ class _BottomNav extends StatelessWidget {
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              builder: (context) => TransactionModal(),
+              builder: (context) => const TransactionModal(),
             );
           } else if (item.route == null) {
             Scaffold.of(context).openDrawer();
@@ -120,6 +122,7 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.toString();
     final navItems = _sidebarNavItems;
+    final user = ref.watch(currentUserProvider);
 
     return Container(
       width: isDrawer ? null : 240,
@@ -134,24 +137,32 @@ class _Sidebar extends ConsumerWidget {
             decoration: const BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
             ),
-            child: Row(
+            child: Column(
               children: [
-                Container(
-                  width: 40, height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryColor,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4)),
-                    ],
-                  ),
-                  child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 24),
+                Row(
+                  children: [
+                    Container(
+                      width: 40, height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryColor,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4)),
+                        ],
+                      ),
+                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 24),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text('Money Tracker',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text('Money Tracker',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain)),
-                ),
+                if (user != null) ...[
+                  const SizedBox(height: 20),
+                  const WorkspaceSwitcher(),
+                ],
               ],
             ),
           ),
@@ -232,8 +243,8 @@ class _TopBar extends ConsumerWidget {
           else
             const SizedBox(width: 8),
           const SizedBox(width: 12),
-          Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain)),
-          const Spacer(),
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain), overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 12),
           _TopBarAction(icon: PhosphorIcons.bell(), onTap: () {}),
           const SizedBox(width: 12),
           const _UserAvatar(),
@@ -280,7 +291,7 @@ class _UserAvatar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     return InkWell(
-      onTap: () => context.go('/profile'),
+      onTap: () => context.go('/settings'),
       borderRadius: BorderRadius.circular(20),
       child: Container(
         width: 36, height: 36,
@@ -350,8 +361,8 @@ final _sidebarNavItems = [
   _NavItemData(PhosphorIcons.target(), 'Goals', '/goals'),
   _NavItemData(PhosphorIcons.chartBar(), 'Reports', '/reports'),
   _NavItemData(PhosphorIcons.currencyCircleDollar(), 'Loans & EMI', '/loans'),
-  _NavItemData(PhosphorIcons.airplane(), 'Trips', '/trips'),
   _NavItemData(PhosphorIcons.robot(), 'AI Coach', '/ai-coach'),
+  _NavItemData(PhosphorIcons.clockCounterClockwise(), 'Activity History', '/activity-logs'),
   _NavItemData(PhosphorIcons.gear(), 'Settings', '/settings'),
 ];
 

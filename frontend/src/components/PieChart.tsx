@@ -25,13 +25,26 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
         .map(ct => ct.name.trim())
         .filter(Boolean);
 
+    const settingsIncomeTypes = (categoryTypes || [])
+        .filter(ct => ct.transactionType === 'income')
+        .map(ct => ct.name.trim())
+        .filter(Boolean);
+
     const fallbackExpenseTypes = Object.keys(CATEGORY_TYPE_INFO)
         .filter(type => CATEGORY_TYPE_INFO[type as keyof typeof CATEGORY_TYPE_INFO]?.type === 'expense');
 
     const inferredExpenseTypes = Object.keys(normalizedData).filter(type => {
         const info = CATEGORY_TYPE_INFO[type as keyof typeof CATEGORY_TYPE_INFO];
-        if (!info) return true; // Custom category types are treated as expense in this chart fallback.
-        return info.type === 'expense';
+        if (info) return info.type === 'expense';
+
+        // If it's in settings as income, skip it
+        if (settingsIncomeTypes.some(it => normalizeKey(it) === normalizeKey(type))) return false;
+
+        // If it's in settings as expense, include it
+        if (settingsExpenseTypes.some(et => normalizeKey(et) === normalizeKey(type))) return true;
+
+        // Default to true for unknown categories if not in settings as income
+        return true;
     });
 
     // Prefer configured category types, but recover automatically when settings are missing/outdated.
@@ -113,8 +126,14 @@ export function PieChart({ data, income, currencySymbol, categoryTypes }: PieCha
     // If no items with values at all, show a message
     if (itemsWithValue.length === 0) {
         return (
-            <div className="pie-chart-empty">
-                <p>No expense data tracked for this period</p>
+            <div className="pie-chart-empty-state">
+                <div className="empty-chart-circle">
+                    <p>No Data</p>
+                </div>
+                <div className="empty-chart-text">
+                    <h4>Analyze Spending</h4>
+                    <p>Add transactions to see your expense breakdown here.</p>
+                </div>
             </div>
         );
     }

@@ -63,6 +63,8 @@ export function StreakCard({ streak, userName }: StreakCardProps) {
         previousStreakRef.current = streak;
     }, [streak]);
 
+    const displayUserName = userName && userName !== 'Anuj' && userName !== 'User' ? userName : 'there';
+
     return (
         <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -71,7 +73,7 @@ export function StreakCard({ streak, userName }: StreakCardProps) {
         >
             <div className="streak-header">
                 <div className="streak-title">
-                    <span className="text-secondary text-xs uppercase tracking-wider font-bold">No-Spend Streak</span>
+                    <span className="text-secondary text-xs uppercase tracking-wider font-bold">Resilience Streak</span>
                     <h3>{streak} {streak === 1 ? 'Day' : 'Days'}</h3>
                 </div>
                 {streak > 0 ? (
@@ -92,11 +94,11 @@ export function StreakCard({ streak, userName }: StreakCardProps) {
             <div className="streak-content">
                 {streak > 0 ? (
                     <p className="streak-message">
-                        Great job, <strong>{userName}</strong>! You've avoided spending for {streak} days straight.
+                        Great work, <strong>{displayUserName}</strong>! You've maintained your budget for {streak} days.
                     </p>
                 ) : (
                     <p className="streak-message inactive">
-                        No active streak. Start fresh today and build your financial resilience!
+                        No active streak. Start your journey to financial freedom today!
                     </p>
                 )}
 

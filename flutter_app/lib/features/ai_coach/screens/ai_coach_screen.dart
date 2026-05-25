@@ -4,6 +4,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
@@ -42,7 +43,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       String contextData = '';
       if (user != null) {
         final firestore = ref.read(firestoreServiceProvider);
-        final txs = await firestore.transactions.where('userId', isEqualTo: user.uid).limit(20).get();
+        final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+        final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(20).get();
         contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
       }
 

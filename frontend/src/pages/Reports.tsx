@@ -521,38 +521,53 @@ export function Reports() {
 
             {selectedDayData && (
                 <div className="day-popup-overlay" onClick={() => setSelectedDayData(null)}>
-                    <div className="day-popup" onClick={(e) => e.stopPropagation()}>
+                    <div className="day-popup animate-pop-in" onClick={(e) => e.stopPropagation()}>
                         <div className="day-popup-header">
-                            <h3>{selectedDayData.date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</h3>
+                            <div className="title-area">
+                                <span className="day-label">{selectedDayData.date.toLocaleDateString('en-US', { weekday: 'short' })}</span>
+                                <h3>{selectedDayData.date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</h3>
+                            </div>
                             <button className="close-btn" onClick={() => setSelectedDayData(null)}>
                                 <X size={20} />
                             </button>
                         </div>
-                        <div className="day-popup-summary">
-                            <div className="summary-item income">
-                                <span>Income</span>
-                                <span>+{currencySymbol}{selectedDayData.totalIncome.toLocaleString('en-IN')}</span>
+
+                        <div className="day-popup-summary-grid">
+                            <div className="summary-box income">
+                                <TrendingUp size={16} />
+                                <div className="box-content">
+                                    <span className="label">Total Income</span>
+                                    <span className="value">+{currencySymbol}{selectedDayData.totalIncome.toLocaleString()}</span>
+                                </div>
                             </div>
-                            <div className="summary-item expense">
-                                <span>Expense</span>
-                                <span>-{currencySymbol}{selectedDayData.totalExpense.toLocaleString('en-IN')}</span>
+                            <div className="summary-box expense">
+                                <BarChart3 size={16} />
+                                <div className="box-content">
+                                    <span className="label">Total Spent</span>
+                                    <span className="value">-{currencySymbol}{selectedDayData.totalExpense.toLocaleString()}</span>
+                                </div>
                             </div>
                         </div>
-                        <div className="day-popup-transactions">
+
+                        <div className="popup-section-title">Transactions Breakdown</div>
+                        <div className="day-popup-transactions custom-scrollbar">
                             {selectedDayData.transactions.length > 0 ? (
                                 selectedDayData.transactions.map((t, idx) => (
-                                    <div key={idx} className="popup-txn-row">
-                                        <div className="txn-info">
-                                            <span className="txn-category">{t.category}</span>
-                                            {t.note && <span className="txn-note">{t.note}</span>}
+                                    <div key={idx} className={clsx('popup-txn-item', t.type)}>
+                                        <div className="txn-main-info">
+                                            <div className="txn-category-row">
+                                                <span className="txn-cat">{t.category}</span>
+                                                <span className="txn-type-tag">{t.categoryType || (t.type === 'income' ? 'Salary' : 'Need')}</span>
+                                            </div>
+                                            {t.note && <span className="txn-note-text">{t.note}</span>}
                                         </div>
-                                        <span className={`txn-amount ${t.type}`}>
-                                            {t.type === 'income' ? '+' : '-'}{currencySymbol}{t.amount.toLocaleString('en-IN')}
+                                        <span className="txn-val">
+                                            {t.type === 'income' ? '+' : '-'}{currencySymbol}{t.amount.toLocaleString()}
                                         </span>
                                     </div>
                                 ))
                             ) : (
-                                <p className="no-txns">No transactions on this day</p>
+                                <div className="empty-popup-state">No transactions recorded</div>
                             )}
                         </div>
                     </div>
