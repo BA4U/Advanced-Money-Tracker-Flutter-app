@@ -5,19 +5,10 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
-import '../../budget/models/category.dart' as budget;
 import '../../workspace/providers/workspace_provider.dart';
 import '../models/transaction.dart';
+import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-
-final userCategoriesProvider = FutureProvider.family<List<budget.Category>, String>((ref, userId) async {
-  final firestore = ref.read(firestoreServiceProvider);
-  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
-  final snapshot = await firestore.userCategories(activeWorkspaceId).get();
-  return snapshot.docs
-      .map((doc) => budget.Category.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
-});
 
 class TransactionModal extends ConsumerStatefulWidget {
   final Transaction? transaction;
@@ -115,8 +106,8 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(currentUserProvider);
-    final categoriesAsync = user != null ? ref.watch(userCategoriesProvider(user.uid)) : const AsyncValue<List<budget.Category>>.loading();
+    // Watch custom categories from settings
+    final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return Container(
       padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
@@ -194,9 +185,21 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
             const SizedBox(height: 24),
             categoriesAsync.when(
               data: (cats) {
-                final List<String> catNames = cats.where((c) => c.transactionType == _type || c.transactionType == null).map((e) => e.name).toList();
-                if (!catNames.contains('General')) catNames.add('General');
-                if (!catNames.contains(_category)) _category = 'General';
+                // Filter categories based on transaction type (income/expense)
+                final List<String> catNames = cats
+                    .where((c) => c.transactionType == _type)
+                    .map((e) => e.name)
+                    .toList();
+                
+                // Fallback logic
+                if (catNames.isEmpty) {
+                  catNames.add('General');
+                  catNames.add(_type == 'income' ? 'Salary' : 'Other');
+                }
+                
+                if (!catNames.contains(_category)) {
+                  _category = catNames.first;
+                }
                 
                 return DropdownButtonFormField<String>(
                   value: _category,

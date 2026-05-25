@@ -595,7 +595,7 @@ class _WorkspaceTab extends ConsumerWidget {
                       icon: Icon(PhosphorIcons.dotsThreeVertical(), color: AppColors.textMuted),
                       offset: const Offset(0, 40),
                       color: AppColors.surface,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.border)),
                       onSelected: (value) {
                         if (value == 'remove') {
                           _removeMember(context, ref, activeWs.id!, entry.key, member.displayName ?? member.email);

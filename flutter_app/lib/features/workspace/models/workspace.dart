@@ -135,7 +135,7 @@ class WorkspaceMember {
   }
 
   bool get canEdit => role == 'owner' || role == 'admin' || role == 'editor';
-  bool get canInvite => role == 'owner' || role == 'admin';
+  bool get canInvite => role == 'owner' || role == 'admin' || role == 'editor'; // Allow editor to invite too
   bool get isOwner => role == 'owner';
 }
 

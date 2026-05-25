@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rxdart/rxdart.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -43,76 +44,72 @@ final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, St
       .map((doc) => doc.data() ?? {});
 });
 
-final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, String>((ref, userId) {
+// Combined Stream for Real-time Dashboard
+final dashboardDataStreamProvider = StreamProvider.family<DashboardData, String>((ref, userId) {
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   final range = ref.watch(timeRangeProvider);
   
-  final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
-  final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
-  final userAsync = ref.watch(userProfileStreamProvider(userId));
+  final txStream = ref.watch(transactionsStreamProvider(activeWorkspaceId).stream);
+  final goalsStream = ref.watch(goalsStreamProvider(activeWorkspaceId).stream);
+  final userStream = ref.watch(userProfileStreamProvider(userId).stream);
 
-  if (txAsync.hasError) return AsyncValue.error(txAsync.error!, txAsync.stackTrace!);
-  if (goalsAsync.hasError) return AsyncValue.error(goalsAsync.error!, goalsAsync.stackTrace!);
-  if (userAsync.hasError) return AsyncValue.error(userAsync.error!, userAsync.stackTrace!);
-
-  if (!txAsync.hasValue || !goalsAsync.hasValue || !userAsync.hasValue) {
-    return const AsyncValue.loading();
-  }
-
-  final transactions = txAsync.value!;
-  final goals = goalsAsync.value!;
-  final userData = userAsync.value!;
-
-  final name = userData['displayName'] as String? ?? 'User';
-  final currency = userData['currency'] as String? ?? 'INR';
-  
-  final now = DateTime.now();
-  int startTimestamp = 0;
-  
-  if (range == TimeRange.week) {
-    final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
-    startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
-  } else if (range == TimeRange.month) {
-    startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
-  }
-  
-  double totalIncome = 0;
-  double totalExpense = 0;
-  double totalBalance = 0;
-  Map<String, double> categoryBreakdown = {};
-
-  final sortedTx = [...transactions];
-  sortedTx.sort((a, b) => b.date.compareTo(a.date));
-
-  for (final tx in sortedTx) {
-    // Total balance is always all-time
-    if (tx.type == 'income') {
-      totalBalance += tx.amount;
-    } else {
-      totalBalance -= tx.amount;
-    }
-
-    // Filters for range stats
-    if (range == TimeRange.all || tx.date >= startTimestamp) {
-      if (tx.type == 'income') {
-        totalIncome += tx.amount;
-      } else {
-        totalExpense += tx.amount;
-        categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
+  return CombineLatestStream.combine3(
+    txStream,
+    goalsStream,
+    userStream,
+    (List<Transaction> transactions, List<Goal> goals, Map<String, dynamic> userData) {
+      final name = userData['displayName'] as String? ?? 'User';
+      final currency = userData['currency'] as String? ?? 'INR';
+      
+      final now = DateTime.now();
+      int startTimestamp = 0;
+      
+      if (range == TimeRange.week) {
+        final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
+        startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
+      } else if (range == TimeRange.month) {
+        startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
       }
-    }
-  }
+      
+      double totalIncome = 0;
+      double totalExpense = 0;
+      double totalBalance = 0;
+      Map<String, double> categoryBreakdown = {};
 
-  return AsyncValue.data(DashboardData(
-    name: name,
-    totalIncome: totalIncome,
-    totalExpense: totalExpense,
-    transactions: sortedTx,
-    goals: goals,
-    currency: currency,
-    balance: totalBalance,
-    categoryBreakdown: categoryBreakdown,
-  ));
+      final sortedTx = [...transactions];
+      sortedTx.sort((a, b) => b.date.compareTo(a.date));
+
+      for (final tx in sortedTx) {
+        // Total balance is always all-time
+        if (tx.type == 'income') {
+          totalBalance += tx.amount;
+        } else {
+          totalBalance -= tx.amount;
+        }
+
+        // Filters for range stats
+        if (range == TimeRange.all || tx.date >= startTimestamp) {
+          if (tx.type == 'income') {
+            totalIncome += tx.amount;
+          } else {
+            totalExpense += tx.amount;
+            categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
+          }
+        }
+      }
+
+      return DashboardData(
+        name: name,
+        totalIncome: totalIncome,
+        totalExpense: totalExpense,
+        transactions: sortedTx,
+        goals: goals,
+        currency: currency,
+        balance: totalBalance,
+        categoryBreakdown: categoryBreakdown,
+      );
+    },
+  );
 });
 
 class DashboardData {
@@ -200,9 +197,9 @@ class _DashboardView extends ConsumerWidget {
               text: TextSpan(
                 style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
                 children: [
-                  TextSpan(
-                    text: 'Good ${_getGreeting()}, ',
-                    style: const TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted),
+                  const TextSpan(
+                    text: 'Good Afternoon, ',
+                    style: TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted),
                   ),
                   TextSpan(
                     text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
@@ -216,7 +213,7 @@ class _DashboardView extends ConsumerWidget {
             _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
             const SizedBox(height: 32),
 
-            const _SectionHeader(title: 'Track Income & Expenses', actionLabel: '', onAction: null),
+            const _SectionHeader(title: 'Log Income & Expenses', actionLabel: '', onAction: null),
             const SizedBox(height: 12),
             SmartAiInput(currency: data.currency),
             const SizedBox(height: 40),
