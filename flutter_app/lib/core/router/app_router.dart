@@ -14,12 +14,15 @@ import '../../features/settings/screens/settings_screen.dart';
 import '../../features/activity_logs/screens/activity_logs_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../services/auth_service.dart';
+import '../services/analytics_service.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
+  final analytics = ref.watch(analyticsServiceProvider);
 
   return GoRouter(
     initialLocation: '/',
+    observers: [analytics.observer],
     redirect: (context, state) {
       final isLoggedIn = authState.value != null;
       final isAuthRoute = state.matchedLocation == '/login' ||
