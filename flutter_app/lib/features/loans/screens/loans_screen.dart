@@ -11,13 +11,16 @@ import '../widgets/loan_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-final loansProvider = FutureProvider.family<List<Loan>, String>((ref, userId) async {
+// Changed to StreamProvider for Real-time Syncing
+final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
-  final snapshot = await firestore.userLoans(activeWorkspaceId).get();
-  return snapshot.docs
-      .map((doc) => Loan.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
+  
+  return firestore.userLoans(activeWorkspaceId).snapshots().map((snapshot) {
+    return snapshot.docs
+        .map((doc) => Loan.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+  });
 });
 
 final loanIcons = {
@@ -37,7 +40,7 @@ class LoansScreen extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
-    final loansAsync = ref.watch(loansProvider(user.uid));
+    final loansAsync = ref.watch(loansStreamProvider(user.uid));
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,

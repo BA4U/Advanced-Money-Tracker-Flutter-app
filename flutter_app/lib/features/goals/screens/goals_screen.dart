@@ -11,21 +11,24 @@ import '../widgets/goal_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-final goalsProvider = FutureProvider.family<List<Goal>, String>((ref, userId) async {
+// Changed to StreamProvider for Real-time Syncing
+final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  final snapshot = await firestore.userGoals(activeWorkspaceId).get();
-  final list = snapshot.docs
-      .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
-      
-  list.sort((a, b) => (b.createdAt).compareTo(a.createdAt));
-  return list;
+  return firestore.userGoals(activeWorkspaceId).snapshots().map((snapshot) {
+    final list = snapshot.docs
+        .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+        
+    list.sort((a, b) => (b.createdAt).compareTo(a.createdAt));
+    return list;
+  });
 });
 
 final goalIcons = {
   'general': PhosphorIcons.coin(),
+  'trip': PhosphorIcons.airplane(),
   'emergency': PhosphorIcons.shieldCheck(),
   'purchase': PhosphorIcons.shoppingCart(),
 };
@@ -38,7 +41,7 @@ class GoalsScreen extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
-    final goalsAsync = ref.watch(goalsProvider(user.uid));
+    final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
