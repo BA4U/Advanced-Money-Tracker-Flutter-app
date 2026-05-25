@@ -24,6 +24,7 @@ dependencies:
   # State management
   flutter_riverpod: ^2.5.1
   riverpod_annotation: ^2.3.5
+  rxdart: ^0.27.7
 
   # Routing
   go_router: ^14.2.0
