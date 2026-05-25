@@ -195,10 +195,10 @@ class _DashboardView extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Simplified Header
+            // Header with Brand Blue Greeting
             RichText(
               text: TextSpan(
-                style: const TextStyle(fontSize: 24, color: AppColors.textMain, letterSpacing: -0.5),
+                style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
                 children: [
                   TextSpan(
                     text: 'Good ${_getGreeting()}, ',
@@ -206,7 +206,7 @@ class _DashboardView extends ConsumerWidget {
                   ),
                   TextSpan(
                     text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                    style: const TextStyle(fontWeight: FontWeight.w900),
+                    style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
                   ),
                 ],
               ),
@@ -216,7 +216,7 @@ class _DashboardView extends ConsumerWidget {
             _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
             const SizedBox(height: 32),
 
-            const _SectionHeader(title: 'Quick Add with AI', actionLabel: '', onAction: null),
+            const _SectionHeader(title: 'Speak to Track', actionLabel: '', onAction: null),
             const SizedBox(height: 12),
             SmartAiInput(currency: data.currency),
             const SizedBox(height: 40),

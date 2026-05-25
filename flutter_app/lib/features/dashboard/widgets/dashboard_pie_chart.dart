@@ -59,34 +59,64 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
           Row(
             children: [
               Expanded(
-                flex: 4, // More space for chart
+                flex: 4,
                 child: AspectRatio(
                   aspectRatio: 1,
-                  child: PieChart(
-                    PieChartData(
-                      pieTouchData: PieTouchData(
-                        touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                          setState(() {
-                            if (!event.isInterestedForInteractions ||
-                                pieTouchResponse == null ||
-                                pieTouchResponse.touchedSection == null) {
-                              touchedIndex = -1;
-                              return;
-                            }
-                            touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                          });
-                        },
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      PieChart(
+                        PieChartData(
+                          pieTouchData: PieTouchData(
+                            touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                              setState(() {
+                                if (!event.isInterestedForInteractions ||
+                                    pieTouchResponse == null ||
+                                    pieTouchResponse.touchedSection == null) {
+                                  touchedIndex = -1;
+                                  return;
+                                }
+                                touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                              });
+                            },
+                          ),
+                          sectionsSpace: 4,
+                          centerSpaceRadius: 40,
+                          sections: _buildSections(sortedEntries, totalExpense),
+                        ),
                       ),
-                      sectionsSpace: 4,
-                      centerSpaceRadius: 40,
-                      sections: _buildSections(sortedEntries, totalExpense),
-                    ),
+                      // Center Text: Total Expense
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          constraints: const BoxConstraints(maxWidth: 70),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('TOTAL', 
+                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                              Text(
+                                Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
+                                style: const TextStyle(
+                                  color: AppColors.textMain, 
+                                  fontSize: 14, 
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.5
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 24),
+              const SizedBox(width: 20),
               Expanded(
-                flex: 5, // Legend area
+                flex: 5,
                 child: _buildLegend(sortedEntries, totalExpense),
               ),
             ],
@@ -105,7 +135,6 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       const Color(0xFF06B6D4),
     ];
 
-    // Show top 4 and combine others
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -121,7 +150,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       sections.add(PieChartSectionData(
         color: color,
         value: topEntries[i].value,
-        title: '', // No overlapping text inside sections
+        title: '',
         radius: radius,
         showTitle: false,
       ));
