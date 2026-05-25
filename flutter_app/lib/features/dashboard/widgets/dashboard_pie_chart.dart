@@ -64,7 +64,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                   height: 200,
                   child: PieChart(
                     PieChartData(
-                      pieTouchData: PieChartTouchData(
+                      pieTouchData: PieTouchData(
                         touchCallback: (FlTouchEvent event, pieTouchResponse) {
                           setState(() {
                             if (!event.isInterestedForInteractions ||
@@ -105,7 +105,6 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       const Color(0xFF06B6D4),
     ];
 
-    // Show top 4 and combine others
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -121,7 +120,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       sections.add(PieChartSectionData(
         color: color,
         value: topEntries[i].value,
-        title: '', // No overlapping text
+        title: '',
         radius: radius,
         showTitle: false,
       ));
