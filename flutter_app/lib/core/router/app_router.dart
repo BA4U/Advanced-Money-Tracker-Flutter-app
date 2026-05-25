@@ -12,6 +12,7 @@ import '../../features/scheduled/screens/scheduled_screen.dart';
 import '../../features/ai_coach/screens/ai_coach_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/activity_logs/screens/activity_logs_screen.dart';
+import '../../features/workspace_v2/screens/notifications_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../services/auth_service.dart';
 import '../services/analytics_service.dart';
@@ -83,6 +84,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/activity-logs',
             builder: (context, state) => const ActivityLogsScreen(),
+          ),
+          GoRoute(
+            path: '/notifications',
+            builder: (context, state) => const NotificationsScreen(),
           ),
           GoRoute(
             path: '/profile',

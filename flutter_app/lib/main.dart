@@ -9,6 +9,7 @@ import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
 import 'core/services/analytics_service.dart';
+import 'features/workspace_v2/services/fcm_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,11 +38,24 @@ void main() async {
   );
 }
 
-class MoneyTrackerApp extends ConsumerWidget {
+class MoneyTrackerApp extends ConsumerStatefulWidget {
   const MoneyTrackerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MoneyTrackerApp> createState() => _MoneyTrackerAppState();
+}
+
+class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(fcmServiceProvider).initialize();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
