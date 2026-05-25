@@ -185,8 +185,6 @@ class _DashboardView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isMobile = MediaQuery.of(context).size.width < 600;
-
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashboardDataStreamProvider(ref.read(authServiceProvider).currentUser!.uid));
@@ -197,36 +195,36 @@ class _DashboardView extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Good ${_getGreeting()},',
-                        style: const TextStyle(fontSize: 14, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
-                    Text(data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                  ],
-                ),
-                _ActionButtons(),
-              ],
+            // Simplified Header
+            RichText(
+              text: TextSpan(
+                style: const TextStyle(fontSize: 24, color: AppColors.textMain, letterSpacing: -0.5),
+                children: [
+                  TextSpan(
+                    text: 'Good ${_getGreeting()}, ',
+                    style: const TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted),
+                  ),
+                  TextSpan(
+                    text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             
             _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
-            const SizedBox(height: 24),
+            const SizedBox(height: 32),
 
             const _SectionHeader(title: 'Quick Add with AI', actionLabel: '', onAction: null),
             const SizedBox(height: 12),
             SmartAiInput(currency: data.currency),
-            const SizedBox(height: 32),
+            const SizedBox(height: 40),
 
             const _SectionHeader(title: 'Spending Analysis', actionLabel: '', onAction: null),
             const SizedBox(height: 12),
             DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
-            const SizedBox(height: 32),
+            const SizedBox(height: 40),
 
             _SectionHeader(title: 'Recent Activity', actionLabel: 'View All', onAction: () => context.push('/transactions')),
             const SizedBox(height: 16),
@@ -236,7 +234,7 @@ class _DashboardView extends ConsumerWidget {
             else
               ...data.transactions.take(5).map((tx) => _TransactionItem(tx: tx, currency: data.currency)),
               
-            const SizedBox(height: 32),
+            const SizedBox(height: 40),
             
             _SectionHeader(title: 'Savings Goals', actionLabel: 'View All', onAction: () => context.push('/goals')),
             const SizedBox(height: 16),
@@ -272,11 +270,11 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+        Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain)),
         if (onAction != null && actionLabel.isNotEmpty)
           TextButton(
             onPressed: onAction,
-            child: Text(actionLabel, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold)),
+            child: Text(actionLabel, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold, fontSize: 13)),
           ),
       ],
     );
@@ -302,7 +300,7 @@ class _EmptyDashboardState extends StatelessWidget {
         children: [
           Icon(icon, size: 40, color: AppColors.textMuted.withOpacity(0.2)),
           const SizedBox(height: 12),
-          Text(message, style: const TextStyle(color: AppColors.textMuted, fontSize: 14, fontWeight: FontWeight.w500)),
+          Text(message, style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
         ],
       ),
     );
@@ -353,7 +351,7 @@ class _TotalBalanceCard extends ConsumerWidget {
             children: [
               const Text('Total Net Balance',
                   style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-              _RangeToggle(
+              _TimeRangeDropdown(
                 current: range,
                 onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
               ),
@@ -365,68 +363,93 @@ class _TotalBalanceCard extends ConsumerWidget {
           const SizedBox(height: 24),
           Row(
             children: [
-              _MiniStat(label: 'Income', amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)),
+              _MiniStat(
+                label: range == TimeRange.all ? 'Total Income' : '${_rangeLabel(range)} Income', 
+                amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)
+              ),
               const SizedBox(width: 20),
               Container(width: 1, height: 24, color: Colors.white.withOpacity(0.1)),
               const SizedBox(width: 20),
-              _MiniStat(label: 'Spent', amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)),
+              _MiniStat(
+                label: range == TimeRange.all ? 'Total Spent' : '${_rangeLabel(range)} Spent', 
+                amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)
+              ),
             ],
           ),
         ],
       ),
     );
   }
-}
 
-class _RangeToggle extends StatelessWidget {
-  final TimeRange current;
-  final ValueChanged<TimeRange> onChanged;
-
-  const _RangeToggle({required this.current, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _RangeBtn(label: 'W', active: current == TimeRange.week, onTap: () => onChanged(TimeRange.week)),
-          _RangeBtn(label: 'M', active: current == TimeRange.month, onTap: () => onChanged(TimeRange.month)),
-          _RangeBtn(label: 'ALL', active: current == TimeRange.all, onTap: () => onChanged(TimeRange.all)),
-        ],
-      ),
-    );
+  String _rangeLabel(TimeRange range) {
+    switch (range) {
+      case TimeRange.week: return 'Weekly';
+      case TimeRange.month: return 'Monthly';
+      case TimeRange.all: return 'Total';
+    }
   }
 }
 
-class _RangeBtn extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
+class _TimeRangeDropdown extends StatelessWidget {
+  final TimeRange current;
+  final ValueChanged<TimeRange> onChanged;
 
-  const _RangeBtn({required this.label, required this.active, required this.onTap});
+  const _TimeRangeDropdown({required this.current, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
+    return PopupMenuButton<TimeRange>(
+      initialValue: current,
+      onSelected: onChanged,
+      offset: const Offset(0, 40),
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.border)),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: active ? AppColors.primaryColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: Colors.white.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(12),
         ),
-        child: Text(label,
-            style: TextStyle(
-              color: active ? Colors.white : Colors.white60,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-            )),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_getLabel(current),
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+            const SizedBox(width: 4),
+            Icon(PhosphorIcons.caretDown(), size: 12, color: Colors.white70),
+          ],
+        ),
+      ),
+      itemBuilder: (context) => [
+        _buildItem(TimeRange.week, 'Weekly'),
+        _buildItem(TimeRange.month, 'Monthly'),
+        _buildItem(TimeRange.all, 'All Time'),
+      ],
+    );
+  }
+
+  String _getLabel(TimeRange range) {
+    if (range == TimeRange.week) return 'Weekly';
+    if (range == TimeRange.month) return 'Monthly';
+    return 'All Time';
+  }
+
+  PopupMenuItem<TimeRange> _buildItem(TimeRange value, String label) {
+    final isSelected = current == value;
+    return PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Text(label, style: TextStyle(
+            color: isSelected ? AppColors.primaryColor : AppColors.textMain,
+            fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+            fontSize: 13,
+          )),
+          if (isSelected) ...[
+            const Spacer(),
+            Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), size: 16, color: AppColors.primaryColor),
+          ],
+        ],
       ),
     );
   }
@@ -462,112 +485,6 @@ class _MiniStat extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _ActionButtons extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _CircleActionButton(
-          icon: PhosphorIcons.plus(),
-          onPressed: () {
-            showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.transparent,
-              builder: (context) => TransactionModal(),
-            );
-          },
-          color: AppColors.primaryColor,
-        ),
-      ],
-    );
-  }
-}
-
-class _CircleActionButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onPressed;
-  final Color color;
-  const _CircleActionButton({required this.icon, required this.onPressed, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color.withOpacity(0.1),
-      shape: const CircleBorder(),
-      child: InkWell(
-        onTap: onPressed,
-        customBorder: const CircleBorder(),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: color.withOpacity(0.2)),
-          ),
-          child: Icon(icon, color: color, size: 24),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  final String label;
-  final double amount;
-  final String currency;
-  final Color color;
-  final IconData icon;
-
-  const _StatCard({
-    required this.label, required this.amount,
-    required this.currency, required this.color, required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 20),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(Formatters.compactCurrency(amount, currencyCode: currency),
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.textMain)),
-          ),
-        ],
-      ),
     );
   }
 }

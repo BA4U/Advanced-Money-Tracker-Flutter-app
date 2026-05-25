@@ -54,3 +54,4 @@ build/
 .vercel
 website-out/
 test-results/
+.env*.local
