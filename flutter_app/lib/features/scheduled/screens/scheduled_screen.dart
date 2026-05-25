@@ -11,14 +11,16 @@ import '../widgets/recurring_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-final recurringProvider = FutureProvider.family<List<RecurringTransaction>, String>((ref, userId) async {
+// Changed to StreamProvider for Real-time Syncing
+final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, userId) {
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  final snapshot = await firestore.recurring.where('userId', isEqualTo: activeWorkspaceId).get();
-  return snapshot.docs
-      .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
+  return firestore.recurring.where('userId', isEqualTo: activeWorkspaceId).snapshots().map((snapshot) {
+    return snapshot.docs
+        .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+  });
 });
 
 class ScheduledScreen extends ConsumerWidget {
@@ -29,7 +31,7 @@ class ScheduledScreen extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
-    final recurringAsync = ref.watch(recurringProvider(user.uid));
+    final recurringAsync = ref.watch(recurringStreamProvider(user.uid));
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
