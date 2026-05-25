@@ -59,9 +59,9 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
           Row(
             children: [
               Expanded(
-                flex: 1,
-                child: SizedBox(
-                  height: 200,
+                flex: 4, // More space for chart
+                child: AspectRatio(
+                  aspectRatio: 1,
                   child: PieChart(
                     PieChartData(
                       pieTouchData: PieTouchData(
@@ -78,7 +78,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                         },
                       ),
                       sectionsSpace: 4,
-                      centerSpaceRadius: 50,
+                      centerSpaceRadius: 40,
                       sections: _buildSections(sortedEntries, totalExpense),
                     ),
                   ),
@@ -86,7 +86,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
               ),
               const SizedBox(width: 24),
               Expanded(
-                flex: 1,
+                flex: 5, // Legend area
                 child: _buildLegend(sortedEntries, totalExpense),
               ),
             ],
@@ -105,6 +105,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       const Color(0xFF06B6D4),
     ];
 
+    // Show top 4 and combine others
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -114,13 +115,13 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
-      final radius = isTouched ? 25.0 : 20.0;
+      final radius = isTouched ? 28.0 : 24.0;
       final color = colors[i % colors.length];
       
       sections.add(PieChartSectionData(
         color: color,
         value: topEntries[i].value,
-        title: '',
+        title: '', // No overlapping text inside sections
         radius: radius,
         showTitle: false,
       ));
@@ -132,7 +133,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         color: AppColors.textMuted.withOpacity(0.2),
         value: otherValue,
         title: '',
-        radius: isTouched ? 25.0 : 20.0,
+        radius: isTouched ? 28.0 : 24.0,
         showTitle: false,
       ));
     }
@@ -151,9 +152,11 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     final topEntries = entries.take(4).toList();
     final hasOthers = entries.length > 4;
+    final otherValue = hasOthers ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) : 0.0;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ...topEntries.asMap().entries.map((e) {
           final i = e.key;
@@ -171,9 +174,9 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
           _LegendItem(
             color: AppColors.textMuted.withOpacity(0.2),
             label: 'Others',
-            amount: '',
-            percent: '',
-            isTouched: touchedIndex == 4,
+            amount: Formatters.compactCurrency(otherValue, currencyCode: widget.currency),
+            percent: '${((otherValue / total) * 100).toStringAsFixed(0)}%',
+            isTouched: touchedIndex == topEntries.length,
           ),
       ],
     );
@@ -200,32 +203,40 @@ class _LegendItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             width: 8,
             height: 8,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: isTouched ? AppColors.textMain : AppColors.textMain.withOpacity(0.8),
-                      fontWeight: isTouched ? FontWeight.w800 : FontWeight.w600,
+                      color: isTouched ? AppColors.textMain : AppColors.textMain.withOpacity(0.9),
+                      fontWeight: isTouched ? FontWeight.w900 : FontWeight.w700,
                       fontSize: 12,
                     )),
-                if (percent.isNotEmpty)
-                  Text(percent, style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                if (percent != '0%')
+                  Text(percent, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w500)),
               ],
             ),
           ),
-          if (amount.isNotEmpty)
-            Text(amount, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.bold)),
+          const SizedBox(width: 4),
+          Text(amount, 
+            style: TextStyle(
+              color: isTouched ? AppColors.textMain : AppColors.textMuted, 
+              fontSize: 11, 
+              fontWeight: isTouched ? FontWeight.w900 : FontWeight.w600
+            )
+          ),
         ],
       ),
     );

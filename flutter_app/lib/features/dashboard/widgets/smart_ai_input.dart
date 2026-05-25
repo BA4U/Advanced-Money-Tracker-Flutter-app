@@ -133,13 +133,14 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Container(
-          padding: const EdgeInsets.all(4),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
-            color: AppColors.surface,
+            color: AppColors.surface.withOpacity(_isListening ? 0.8 : 0.6),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: _isListening ? AppColors.primaryColor : AppColors.border.withOpacity(0.5),
+              color: _isListening ? AppColors.primaryColor : AppColors.border.withOpacity(0.3),
               width: 1.5,
             ),
             boxShadow: [
@@ -160,13 +161,14 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
                 child: TextField(
                   controller: _controller,
                   onSubmitted: _processInput,
-                  style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+                  style: const TextStyle(color: AppColors.textMain, fontSize: 14, fontWeight: FontWeight.w500),
                   decoration: InputDecoration(
                     hintText: _isListening ? 'Listening...' : _placeholders[_placeholderIndex],
-                    hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 13),
+                    hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.4), fontSize: 13),
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
+                    filled: false,
                     contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
