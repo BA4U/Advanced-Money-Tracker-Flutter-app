@@ -5,13 +5,13 @@ import { getFirestore } from "firebase/firestore";
 import { getAnalytics } from "firebase/analytics";
 
 const firebaseConfig = {
-    apiKey: "AIzaSyD-ryKAmrdtq-CCpwliWqTJqY4TRmo-R3M",
-    authDomain: "advanced-money-tracker.firebaseapp.com",
-    projectId: "advanced-money-tracker",
-    storageBucket: "advanced-money-tracker.firebasestorage.app",
-    messagingSenderId: "707018305287",
-    appId: "1:707018305287:web:edcc96148ce31c1adadfa2",
-    measurementId: "G-PD82LNM0FP"
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+    measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
 };
 
 // Initialize Firebase
