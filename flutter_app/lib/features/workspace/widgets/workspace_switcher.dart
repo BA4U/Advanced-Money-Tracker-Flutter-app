@@ -17,16 +17,9 @@ class WorkspaceSwitcher extends ConsumerWidget {
 
     if (state.loading) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12)),
+        child: const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
       );
     }
 
@@ -37,54 +30,36 @@ class WorkspaceSwitcher extends ConsumerWidget {
 
     return InkWell(
       onTap: () => _showWorkspaceMenu(context, ref),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
+          color: AppColors.bgElevated,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border.withOpacity(0.5)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings(),
-              size: 16,
-              color: AppColors.primaryColor,
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), shape: BoxShape.circle),
+              child: Icon(isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings(), size: 14, color: AppColors.primaryColor),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _getWorkspaceName(activeWorkspace, user?.uid, user?.email),
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMain),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+              child: Text(
+                isPersonal ? 'Personal Space' : activeWorkspace.name,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: 4),
-            Icon(PhosphorIcons.caretDown(), size: 12, color: AppColors.textMuted),
+            const SizedBox(width: 8),
+            Icon(PhosphorIcons.caretDown(), size: 14, color: AppColors.textMuted),
           ],
         ),
       ),
     );
-  }
-
-  String _getWorkspaceName(Workspace ws, String? userId, String? email) {
-    if (ws.id == userId) return 'Personal Workspace';
-    if (ws.name == 'Personal Workspace') {
-      final member = ws.members[userId] ?? ws.members[email];
-      if (member?.invitedByName != null) {
-        return "${member!.invitedByName}'s Workspace";
-      }
-    }
-    return ws.name;
   }
 
   void _showWorkspaceMenu(BuildContext context, WidgetRef ref) {
@@ -109,51 +84,27 @@ class WorkspaceMenu extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
       decoration: const BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
+          Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)))),
           const SizedBox(height: 24),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Switch Workspace',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain),
-              ),
-              if (state.activeWorkspace != null)
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (context) => InviteModal(
-                        workspaceId: state.activeWorkspaceId!,
-                        workspaceName: state.activeWorkspace!.name,
-                      ),
-                    );
-                  },
-                  icon: Icon(PhosphorIcons.userPlus(), size: 18),
-                  label: const Text('Invite', style: TextStyle(fontWeight: FontWeight.bold)),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.primaryColor),
+              const Text('Switch Workspace', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+              if (state.pendingInvites.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: AppColors.warning.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                  child: Text('${state.pendingInvites.length} NEW', style: const TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.w900)),
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           Flexible(
             child: ListView.builder(
               shrinkWrap: true,
@@ -163,8 +114,8 @@ class WorkspaceMenu extends ConsumerWidget {
                 final isActive = ws.id == state.activeWorkspaceId;
                 final isPersonal = ws.id == user?.uid;
 
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
                     onTap: () {
                       ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
@@ -172,38 +123,20 @@ class WorkspaceMenu extends ConsumerWidget {
                     },
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                        color: isActive ? AppColors.primaryColor : Colors.transparent,
-                        width: 1.5,
-                      ),
+                      side: BorderSide(color: isActive ? AppColors.primaryColor : AppColors.border.withOpacity(0.3), width: 1.5),
                     ),
                     tileColor: isActive ? AppColors.primaryColor.withOpacity(0.05) : AppColors.bgDeep,
                     leading: Container(
-                      padding: const EdgeInsets.all(8),
+                      width: 44, height: 44,
                       decoration: BoxDecoration(
-                        color: isActive ? AppColors.primaryColor : AppColors.border.withOpacity(0.3),
-                        borderRadius: BorderRadius.circular(10),
+                        color: isActive ? AppColors.primaryColor : AppColors.bgElevated,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(
-                        isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings(),
-                        color: isActive ? Colors.white : AppColors.textMuted,
-                        size: 20,
-                      ),
+                      child: Icon(isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings(), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
                     ),
-                    title: Text(
-                      isPersonal ? 'Personal Workspace' : ws.name,
-                      style: TextStyle(
-                        fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
-                        color: AppColors.textMain,
-                      ),
-                    ),
-                    subtitle: Text(
-                      isPersonal ? 'Your private data' : '${ws.members.length} Members',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                    ),
-                    trailing: isActive
-                        ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryColor)
-                        : null,
+                    title: Text(isPersonal ? 'Personal Workspace' : ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
+                    subtitle: Text(isPersonal ? 'Only you can see this' : '${ws.members.length} Team Members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                    trailing: isActive ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24) : null,
                   ),
                 );
               },
@@ -211,74 +144,32 @@ class WorkspaceMenu extends ConsumerWidget {
           ),
           if (state.pendingInvites.isNotEmpty) ...[
             const SizedBox(height: 24),
-            Row(
-              children: [
-                Icon(PhosphorIcons.bell(), size: 16, color: AppColors.primaryColor),
-                const SizedBox(width: 8),
-                const Text(
-                  'Pending Invitations',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textMain),
-                ),
-              ],
-            ),
+            const Text('Pending Invitations', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textMain)),
             const SizedBox(height: 12),
             ...state.pendingInvites.map((invite) => Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.bgDeep,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.primaryColor.withOpacity(0.2)),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: AppColors.bgElevated, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.warning.withOpacity(0.3))),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(invite.workspaceName, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 14)),
+                        Text('From ${invite.invitedByName}', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(invite.workspaceName,
-                                style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                            Text('Invited by ${invite.invitedByName}',
-                                style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                          ],
-                        ),
-                      ),
-                      ElevatedButton(
-                        onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
-                          minimumSize: const Size(60, 32),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: const Text('Join', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
+                  ElevatedButton(
+                    onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
+                    child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
                   ),
-                )),
+                ],
+              ),
+            )),
           ],
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.primaryColor.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.primaryColor.withOpacity(0.1)),
-            ),
-            child: Row(
-              children: [
-                Icon(PhosphorIcons.info(), color: AppColors.primaryColor, size: 20),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'To join a shared workspace, ask the owner to invite you via email.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
