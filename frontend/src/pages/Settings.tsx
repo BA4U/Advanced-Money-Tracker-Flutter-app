@@ -105,19 +105,27 @@ export function Settings() {
         let cancelled = false;
         let unsubscribe: (() => void) | undefined;
         
+        const workspaceId = activeWorkspace?.id || user.uid;
         setCategoryTypesLoading(true);
-        
+        console.log('[Settings] Initializing categories for:', workspaceId);
+
         const setupCategories = async () => {
             try {
                 // First, initialize default categories if they don't exist
-                await initializeCategoryTypes(user.uid);
+                await initializeCategoryTypes(workspaceId);
                 
                 if (cancelled) return;
                 
                 // Then set up real-time subscription
-                unsubscribe = subscribeToCategoryTypes(user.uid, (types) => {
+                unsubscribe = subscribeToCategoryTypes(workspaceId, (types) => {
                     if (cancelled) return;
                     console.log('[Settings] Received category types:', types.length, types);
+
+                    // Force a minimum set if somehow they are still empty
+                    if (types.length === 0) {
+                        console.warn('[Settings] No categories found even after init');
+                    }
+
                     setCategoryTypes(types);
                     setCategoryTypesLoading(false);
                 });
@@ -135,7 +143,7 @@ export function Settings() {
             cancelled = true;
             if (unsubscribe) unsubscribe();
         };
-    }, [user]);
+    }, [user, activeWorkspace?.id]);
 
     const handleAddCategoryType = async () => {
         if (!newCategoryTypeName.trim() || !user) return;
@@ -666,26 +674,29 @@ export function Settings() {
                                 <div><h2>Team Members</h2></div>
                             </div>
 
-                            <p className="section-description">
-                                Invite people to collaborate on this workspace. They'll receive an email invitation to join.
-                            </p>
+                            <div className="team-members-header">
+                                <p className="section-description">
+                                    Manage who has access to this workspace and their permission levels.
+                                </p>
+                                {canInviteMembers && (
+                                    <Button
+                                        variant="primary"
+                                        onClick={() => setShowInviteModal(true)}
+                                        className="invite-team-btn"
+                                    >
+                                        <UserPlus size={18} />
+                                        Invite Member
+                                    </Button>
+                                )}
+                            </div>
 
-                            {canInviteMembers ? (
-                                <Button
-                                    variant="primary"
-                                    onClick={() => setShowInviteModal(true)}
-                                    className="invite-team-btn"
-                                >
-                                    <UserPlus size={18} />
-                                    Invite Team Member
-                                </Button>
-                            ) : (
+                            {!canInviteMembers && (
                                 <div className="permission-banner">
                                     <Lock size={16} />
                                     <div>
-                                        <strong>Invites are restricted</strong>
+                                        <strong>View-only access</strong>
                                         <div className="permission-subtext">
-                                            You are a {getRoleLabel(currentUserRole || 'owner')}. Ask an admin to invite teammates.
+                                            You don't have permission to invite or manage members in this workspace.
                                         </div>
                                     </div>
                                 </div>
@@ -883,12 +894,24 @@ export function Settings() {
                                 <div className="category-type-group">
                                     <h4>Expense Categories</h4>
                                     {categoryTypesLoading ? (
-                                        <p className="text-muted">Loading categories...</p>
+                                        <div className="loading-categories">
+                                            <div className="skeleton-line" />
+                                            <div className="skeleton-line" />
+                                            <p>Loading expense categories...</p>
+                                        </div>
                                     ) : categoryTypes.filter(c => c.transactionType === 'expense').length === 0 ? (
-                                        <p className="text-muted">No expense categories found. Default categories will be created automatically.</p>
+                                        <div className="empty-categories">
+                                            <p className="text-muted">No expense categories found.</p>
+                                            <Button variant="ghost" size="sm" onClick={() => user && initializeCategoryTypes(activeWorkspace?.id || user.uid)}>
+                                                Initialize Defaults
+                                            </Button>
+                                        </div>
                                     ) : (
                                         categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
-                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.need;
+                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || {
+                                                icon: '📌',
+                                                label: catType.name
+                                            };
                                             return (
                                                 <div key={catType.id} className="category-type-item">
                                                     {editingCategoryTypeId === catType.id ? (
@@ -909,13 +932,16 @@ export function Settings() {
                                                             </div>
                                                         </div>
                                                     ) : (
-                                                        <div className="category-row">
-                                                            <div className="category-type-info">
-                                                                <span className="category-type-icon">{catInfo.icon}</span>
-                                                                <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                                <span className="category-type-name">{catType.name}</span>
-                                                            </div>
-                                                            <div className="category-type-actions">
+                                                            <div className="category-row">
+                                                                <div className="category-type-info">
+                                                                    <span className="category-type-icon">{catInfo.icon}</span>
+                                                                    <div className="category-type-details">
+                                                                        <span className="category-type-name">{catType.name}</span>
+                                                                        <span className="category-type-tag">Custom</span>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="category-type-color-pill" style={{ backgroundColor: catType.color }} />
+                                                                <div className="category-type-actions">
                                                                 <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
                                                                     <Edit size={14} />
                                                                 </button>
@@ -933,12 +959,20 @@ export function Settings() {
                                 <div className="category-type-group">
                                     <h4>Income Categories</h4>
                                     {categoryTypesLoading ? (
-                                        <p className="text-muted">Loading categories...</p>
+                                        <div className="loading-categories">
+                                            <div className="skeleton-line" />
+                                            <p>Loading income categories...</p>
+                                        </div>
                                     ) : categoryTypes.filter(c => c.transactionType === 'income').length === 0 ? (
-                                        <p className="text-muted">No income categories found. Default categories will be created automatically.</p>
+                                        <div className="empty-categories">
+                                            <p className="text-muted">No income categories found.</p>
+                                        </div>
                                     ) : (
                                         categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
-                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || CATEGORY_TYPE_INFO.salary;
+                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || {
+                                                icon: '💰',
+                                                label: catType.name
+                                            };
                                             return (
                                                 <div key={catType.id} className="category-type-item">
                                                     {editingCategoryTypeId === catType.id ? (
@@ -959,13 +993,16 @@ export function Settings() {
                                                             </div>
                                                         </div>
                                                     ) : (
-                                                        <div className="category-row">
-                                                            <div className="category-type-info">
-                                                                <span className="category-type-icon">{catInfo.icon}</span>
-                                                                <span className="category-type-color" style={{ backgroundColor: catType.color }} />
-                                                                <span className="category-type-name">{catType.name}</span>
-                                                            </div>
-                                                            <div className="category-type-actions">
+                                                            <div className="category-row">
+                                                                <div className="category-type-info">
+                                                                    <span className="category-type-icon">{catInfo.icon}</span>
+                                                                    <div className="category-type-details">
+                                                                        <span className="category-type-name">{catType.name}</span>
+                                                                        <span className="category-type-tag">Custom</span>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="category-type-color-pill" style={{ backgroundColor: catType.color }} />
+                                                                <div className="category-type-actions">
                                                                 <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
                                                                     <Edit size={14} />
                                                                 </button>

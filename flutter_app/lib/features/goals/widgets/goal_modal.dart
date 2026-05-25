@@ -4,6 +4,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../models/goal.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class GoalModal extends ConsumerStatefulWidget {
@@ -22,7 +23,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
   late String _category;
   bool _loading = false;
 
-  final List<String> _categories = ['general', 'trip', 'emergency', 'purchase'];
+  final List<String> _categories = ['general', 'emergency', 'purchase'];
 
   @override
   void initState() {
@@ -48,9 +49,11 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
     final goal = Goal(
       id: widget.goal?.id,
-      userId: user.uid,
+      userId: workspaceId,
       name: _nameController.text,
       targetAmount: double.parse(_targetAmountController.text),
       currentSaved: double.parse(_currentSavedController.text),
@@ -62,8 +65,30 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     try {
       if (widget.goal == null) {
         await ref.read(firestoreServiceProvider).goals.add(goal.toMap());
+        
+        // Log activity
+        await ref.read(firestoreServiceProvider).recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'created',
+          entityType: 'goal',
+          entityName: goal.name,
+          details: {'targetAmount': goal.targetAmount, 'currentSaved': goal.currentSaved},
+        );
       } else {
         await ref.read(firestoreServiceProvider).goals.doc(goal.id).update(goal.toMap());
+        
+        // Log activity
+        await ref.read(firestoreServiceProvider).recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'updated',
+          entityType: 'goal',
+          entityName: goal.name,
+          details: {'targetAmount': goal.targetAmount, 'currentSaved': goal.currentSaved},
+        );
       }
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -161,9 +186,70 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                   ? const CircularProgressIndicator(color: Colors.white)
                   : const Text('Save Goal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
+            if (widget.goal != null) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: _loading ? null : _delete,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  minimumSize: const Size(double.infinity, 50),
+                ),
+                icon: Icon(PhosphorIcons.trash()),
+                label: const Text('Delete Goal', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Goal?'),
+        content: const Text('This action cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      setState(() => _loading = true);
+      try {
+        final user = ref.read(currentUserProvider);
+        final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+        
+        await ref.read(firestoreServiceProvider).goals.doc(widget.goal!.id).delete();
+        
+        if (user != null && workspaceId != null) {
+          await ref.read(firestoreServiceProvider).recordLog(
+            workspaceId: workspaceId,
+            userId: user.uid,
+            userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+            action: 'deleted',
+            entityType: 'goal',
+            entityName: widget.goal!.name,
+          );
+        }
+        
+        if (mounted) Navigator.pop(context);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error deleting goal: $e'), backgroundColor: AppColors.danger),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+    }
   }
 }

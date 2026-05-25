@@ -7,7 +7,6 @@ class Transaction {
   final String note;
   final String type;
   final String userId;
-  final String? tripId;
   final String? createdBy;
   final String? createdByName;
   final String? createdByRole;
@@ -21,7 +20,6 @@ class Transaction {
     required this.note,
     required this.type,
     required this.userId,
-    this.tripId,
     this.createdBy,
     this.createdByName,
     this.createdByRole,
@@ -37,7 +35,6 @@ class Transaction {
       note: map['note'] as String? ?? '',
       type: map['type'] as String? ?? 'expense',
       userId: map['userId'] as String? ?? '',
-      tripId: map['tripId'] as String?,
       createdBy: map['createdBy'] as String?,
       createdByName: map['createdByName'] as String?,
       createdByRole: map['createdByRole'] as String?,
@@ -53,7 +50,6 @@ class Transaction {
       'note': note,
       'type': type,
       'userId': userId,
-      if (tripId != null) 'tripId': tripId,
       if (createdBy != null) 'createdBy': createdBy,
       if (createdByName != null) 'createdByName': createdByName,
       if (createdByRole != null) 'createdByRole': createdByRole,

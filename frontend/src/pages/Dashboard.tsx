@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import {
     TrendingUp,
     TrendingDown,
+    Shield,
+    Users
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
@@ -189,7 +191,7 @@ export function Dashboard() {
         else if (hour < 18) prefix = 'Good afternoon';
         else prefix = 'Good evening';
 
-        const name = user?.displayName ? user.displayName.split(' ')[0] : 'Anuj';
+        const name = user?.displayName ? user.displayName.split(' ')[0] : 'User';
         return { prefix: `${prefix},`, name };
     };
 
@@ -231,34 +233,39 @@ export function Dashboard() {
     }
 
     return (
-        <div className="dashboard-container">
+        <div className="dashboard-container" key={activeWorkspace?.id || 'personal'}>
             <header className="dashboard-header">
                 <div>
                     <h1 className="greeting-title">
                         {getGreeting().prefix} <span className="greeting-name">{getGreeting().name}</span>
                     </h1>
+                    {activeWorkspace && activeWorkspace.id !== user?.uid && currentUserRole === 'admin' && (
+                        <div className="admin-quick-action" onClick={() => navigate('/settings?tab=workspace')}>
+                            <Shield size={14} />
+                            <span>Manage Team</span>
+                        </div>
+                    )}
                     <h1 className={clsx('balance-amount', balance.total >= 0 ? 'balance-positive' : 'balance-negative')}>
                         {currencySymbol}{balance.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </h1>
-                    <p className="balance-label">{t('dashboard.totalBalance')}</p>
-
-                    {projection && (
-                        <div className={clsx(
-                            'projection-alert',
-                            projection.projectedSavings > 0 ? 'projection-success' : 'projection-warning'
-                        )}>
-                            <span className="projection-icon">
-                                {projection.projectedSavings > 0 ? '🔮' : '⚠️'}
-                            </span>
-                            <span className="projection-text">
-                                {projection.projectedSavings > 0 ? (
-                                    <>At this rate, you'll save <span className="highlight">{currencySymbol}{projection.projectedSavings.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span> by month end 🎉</>
-                                ) : (
-                                    <>At this rate, you'll overspend by <span className="highlight-danger">{currencySymbol}{Math.abs(projection.projectedSavings).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span> 🛑</>
-                                )}
-                            </span>
+                    <div className="balance-stats">
+                        <div className="balance-stat-item income">
+                            <TrendingUp size={16} />
+                            <div className="stat-content">
+                                <span className="stat-label">Income</span>
+                                <span className="stat-value">{currencySymbol}{balance.income.toLocaleString()}</span>
+                            </div>
                         </div>
-                    )}
+                        <div className="balance-stat-divider" />
+                        <div className="balance-stat-item expense">
+                            <TrendingDown size={16} />
+                            <div className="stat-content">
+                                <span className="stat-label">Expenses</span>
+                                <span className="stat-value">{currencySymbol}{balance.expense.toLocaleString()}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <p className="balance-label">Total Net Balance</p>
                 </div>
                 <div className="header-actions">
                     <Button variant="success" className="btn-add-txn" onClick={handleAddIncome}>
@@ -270,30 +277,27 @@ export function Dashboard() {
                 </div>
             </header>
 
-            <div className="smart-input-section">
-                <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
-            </div>
-
             {recurringRules.length > 0 && (
                 <div className="animate-fade-in delay-150 dashboard-section-mb">
                     <FixedMonthlyStats rules={recurringRules} currencySymbol={currencySymbol} />
                 </div>
             )}
 
-            <section className="category-breakdown">
-                <Card className="dashboard-card breakdown-card">
+            <section className="dashboard-hero-section">
+                <Card className="dashboard-card main-chart-card premium-card">
                     <div className="section-header">
                         <div className="title-group">
-                            <h2>Expense Analysis</h2>
-                            <p className="section-subtitle">Breakdown your spending</p>
+                            <h2>Spending Insights</h2>
+                            <p className="section-subtitle">Visual breakdown of your expenses</p>
                         </div>
                         <div className="range-toggle">
                             <button className={clsx('toggle-btn', timeRange === 'week' && 'active')} onClick={() => setTimeRange('week')}>This Week</button>
                             <button className={clsx('toggle-btn', timeRange === 'month' && 'active')} onClick={() => setTimeRange('month')}>This Month</button>
-                            <button className={clsx('toggle-btn', timeRange === 'all' && 'active')} onClick={() => setTimeRange('all')}>All Time</button>
                         </div>
                     </div>
-                    <PieChart data={rangeBreakdown} income={rangeBalance.income} currencySymbol={currencySymbol} categoryTypes={categoryTypes} />
+                    <div className="hero-chart-wrapper">
+                        <PieChart data={rangeBreakdown} income={rangeBalance.income} currencySymbol={currencySymbol} categoryTypes={categoryTypes} />
+                    </div>
                 </Card>
             </section>
 
@@ -334,6 +338,35 @@ export function Dashboard() {
                     <GoalReminderWidget goals={goals} currencySymbol={currencySymbol} />
                 </div>
             )}
+
+            <section className="quick-add-section-bottom centered animate-fade-in delay-300">
+                <Card className="dashboard-card smart-input-card centered-content">
+                    <div className="card-header-simple">
+                        <h3>Quick Add with AI</h3>
+                        <p className="text-secondary text-sm">Tap mic or type to add transactions instantly</p>
+                    </div>
+                    <div className="smart-input-wrapper">
+                        <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
+                    </div>
+                    {projection && (
+                        <div className={clsx(
+                            'projection-alert-subtle',
+                            projection.projectedSavings > 0 ? 'projection-success' : 'projection-warning'
+                        )}>
+                            <span className="projection-icon">
+                                {projection.projectedSavings > 0 ? '✨' : '⚡'}
+                            </span>
+                            <span className="projection-text">
+                                {projection.projectedSavings > 0 ? (
+                                    <>Month-end estimate: <span className="highlight">+{currencySymbol}{projection.projectedSavings.toLocaleString()}</span></>
+                                ) : (
+                                    <>Projected overspend: <span className="highlight-danger">-{currencySymbol}{Math.abs(projection.projectedSavings).toLocaleString()}</span></>
+                                )}
+                            </span>
+                        </div>
+                    )}
+                </Card>
+            </section>
 
             {showAddModal && (
                 <TransactionModal

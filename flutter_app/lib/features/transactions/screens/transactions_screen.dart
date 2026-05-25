@@ -4,25 +4,38 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/transaction.dart';
 import '../widgets/transaction_modal.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../workspace/providers/workspace_provider.dart';
 
-final transactionsProvider = FutureProvider.family<List<Transaction>, String>((ref, userId) async {
+final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
   final firestore = ref.read(firestoreServiceProvider);
-  final snapshot = await firestore.transactions
-      .where('userId', isEqualTo: userId)
-      .get();
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  final txs = snapshot.docs
-      .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
-      
-  txs.sort((a, b) => b.date.compareTo(a.date));
-  return txs;
+  return firestore.transactions
+      .where('userId', isEqualTo: activeWorkspaceId)
+      .snapshots()
+      .map((snapshot) {
+    final txs = snapshot.docs
+        .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    txs.sort((a, b) => b.date.compareTo(a.date));
+    return txs;
+  });
+});
+
+final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
+  final firestore = ref.read(firestoreServiceProvider);
+  final doc = await firestore.userDoc(userId).get();
+  if (doc.exists) {
+    return doc.data()?['currency'] as String? ?? 'INR';
+  }
+  return 'INR';
 });
 
 class TransactionsScreen extends ConsumerStatefulWidget {
@@ -34,6 +47,7 @@ class TransactionsScreen extends ConsumerStatefulWidget {
 
 class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   String _filter = 'all';
+  DateTimeRange? _dateRange;
 
   @override
   Widget build(BuildContext context) {
@@ -41,9 +55,30 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     if (user == null) return const LoadingWidget();
 
     final txAsync = ref.watch(transactionsProvider(user.uid));
+    final currencyAsync = ref.watch(userCurrencyProvider(user.uid));
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
+      appBar: AppBar(
+        title: const Text('Transactions', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        actions: [
+          txAsync.when(
+            data: (transactions) => IconButton(
+              icon: Icon(PhosphorIcons.filePdf(), color: AppColors.primaryColor),
+              tooltip: 'Export PDF',
+              onPressed: () {
+                final title = 'Transactions Report - ${DateTime.now().year}';
+                ref.read(pdfServiceProvider).generateTransactionsReport(transactions, title);
+              },
+            ),
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: txAsync.when(
         loading: () => const LoadingWidget(message: 'Loading your history...'),
         error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
@@ -54,6 +89,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           } else if (_filter == 'expense') {
             filtered = transactions.where((t) => t.type == 'expense').toList();
           }
+
+          if (_dateRange != null) {
+            filtered = filtered.where((t) {
+              final date = DateTime.fromMillisecondsSinceEpoch(t.date);
+              return date.isAfter(_dateRange!.start.subtract(const Duration(days: 1))) &&
+                     date.isBefore(_dateRange!.end.add(const Duration(days: 1)));
+            }).toList();
+          }
+
+          final currency = currencyAsync.value ?? 'INR';
 
           return Column(
             children: [
@@ -66,7 +111,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                         itemCount: filtered.length,
                         itemBuilder: (context, index) {
                           return _TransactionCard(
-                            tx: filtered[index],
+                            tx: filtered[index], 
+                            currency: currency,
                             onTap: () => _showEditTransaction(context, filtered[index]),
                           );
                         },
@@ -104,30 +150,72 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
   Widget _buildFilterBar() {
     return Container(
-      padding: const EdgeInsets.all(16),
-      child: Row(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
         children: [
-          _FilterChip(
-            label: 'All', 
-            selected: _filter == 'all', 
-            onTap: () => setState(() => _filter = 'all'),
-            icon: PhosphorIcons.rows(),
+          Row(
+            children: [
+              _FilterChip(
+                label: 'All', 
+                selected: _filter == 'all', 
+                onTap: () => setState(() => _filter = 'all'),
+                icon: PhosphorIcons.rows(),
+              ),
+              const SizedBox(width: 8),
+              _FilterChip(
+                label: 'Income', 
+                selected: _filter == 'income', 
+                onTap: () => setState(() => _filter = 'income'),
+                icon: PhosphorIcons.trendUp(),
+                activeColor: AppColors.income,
+              ),
+              const SizedBox(width: 8),
+              _FilterChip(
+                label: 'Spent', 
+                selected: _filter == 'expense', 
+                onTap: () => setState(() => _filter = 'expense'),
+                icon: PhosphorIcons.trendDown(),
+                activeColor: AppColors.expense,
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          _FilterChip(
-            label: 'Income', 
-            selected: _filter == 'income', 
-            onTap: () => setState(() => _filter = 'income'),
-            icon: PhosphorIcons.trendUp(),
-            activeColor: AppColors.income,
-          ),
-          const SizedBox(width: 8),
-          _FilterChip(
-            label: 'Spent', 
-            selected: _filter == 'expense', 
-            onTap: () => setState(() => _filter = 'expense'),
-            icon: PhosphorIcons.trendDown(),
-            activeColor: AppColors.expense,
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: () async {
+              final range = await showDateRangePicker(
+                context: context,
+                firstDate: DateTime(2000),
+                lastDate: DateTime(2100),
+                initialDateRange: _dateRange,
+              );
+              if (range != null) setState(() => _dateRange = range);
+            },
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border.withOpacity(0.2)),
+              ),
+              child: Row(
+                children: [
+                  Icon(PhosphorIcons.calendar(), size: 18, color: AppColors.primaryColor),
+                  const SizedBox(width: 8),
+                  Text(
+                    _dateRange == null 
+                        ? 'Select Date Range' 
+                        : '${Formatters.dateShort(_dateRange!.start.millisecondsSinceEpoch)} - ${Formatters.dateShort(_dateRange!.end.millisecondsSinceEpoch)}',
+                    style: const TextStyle(color: AppColors.textMain, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  if (_dateRange != null)
+                    GestureDetector(
+                      onTap: () => setState(() => _dateRange = null),
+                      child: Icon(PhosphorIcons.xCircle(), size: 18, color: AppColors.textMuted),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -189,14 +277,14 @@ class _FilterChip extends StatelessWidget {
 
 class _TransactionCard extends StatelessWidget {
   final Transaction tx;
+  final String currency;
   final VoidCallback onTap;
-  const _TransactionCard({required this.tx, required this.onTap});
+  const _TransactionCard({required this.tx, required this.currency, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final isIncome = tx.type == 'income';
     final color = isIncome ? AppColors.income : AppColors.expense;
-    final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -255,7 +343,7 @@ class _TransactionCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount)}',
+                Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
                   style: TextStyle(
                     color: color,
                     fontWeight: FontWeight.w900,

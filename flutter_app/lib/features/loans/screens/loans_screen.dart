@@ -8,11 +8,13 @@ import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/loan.dart';
 import '../widgets/loan_modal.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 final loansProvider = FutureProvider.family<List<Loan>, String>((ref, userId) async {
   final firestore = ref.read(firestoreServiceProvider);
-  final snapshot = await firestore.userLoans(userId).get();
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final snapshot = await firestore.userLoans(activeWorkspaceId).get();
   return snapshot.docs
       .map((doc) => Loan.fromMap(doc.data() as Map<String, dynamic>, doc.id))
       .toList();
