@@ -26,7 +26,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
   Widget build(BuildContext context) {
     if (widget.data.isEmpty) {
       return Container(
-        height: 200,
+        height: 180,
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(24),
@@ -44,7 +44,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16), // Trimmed padding
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(24),
@@ -53,9 +53,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Expense Breakdown', 
-            style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 24),
+          // Removed the internal "Expense Breakdown" header as requested
           Row(
             children: [
               Expanded(
@@ -81,7 +79,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                             },
                           ),
                           sectionsSpace: 4,
-                          centerSpaceRadius: 40,
+                          centerSpaceRadius: 38,
                           sections: _buildSections(sortedEntries, totalExpense),
                         ),
                       ),
@@ -90,17 +88,18 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                         fit: BoxFit.scaleDown,
                         child: Container(
                           padding: const EdgeInsets.all(8),
-                          constraints: const BoxConstraints(maxWidth: 70),
+                          constraints: const BoxConstraints(maxWidth: 65),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text('TOTAL', 
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                              const Text('SPENT', 
+                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                              const SizedBox(height: 2),
                               Text(
                                 Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
                                 style: const TextStyle(
                                   color: AppColors.textMain, 
-                                  fontSize: 14, 
+                                  fontSize: 13, 
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: -0.5
                                 ),
@@ -144,7 +143,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
-      final radius = isTouched ? 28.0 : 24.0;
+      final radius = isTouched ? 26.0 : 22.0;
       final color = colors[i % colors.length];
       
       sections.add(PieChartSectionData(
@@ -162,7 +161,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         color: AppColors.textMuted.withOpacity(0.2),
         value: otherValue,
         title: '',
-        radius: isTouched ? 28.0 : 24.0,
+        radius: isTouched ? 26.0 : 22.0,
         showTitle: false,
       ));
     }
@@ -230,13 +229,13 @@ class _LegendItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 8,
-            height: 8,
+            width: 6,
+            height: 6,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 8),
@@ -251,10 +250,10 @@ class _LegendItem extends StatelessWidget {
                     style: TextStyle(
                       color: isTouched ? AppColors.textMain : AppColors.textMain.withOpacity(0.9),
                       fontWeight: isTouched ? FontWeight.w900 : FontWeight.w700,
-                      fontSize: 12,
+                      fontSize: 11,
                     )),
                 if (percent != '0%')
-                  Text(percent, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w500)),
+                  Text(percent, style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w500)),
               ],
             ),
           ),
@@ -262,7 +261,7 @@ class _LegendItem extends StatelessWidget {
           Text(amount, 
             style: TextStyle(
               color: isTouched ? AppColors.textMain : AppColors.textMuted, 
-              fontSize: 11, 
+              fontSize: 10,
               fontWeight: isTouched ? FontWeight.w900 : FontWeight.w600
             )
           ),

@@ -6,7 +6,7 @@ class Formatters {
     final symbol = AppConstants.currencySymbols[currencyCode] ?? '₹';
     final formatter = NumberFormat('#,##0.00', 'en_US');
     final formatted = formatter.format(amount.abs());
-    return amount < 0 ? '$symbol-$formatted' : '$symbol$formatted';
+    return amount < 0 ? '-$symbol$formatted' : '$symbol$formatted';
   }
 
   static String compactCurrency(double amount, {String currencyCode = 'INR'}) {
@@ -22,10 +22,12 @@ class Formatters {
     } else if (absAmount >= 1000) {
       value = '${(absAmount / 1000).toStringAsFixed(1)}K';
     } else {
-      return currency(amount, currencyCode: currencyCode);
+      final formatter = NumberFormat('#,##0', 'en_US');
+      final formatted = formatter.format(absAmount);
+      return isNegative ? '-$symbol$formatted' : '$symbol$formatted';
     }
     
-    return isNegative ? '$symbol-$value' : '$symbol$value';
+    return isNegative ? '-$symbol$value' : '$symbol$value';
   }
 
   static String date(int milliseconds) {
