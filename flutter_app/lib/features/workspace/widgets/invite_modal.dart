@@ -31,8 +31,8 @@ class _InviteModalState extends ConsumerState<InviteModal> {
     try {
       final firestore = ref.read(firestoreServiceProvider);
       
-      // Create invite document
-      await firestore.setDoc('workspace_invites', null, {
+      // Create invite document with auto-generated ID
+      await firestore.db.collection('workspace_invites').add({
         'workspaceId': widget.workspaceId,
         'workspaceName': widget.workspaceName,
         'email': _emailController.text.trim().toLowerCase(),
