@@ -2,33 +2,38 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     function isSignedIn() {
       return request.auth != null;
     }
-    
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Simplified workspace check
-    function hasAccess(workspaceId) {
+    function isWorkspaceMember(workspaceId) {
       return workspaceId == request.auth.uid ||
-             exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) ||
-             exists(/databases/$(database)/documents/workspaces/$(workspaceId)); // Fallback for debugging
+             exists(/databases/$(database)/documents/workspaces/$(workspaceId));
+    }
+
+    function isDocOwner() {
+      return isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
     // Users
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId);
     }
-    
-    // Transactions
+
+    // Transactions - scoped by workspace via userId field
     match /transactions/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.userId != null;
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn();
     }
-    
+
     // Categories & CategoryTypes
     match /categories/{id} {
       allow read, write: if isSignedIn();
@@ -36,43 +41,57 @@ service cloud.firestore {
     match /categoryTypes/{id} {
       allow read, write: if isSignedIn();
     }
-    
-    // Recurring
-    match /recurring_transactions/{id} {
-      allow read, write: if isSignedIn();
+
+    // Subscriptions
+    match /subscription_tiers/{id} {
+      allow read: if true;
     }
-    
+
+    // Recurring Transactions
+    match /recurring_transactions/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.resource.data.userId != null;
+    }
+
     // Goals
     match /goals/{id} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
     }
-    
+
     // Trips
     match /trips/{id} {
       allow read, write: if isSignedIn();
     }
-    
+
     // Loans
     match /loans/{id} {
-      allow read, write: if isSignedIn();
-    }
-    
-    // Activity Logs
-    match /activity_logs/{id} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
     }
 
-    // Notifications
-    match /notifications/{id} {
-      allow read, write: if isOwner(resource.data.userId);
+    // Activity Logs
+    match /activity_logs/{id} {
+      allow read: if isSignedIn();
       allow create: if isSignedIn();
     }
 
-    // Invites
-    match /workspace_invites/{id} {
-      allow read, write: if isSignedIn();
+    // Notifications - user-scoped
+    match /notifications/{id} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
-    
+
+    // Workspace Invites
+    match /workspace_invites/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn();
+    }
+
     // Workspaces
     match /workspaces/{id} {
       allow read: if isSignedIn();

@@ -183,6 +183,8 @@ class _LogItem extends StatelessWidget {
                           style: const TextStyle(color: AppColors.textMain, fontSize: 14),
                           children: [
                             TextSpan(text: log.userName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                            if (log.userEmail != null && log.userEmail!.isNotEmpty)
+                              TextSpan(text: ' (${log.userEmail})', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                             TextSpan(text: ' ${log.action} '),
                             TextSpan(text: log.entityType, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                             TextSpan(text: ': ${log.entityName}'),

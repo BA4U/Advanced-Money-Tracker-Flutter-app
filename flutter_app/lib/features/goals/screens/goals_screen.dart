@@ -9,6 +9,8 @@ import '../../../core/widgets/empty_state.dart';
 import '../models/goal.dart';
 import '../widgets/goal_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 // Changed to StreamProvider for Real-time Syncing
@@ -42,6 +44,7 @@ class GoalsScreen extends ConsumerWidget {
     if (user == null) return const LoadingWidget();
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
+    final perms = ref.watch(workspacePermissionsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
@@ -52,8 +55,8 @@ class GoalsScreen extends ConsumerWidget {
           if (goals.isEmpty) {
             return EmptyState(
               message: 'Plan targets. Track progress. Stay on pace.', 
-              actionLabel: 'Create New Goal', 
-              onAction: () => _showAddGoal(context)
+              actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null, 
+              onAction: RbacHelper.canCreateGoals(perms) ? () => _showAddGoal(context) : null,
             );
           }
 
@@ -73,18 +76,20 @@ class GoalsScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 ...goals.map((goal) => _GoalCard(
                   goal: goal,
-                  onTap: () => _showEditGoal(context, goal),
+                  onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
                 )),
               ],
             ),
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddGoal(context),
-        backgroundColor: AppColors.primaryColor,
-        child: Icon(PhosphorIcons.plus(), color: Colors.white),
-      ),
+      floatingActionButton: RbacHelper.canCreateGoals(perms)
+          ? FloatingActionButton(
+              onPressed: () => _showAddGoal(context),
+              backgroundColor: AppColors.primaryColor,
+              child: Icon(PhosphorIcons.plus(), color: Colors.white),
+            )
+          : null,
     );
   }
 
@@ -188,8 +193,8 @@ class _MiniSummaryCard extends StatelessWidget {
 
 class _GoalCard extends StatelessWidget {
   final Goal goal;
-  final VoidCallback onTap;
-  const _GoalCard({required this.goal, required this.onTap});
+  final VoidCallback? onTap;
+  const _GoalCard({required this.goal, this.onTap});
 
   @override
   Widget build(BuildContext context) {

@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import '../constants/firebase_constants.dart';
-
 final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
 
 class FirestoreService {
@@ -26,6 +26,7 @@ class FirestoreService {
       'budgetAlerts': true,
       'language': 'en',
       'createdAt': DateTime.now().millisecondsSinceEpoch,
+      'lastNameChangeAt': 0, // Initialize with 0
     });
   }
 
@@ -107,10 +108,20 @@ class FirestoreService {
     required String entityType,
     required String entityName,
     Map<String, dynamic>? details,
-  }) {
-    return logs.add({
+  }) async {
+    // Try to get the email from the current user if they match the logging userId
+    String? userEmail;
+    try {
+      final currentUser = auth_api.FirebaseAuth.instance.currentUser;
+      if (currentUser != null && currentUser.uid == userId) {
+        userEmail = currentUser.email;
+      }
+    } catch (_) {}
+
+    await logs.add({
       'workspaceId': workspaceId, // Keep for backward compatibility/clarity
       'userId': userId,           // Performer
+      'userEmail': userEmail ?? '', // Store email for disambiguation
       'workspaceRef': workspaceId, // For rule consistency if needed
       'userName': userName,
       'action': action,
@@ -133,5 +144,47 @@ class FirestoreService {
   Future<Map<String, dynamic>?> getDoc(String collection, String id) async {
     final doc = await _db.collection(collection).doc(id).get();
     return doc.data();
+  }
+
+  // Name Update with Consistency
+  Future<void> updateUserName(String uid, String newName) async {
+    final batch = _db.batch();
+    
+    // 1. Update user profile
+    batch.update(userDoc(uid), {
+      'displayName': newName,
+      'lastNameChangeAt': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    // 2. Fetch user's workspaces and update member map
+    final userSnapshot = await userDoc(uid).get();
+    final userData = userSnapshot.data() ?? {};
+    final workspaceIds = <String>{};
+    workspaceIds.add(uid); // Personal workspace
+
+    if (userData['workspaces'] != null) {
+      for (final id in userData['workspaces'] as List) {
+        workspaceIds.add(id as String);
+      }
+    }
+    if (userData['acceptedWorkspaceInvites'] != null) {
+      for (final id in userData['acceptedWorkspaceInvites'] as List) {
+        workspaceIds.add(id as String);
+      }
+    }
+
+    for (final wsId in workspaceIds) {
+      batch.update(workspaces.doc(wsId), {
+        'members.$uid.displayName': newName,
+      });
+    }
+
+    // 3. Update Activity Logs (batch size limit 500, but we assume fewer for now, or just do it in one batch)
+    final logsSnapshot = await logs.where('userId', isEqualTo: uid).get();
+    for (final doc in logsSnapshot.docs) {
+      batch.update(doc.reference, {'userName': newName});
+    }
+
+    await batch.commit();
   }
 }

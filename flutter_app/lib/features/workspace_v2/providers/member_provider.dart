@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -54,6 +55,7 @@ final updateMemberRoleProvider = Provider.autoDispose<
 
     await firestore.workspaces.doc(workspaceId).update({
       'members.$memberId.role': newRole,
+      'members.$memberId.permissions': FieldValue.delete(),
     });
 
     final wsDoc = await firestore.workspaces.doc(workspaceId).get();

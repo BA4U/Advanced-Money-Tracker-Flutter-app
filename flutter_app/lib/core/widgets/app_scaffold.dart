@@ -11,7 +11,10 @@ import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
 import '../../features/workspace_v2/providers/navigation_provider.dart';
 import '../../features/workspace_v2/providers/notification_provider.dart';
+import '../../features/workspace_v2/providers/permissions_provider.dart';
+import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
+import '../../features/premium/widgets/glowing_premium_button.dart';
 
 class AppScaffold extends ConsumerWidget {
   final Widget child;
@@ -44,12 +47,13 @@ class AppScaffold extends ConsumerWidget {
   }
 }
 
-class _BottomNav extends StatelessWidget {
+class _BottomNav extends ConsumerWidget {
   final String location;
   const _BottomNav({required this.location});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final perms = ref.watch(workspacePermissionsProvider);
     final navItems = [
       _NavItemData(PhosphorIcons.house(), 'Home', '/'),
       _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Txns', '/transactions'),
@@ -68,12 +72,14 @@ class _BottomNav extends StatelessWidget {
         onTap: (index) {
           final item = navItems[index];
           if (item.label == 'Add') {
-            showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.transparent,
-              builder: (context) => const TransactionModal(),
-            );
+            if (RbacHelper.canCreateTransactions(perms)) {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => const TransactionModal(),
+              );
+            }
           } else if (item.route == null) {
             Scaffold.of(context).openDrawer();
           } else {
@@ -172,19 +178,23 @@ class _Sidebar extends ConsumerWidget {
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-              children: navItems.map((item) {
-                final route = item.route;
-                final isActive = location == route || (route != null && route != '/' && location.startsWith(route));
-                return _NavItem(
-                  icon: item.icon,
-                  label: item.label,
-                  isActive: isActive,
-                  onTap: () {
-                    if (isDrawer) Navigator.pop(context);
-                    if (route != null) context.go(route);
-                  },
-                );
-              }).toList(),
+              children: [
+                ...navItems.map((item) {
+                  final route = item.route;
+                  final isActive = location == route || (route != null && route != '/' && location.startsWith(route));
+                  return _NavItem(
+                    icon: item.icon,
+                    label: item.label,
+                    isActive: isActive,
+                    onTap: () {
+                      if (isDrawer) Navigator.pop(context);
+                      if (route != null) context.go(route);
+                    },
+                  );
+                }),
+                const SizedBox(height: 12),
+                const GlowingPremiumButton(),
+              ],
             ),
           ),
           Container(

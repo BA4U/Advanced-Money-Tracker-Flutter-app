@@ -5,7 +5,9 @@ import '../../../core/services/auth_service.dart';
 import '../providers/workspace_provider.dart';
 import '../models/workspace.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'invite_modal.dart';
+import '../../workspace_v2/widgets/invite_modal_v2.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/providers/invite_provider.dart';
 
 class WorkspaceSwitcher extends ConsumerWidget {
   const WorkspaceSwitcher({super.key});
@@ -24,7 +26,39 @@ class WorkspaceSwitcher extends ConsumerWidget {
     }
 
     final activeWorkspace = state.activeWorkspace;
-    if (activeWorkspace == null) return const SizedBox.shrink();
+    if (activeWorkspace == null) {
+      return InkWell(
+        onTap: () => _showWorkspaceMenu(context, ref),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.bgElevated,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border.withOpacity(0.5)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), shape: BoxShape.circle),
+                child: Icon(PhosphorIcons.warningCircle(), size: 14, color: AppColors.warning),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  'Select Workspace',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(PhosphorIcons.caretDown(), size: 14, color: AppColors.textMuted),
+            ],
+          ),
+        ),
+      );
+    }
 
     final isPersonal = activeWorkspace.id == user?.uid;
 
@@ -39,7 +73,6 @@ class WorkspaceSwitcher extends ConsumerWidget {
           border: Border.all(color: AppColors.border.withOpacity(0.5)),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               padding: const EdgeInsets.all(6),
@@ -79,6 +112,7 @@ class WorkspaceMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(workspaceProvider);
     final user = ref.watch(currentUserProvider);
+    final canInvite = ref.watch(canInviteMoreProvider);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
@@ -142,6 +176,37 @@ class WorkspaceMenu extends ConsumerWidget {
               },
             ),
           ),
+          if (canInvite && state.activeWorkspace != null && state.activeWorkspace!.id != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    final ws = state.activeWorkspace!;
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (ctx) => InviteModalV2(
+                        workspaceId: ws.id!,
+                        workspaceName: ws.name,
+                      ),
+                    );
+                  },
+                  icon: Icon(PhosphorIcons.userPlus(), size: 16),
+                  label: Text('Invite Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    elevation: 0,
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
           if (state.pendingInvites.isNotEmpty) ...[
             const SizedBox(height: 24),
             const Text('Pending Invitations', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textMain)),
@@ -161,10 +226,27 @@ class WorkspaceMenu extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  ElevatedButton(
-                    onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
-                    child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          await ref.read(declineInviteProvider)(invite: invite);
+                          await ref.read(workspaceProvider.notifier).refresh();
+                        },
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.textMuted,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        ),
+                        child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                      ),
+                      const SizedBox(width: 4),
+                      ElevatedButton(
+                        onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
+                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
+                        child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                      ),
+                    ],
                   ),
                 ],
               ),

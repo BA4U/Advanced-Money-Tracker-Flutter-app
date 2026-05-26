@@ -30,10 +30,10 @@ final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
   final base = RolePresets.forRole(member.role);
 
   // If the member has stored custom permissions, overlay them on the preset.
-  // Stored permissions use the old WorkspacePermissions model; we convert.
   if (member.permissions != null) {
-    final custom = _migrateV1Permissions(member.permissions!);
-    return base.merge(custom);
+    final v2 = _tryParseAsV2(member.permissions);
+    if (v2 != null) return base.merge(v2);
+    return base.merge(_migrateV1Permissions(member.permissions!));
   }
 
   return base;
@@ -53,12 +53,47 @@ final currentWorkspaceMemberCountProvider = Provider<int>((ref) {
 });
 
 /// Whether the current user can invite more members (checks plan limits).
+/// Owners and admins always have invite rights regardless of stored custom permissions —
+/// stored permissions may be stale (e.g. old viewer perms before a role promotion).
 final canInviteMoreProvider = Provider<bool>((ref) {
-  final limits = ref.watch(workspaceLimitsProvider);
-  final count = ref.watch(currentWorkspaceMemberCountProvider);
-  final perms = ref.watch(workspacePermissionsProvider);
-  return perms.inviteMembers && limits.canInviteMore(count);
+  try {
+    final limits = ref.watch(workspaceLimitsProvider);
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final user = ref.watch(currentUserProvider);
+
+    if (workspace == null || user == null) return false;
+
+    final memberCount = workspace.members.length;
+    if (!limits.canInviteMore(memberCount)) return false;
+
+    // Owner always has invite rights
+    if (workspace.ownerId == user.uid) return true;
+
+    // Admin role always has invite rights
+    final member = workspace.members[user.uid];
+    if (member?.role == 'admin') return true;
+
+    // For editor/viewer, check stored permissions
+    final perms = ref.watch(workspacePermissionsProvider);
+    return perms.inviteMembers;
+  } catch (e) {
+    print('Error in canInviteMoreProvider: $e');
+    return false;
+  }
 });
+
+// ---------------------------------------------------------------------------
+// V2 detection: if rawData has nested Maps per feature, it's already V2 format
+// ---------------------------------------------------------------------------
+
+WorkspacePermissionsV2? _tryParseAsV2(WorkspacePermissions? perms) {
+  final raw = perms?.rawData;
+  if (raw == null || raw.isEmpty) return null;
+  if (raw.values.first is Map) {
+    return WorkspacePermissionsV2.fromMap(Map<String, dynamic>.from(raw));
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Migration: convert the original WorkspacePermissions into WorkspacePermissionsV2

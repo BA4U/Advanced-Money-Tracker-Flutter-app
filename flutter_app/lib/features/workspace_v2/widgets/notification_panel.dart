@@ -12,23 +12,30 @@ class NotificationPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notificationsAsync = ref.watch(notificationsStreamProvider);
+    final screenWidth = MediaQuery.of(context).size.width;
+    final screenHeight = MediaQuery.of(context).size.height;
+    
+    final panelWidth = screenWidth > 400 ? 360.0 : screenWidth - 32.0;
+    final panelMaxHeight = screenHeight * 0.6;
 
-    return Container(
-      width: 360,
-      constraints: const BoxConstraints(maxHeight: 480),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.3),
-            blurRadius: 30,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: panelWidth,
+        constraints: BoxConstraints(maxHeight: panelMaxHeight),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.3),
+              blurRadius: 30,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
@@ -94,19 +101,20 @@ class NotificationPanel extends ConsumerWidget {
               data: (notifications) {
                 if (notifications.isEmpty) {
                   return Padding(
-                    padding: const EdgeInsets.all(40),
+                    padding: const EdgeInsets.all(32),
                     child: Center(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             PhosphorIcons.bellSlash(),
-                            size: 32,
+                            size: 28,
                             color: AppColors.textMuted,
                           ),
                           const SizedBox(height: 12),
-                          Text(
-                            'No notifications yet',
-                            style: const TextStyle(color: AppColors.textMuted),
+                          const Text(
+                            'No notification right now',
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 13),
                           ),
                         ],
                       ),
@@ -134,7 +142,7 @@ class NotificationPanel extends ConsumerWidget {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 

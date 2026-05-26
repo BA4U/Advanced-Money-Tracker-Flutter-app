@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../workspace/models/workspace.dart';
 import '../models/permissions.dart';
 import '../services/email_service.dart';
+import '../services/fcm_sender.dart';
 
 final sendInviteV2Provider = Provider.autoDispose<
     Future<void> Function({
@@ -26,7 +28,39 @@ final sendInviteV2Provider = Provider.autoDispose<
     final firestore = ref.read(firestoreServiceProvider);
     final normalizedEmail = targetEmail.trim().toLowerCase();
 
-    await firestore.db
+    // Check if a pending invite already exists
+    final pendingInvites = await firestore.db
+        .collection(FirebaseConstants.workspaceInvitesCollection)
+        .where('workspaceId', isEqualTo: workspaceId)
+        .where('email', isEqualTo: normalizedEmail)
+        .where('status', isEqualTo: 'pending')
+        .get();
+
+    if (pendingInvites.docs.isNotEmpty) {
+      throw Exception('An invitation is already pending for this email.');
+    }
+
+    // Check if the user is already a member
+    final userQuery = await firestore.db
+        .collection(FirebaseConstants.usersCollection)
+        .where('email', isEqualTo: normalizedEmail)
+        .limit(1)
+        .get();
+
+    if (userQuery.docs.isNotEmpty) {
+      final targetUserId = userQuery.docs.first.id;
+      final workspaceDoc = await firestore.db
+          .collection(FirebaseConstants.workspacesCollection)
+          .doc(workspaceId)
+          .get();
+      
+      final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
+      if (members != null && members.containsKey(targetUserId)) {
+        throw Exception('This user is already a member of the workspace.');
+      }
+    }
+
+    final docRef = await firestore.db
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .add({
       'workspaceId': workspaceId,
@@ -48,6 +82,7 @@ final sendInviteV2Provider = Provider.autoDispose<
       invitedByName:
           user.displayName ?? user.email?.split('@').first ?? 'User',
       workspaceId: workspaceId,
+      inviteId: docRef.id,
     );
 
     await firestore.recordLog(
@@ -68,6 +103,7 @@ Future<void> _notifyInvitee({
   required String workspaceName,
   required String invitedByName,
   required String workspaceId,
+  required String inviteId,
 }) async {
   try {
     final userQuery = await firestore.db
@@ -85,6 +121,13 @@ Future<void> _notifyInvitee({
       return;
     }
 
+    // Even if user exists, we still want to send an email!
+    await EmailService.sendInviteEmail(
+      toEmail: targetEmail,
+      inviterName: invitedByName,
+      workspaceName: workspaceName,
+    );
+
     final targetUid = userQuery.docs.first.id;
 
     await firestore.db
@@ -94,12 +137,64 @@ Future<void> _notifyInvitee({
       'type': 'workspace_invite',
       'title': 'Workspace Invitation',
       'message': '$invitedByName invited you to "$workspaceName"',
-      'link': '/workspace-invite/$workspaceId',
+      'link': '/workspace-invite/$inviteId',
+      'inviteId': inviteId,
+      'workspaceId': workspaceId,
       'read': false,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
+
+    final userDoc = await firestore.db
+        .collection(FirebaseConstants.usersCollection)
+        .doc(targetUid)
+        .get();
+    final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
+    if (fcmTokens != null && fcmTokens.isNotEmpty) {
+      await FcmSender.sendToMultipleTokens(
+        tokens: fcmTokens.cast<String>(),
+        title: 'Workspace Invitation',
+        body: '$invitedByName invited you to "$workspaceName"',
+        data: {
+          'type': 'workspace_invite',
+          'route': '/notifications',
+          'workspaceId': workspaceId,
+          'inviteId': inviteId,
+        },
+      );
+    }
   } catch (_) {}
 }
+
+/// Stream of pending invitations sent FROM a workspace (for owner/admin view).
+final workspaceSentInvitesProvider =
+    StreamProvider.family<List<WorkspaceInvite>, String>((ref, workspaceId) {
+  final db = ref.watch(firestoreServiceProvider).db;
+  return db
+      .collection(FirebaseConstants.workspaceInvitesCollection)
+      .where('workspaceId', isEqualTo: workspaceId)
+      .where('status', isEqualTo: 'pending')
+      .snapshots()
+      .map((snap) {
+    final invites = snap.docs
+        .map((doc) =>
+            WorkspaceInvite.fromMap(doc.data(), doc.id))
+        .toList();
+    invites.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return invites;
+  });
+});
+
+/// Cancel (revoke) a pending invitation by its document ID.
+final cancelInviteProvider =
+    Provider.autoDispose<Future<void> Function({required String inviteId})>((ref) {
+  return ({required String inviteId}) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.db
+        .collection(FirebaseConstants.workspaceInvitesCollection)
+        .doc(inviteId)
+        .update({'status': 'cancelled'});
+  };
+});
 
 final declineInviteProvider = Provider.autoDispose<
     Future<void> Function({required WorkspaceInvite invite})>((ref) {
@@ -129,5 +224,101 @@ final declineInviteProvider = Provider.autoDispose<
         'createdAt': DateTime.now().millisecondsSinceEpoch,
       });
     }
+  };
+});
+
+/// Stream of pending invitations sent TO the current user.
+final userPendingInvitesProvider =
+    StreamProvider.autoDispose<List<WorkspaceInvite>>((ref) {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || user.email == null) return Stream.value([]);
+  
+  final db = ref.watch(firestoreServiceProvider).db;
+  final normalizedEmail = user.email!.trim().toLowerCase();
+
+  return db
+      .collection(FirebaseConstants.workspaceInvitesCollection)
+      .where('email', isEqualTo: normalizedEmail)
+      .where('status', isEqualTo: 'pending')
+      .snapshots()
+      .map((snap) {
+    final invites = snap.docs
+        .map((doc) => WorkspaceInvite.fromMap(doc.data(), doc.id))
+        .toList();
+    invites.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return invites;
+  });
+});
+
+final acceptInviteProvider = Provider.autoDispose<
+    Future<void> Function({required WorkspaceInvite invite})>((ref) {
+  return ({required WorkspaceInvite invite}) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    final user = ref.read(currentUserProvider);
+    if (invite.id == null || user == null) return;
+
+    final batch = firestore.db.batch();
+
+    // 1. Update invite status
+    final inviteRef = firestore.db
+        .collection(FirebaseConstants.workspaceInvitesCollection)
+        .doc(invite.id);
+    batch.update(inviteRef, {
+      'status': 'accepted',
+      'acceptedAt': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    // 2. Add user to workspace members
+    final workspaceRef = firestore.db
+        .collection(FirebaseConstants.workspacesCollection)
+        .doc(invite.workspaceId);
+    
+    // We add the user to the members map with their details
+    final memberData = {
+      'userId': user.uid,
+      'role': invite.role,
+      'email': user.email,
+      'joinedAt': DateTime.now().millisecondsSinceEpoch,
+      'status': 'accepted',
+      'invitedBy': invite.invitedBy,
+      'invitedByName': invite.invitedByName,
+      'inviteId': invite.id,
+      if (invite.permissions != null) 'permissions': invite.permissions!.toMap(),
+    };
+    if (user.displayName != null) {
+      memberData['displayName'] = user.displayName;
+    }
+
+    batch.set(workspaceRef, {
+      'members': {
+        user.uid: memberData
+      }
+    }, SetOptions(merge: true));
+
+    // 3. Update user record
+    final userRef = firestore.db
+        .collection(FirebaseConstants.usersCollection)
+        .doc(user.uid);
+    batch.set(userRef, {
+      'acceptedWorkspaceInvites': FieldValue.arrayUnion([invite.workspaceId]),
+      'lastActiveWorkspace': invite.workspaceId,
+    }, SetOptions(merge: true));
+
+    // 4. Notify the inviter (optional but good UX)
+    if (invite.invitedBy.isNotEmpty) {
+      final notifRef = firestore.db.collection(FirebaseConstants.notificationsCollection).doc();
+      batch.set(notifRef, {
+        'userId': invite.invitedBy,
+        'type': 'invite_accepted',
+        'title': 'Invitation Accepted',
+        'message': '${user.displayName ?? user.email ?? "Someone"} joined "${invite.workspaceName}"',
+        'read': false,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+
+    await batch.commit();
+
+    // 4. Switch active workspace to this new one is handled by the user UI (or we can just leave it as lastActiveWorkspace updated above).
   };
 });
