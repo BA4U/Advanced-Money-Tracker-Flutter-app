@@ -5,6 +5,8 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../models/goal.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class GoalModal extends ConsumerStatefulWidget {
@@ -104,101 +106,108 @@ class _GoalModalState extends ConsumerState<GoalModal> {
 
   @override
   Widget build(BuildContext context) {
+    final perms = ref.watch(workspacePermissionsProvider);
     return Container(
       padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
       decoration: const BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(widget.goal == null ? 'Set New Goal' : 'Edit Goal',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                IconButton(
-                  icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                  onPressed: () => Navigator.pop(context),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(widget.goal == null ? 'Set New Goal' : 'Edit Goal',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  IconButton(
+                    icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _nameController,
+                decoration: InputDecoration(
+                  labelText: 'Goal Name',
+                  prefixIcon: Icon(PhosphorIcons.flag(), color: AppColors.primaryColor),
+                ),
+                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _targetAmountController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Target Amount',
+                        prefixIcon: Icon(PhosphorIcons.target(), color: AppColors.primaryColor),
+                      ),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _currentSavedController,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Already Saved',
+                        prefixIcon: Icon(PhosphorIcons.piggyBank(), color: AppColors.primaryColor),
+                      ),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _category,
+                items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase()))).toList(),
+                onChanged: (v) => setState(() => _category = v!),
+                decoration: InputDecoration(
+                  labelText: 'Category',
+                  prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                ),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: _loading ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryColor,
+                  minimumSize: const Size(double.infinity, 56),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                child: _loading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Text('Save Goal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              if (widget.goal != null && RbacHelper.canDeleteGoals(perms)) ...[
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: _loading ? null : _delete,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                    minimumSize: const Size(double.infinity, 50),
+                  ),
+                  icon: Icon(PhosphorIcons.trash()),
+                  label: const Text('Delete Goal', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
-            ),
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _nameController,
-              decoration: InputDecoration(
-                labelText: 'Goal Name',
-                prefixIcon: Icon(PhosphorIcons.flag(), color: AppColors.primaryColor),
-              ),
-              validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _targetAmountController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Target Amount',
-                      prefixIcon: Icon(PhosphorIcons.target(), color: AppColors.primaryColor),
-                    ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _currentSavedController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Already Saved',
-                      prefixIcon: Icon(PhosphorIcons.piggyBank(), color: AppColors.primaryColor),
-                    ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              value: _category,
-              items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase()))).toList(),
-              onChanged: (v) => setState(() => _category = v!),
-              decoration: InputDecoration(
-                labelText: 'Category',
-                prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
-              ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: _loading ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryColor,
-                minimumSize: const Size(double.infinity, 56),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-              child: _loading
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text('Save Goal', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            if (widget.goal != null) ...[
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: _loading ? null : _delete,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  minimumSize: const Size(double.infinity, 50),
-                ),
-                icon: Icon(PhosphorIcons.trash()),
-                label: const Text('Delete Goal', style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
             ],
-          ],
+          ),
         ),
       ),
     );

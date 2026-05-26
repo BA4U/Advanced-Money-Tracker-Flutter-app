@@ -1,4 +1,5 @@
 import 'package:emailjs/emailjs.dart';
+import 'package:flutter/foundation.dart';
 
 class EmailService {
   EmailService._();
@@ -33,7 +34,7 @@ class EmailService {
     if (!_configured) return false;
 
     try {
-      await EmailJS.send(
+      await send(
         _serviceId!,
         _templateId!,
         {
@@ -50,7 +51,9 @@ class EmailService {
         ),
       );
       return true;
-    } catch (_) {
+    } catch (e, stack) {
+      debugPrint('EmailJS Error: $e');
+      debugPrint('Stacktrace: $stack');
       return false;
     }
   }

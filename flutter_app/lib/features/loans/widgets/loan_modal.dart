@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import '../models/loan.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -54,9 +55,11 @@ class _LoanModalState extends ConsumerState<LoanModal> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
     final loan = Loan(
       id: widget.loan?.id,
-      userId: user.uid,
+      userId: workspaceId,
       name: _nameController.text,
       totalAmount: double.parse(_totalAmountController.text),
       remainingAmount: double.parse(_remainingAmountController.text),
@@ -69,10 +72,29 @@ class _LoanModalState extends ConsumerState<LoanModal> {
     );
 
     try {
+      final firestore = ref.read(firestoreServiceProvider);
       if (widget.loan == null) {
-        await ref.read(firestoreServiceProvider).loans.add(loan.toMap());
+        await firestore.loans.add(loan.toMap());
+        await firestore.recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'created',
+          entityType: 'loan',
+          entityName: loan.name,
+          details: {'totalAmount': loan.totalAmount, 'emiAmount': loan.emiAmount},
+        );
       } else {
-        await ref.read(firestoreServiceProvider).loans.doc(loan.id).update(loan.toMap());
+        await firestore.loans.doc(loan.id).update(loan.toMap());
+        await firestore.recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'updated',
+          entityType: 'loan',
+          entityName: loan.name,
+          details: {'remainingAmount': loan.remainingAmount},
+        );
       }
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -94,9 +116,9 @@ class _LoanModalState extends ConsumerState<LoanModal> {
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

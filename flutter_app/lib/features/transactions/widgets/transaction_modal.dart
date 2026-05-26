@@ -6,6 +6,8 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../models/transaction.dart';
 import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -64,6 +66,11 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       note: _noteController.text,
       type: _type,
       userId: workspaceId,
+      createdBy: widget.transaction?.createdBy ?? user.uid,
+      createdByName: widget.transaction?.createdByName ??
+          (user.displayName ?? user.email?.split('@')[0] ?? 'User'),
+      createdByRole: widget.transaction?.createdByRole ??
+          ref.read(currentUserRoleProvider),
     );
 
     try {
@@ -106,6 +113,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
   @override
   Widget build(BuildContext context) {
+    final perms = ref.watch(workspacePermissionsProvider);
     // Watch custom categories from settings
     final categoriesAsync = ref.watch(categoryTypesProvider);
 
@@ -115,173 +123,175 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40, height: 4,
-                decoration: BoxDecoration(color: AppColors.border.withOpacity(0.5), borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(widget.transaction == null ? 'Add Transaction' : 'Edit Transaction',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                Row(
-                  children: [
-                    if (widget.transaction != null)
-                      IconButton(
-                        icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
-                        tooltip: 'Download Receipt',
-                        onPressed: () => ref.read(pdfServiceProvider).generateTransactionReceipt(widget.transaction!),
-                      ),
-                    IconButton(
-                      icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40, height: 4,
+                  decoration: BoxDecoration(color: AppColors.border.withOpacity(0.5), borderRadius: BorderRadius.circular(2)),
                 ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                _TypeButton(
-                  label: 'Expense',
-                  isSelected: _type == 'expense',
-                  onTap: () => setState(() => _type = 'expense'),
-                  color: AppColors.expense,
-                ),
-                const SizedBox(width: 12),
-                _TypeButton(
-                  label: 'Income',
-                  isSelected: _type == 'income',
-                  onTap: () => setState(() => _type = 'income'),
-                  color: AppColors.income,
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            TextFormField(
-              controller: _amountController,
-              keyboardType: TextInputType.number,
-              autofocus: widget.transaction == null,
-              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1),
-              decoration: InputDecoration(
-                hintText: '0.00',
-                prefixIcon: Icon(PhosphorIcons.currencyInr(), color: AppColors.primaryColor, size: 28),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
               ),
-              validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-            ),
-            const SizedBox(height: 24),
-            categoriesAsync.when(
-              data: (cats) {
-                // Filter categories based on transaction type (income/expense)
-                final List<String> catNames = cats
-                    .where((c) => c.transactionType == _type)
-                    .map((e) => e.name)
-                    .toList();
-                
-                // Fallback logic
-                if (catNames.isEmpty) {
-                  catNames.add('General');
-                  catNames.add(_type == 'income' ? 'Salary' : 'Other');
-                }
-                
-                if (!catNames.contains(_category)) {
-                  _category = catNames.first;
-                }
-                
-                return DropdownButtonFormField<String>(
-                  value: _category,
-                  items: catNames.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontWeight: FontWeight.w600)))).toList(),
-                  onChanged: (v) => setState(() => _category = v!),
-                  decoration: InputDecoration(
-                    labelText: 'Category',
-                    labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-                    prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
-                  ),
-                );
-              },
-              loading: () => const LinearProgressIndicator(),
-              error: (_, __) => const Text('Error loading categories'),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _noteController,
-              decoration: InputDecoration(
-                labelText: 'Note (Optional)',
-                labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-                prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
-              ),
-            ),
-            const SizedBox(height: 16),
-            InkWell(
-              onTap: () async {
-                final date = await showDatePicker(
-                  context: context,
-                  initialDate: _selectedDate,
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(2100),
-                  builder: (context, child) {
-                    return Theme(
-                      data: Theme.of(context).copyWith(
-                        colorScheme: const ColorScheme.dark(
-                          primary: AppColors.primaryColor,
-                          surface: AppColors.surface,
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(widget.transaction == null ? 'Add Transaction' : 'Edit Transaction',
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+                  Row(
+                    children: [
+                      if (widget.transaction != null)
+                        IconButton(
+                          icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
+                          tooltip: 'Download Receipt',
+                          onPressed: () => ref.read(pdfServiceProvider).generateTransactionReceipt(widget.transaction!),
                         ),
+                      IconButton(
+                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                        onPressed: () => Navigator.pop(context),
                       ),
-                      child: child!,
-                    );
-                  },
-                );
-                if (date != null) setState(() => _selectedDate = date);
-              },
-              child: InputDecorator(
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  _TypeButton(
+                    label: 'Expense',
+                    isSelected: _type == 'expense',
+                    onTap: () => setState(() => _type = 'expense'),
+                    color: AppColors.expense,
+                  ),
+                  const SizedBox(width: 12),
+                  _TypeButton(
+                    label: 'Income',
+                    isSelected: _type == 'income',
+                    onTap: () => setState(() => _type = 'income'),
+                    color: AppColors.income,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 32),
+              TextFormField(
+                controller: _amountController,
+                keyboardType: TextInputType.number,
+                autofocus: widget.transaction == null,
+                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1),
                 decoration: InputDecoration(
-                  labelText: 'Date',
+                  hintText: '0.00',
+                  prefixIcon: Icon(PhosphorIcons.currencyInr(), color: AppColors.primaryColor, size: 28),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                ),
+                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+              ),
+              const SizedBox(height: 24),
+              categoriesAsync.when(
+                data: (cats) {
+                  // Filter categories based on transaction type (income/expense)
+                  final List<String> catNames = cats
+                      .where((c) => c.transactionType == _type)
+                      .map((e) => e.name)
+                      .toList();
+                  
+                  // Fallback logic
+                  if (catNames.isEmpty) {
+                    catNames.add('General');
+                    catNames.add(_type == 'income' ? 'Salary' : 'Other');
+                  }
+                  
+                  if (!catNames.contains(_category)) {
+                    _category = catNames.first;
+                  }
+                  
+                  return DropdownButtonFormField<String>(
+                    value: _category,
+                    items: catNames.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontWeight: FontWeight.w600)))).toList(),
+                    onChanged: (v) => setState(() => _category = v!),
+                    decoration: InputDecoration(
+                      labelText: 'Category',
+                      labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                      prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                    ),
+                  );
+                },
+                loading: () => const LinearProgressIndicator(),
+                error: (_, __) => const Text('Error loading categories'),
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _noteController,
+                decoration: InputDecoration(
+                  labelText: 'Note (Optional)',
                   labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-                  prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                  prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
                 ),
-                child: Text(DateFormat('MMM dd, yyyy').format(_selectedDate), style: const TextStyle(fontWeight: FontWeight.w600)),
               ),
-            ),
-            const SizedBox(height: 40),
-            ElevatedButton(
-              onPressed: _loading ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _type == 'expense' ? AppColors.expense : AppColors.income,
-                minimumSize: const Size(double.infinity, 60),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                elevation: 0,
-              ),
-              child: _loading
-                  ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : Text(widget.transaction == null ? 'Add Transaction' : 'Save Changes',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
-            ),
-            if (widget.transaction != null) ...[
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: _loading ? null : _delete,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  minimumSize: const Size(double.infinity, 50),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: () async {
+                  final date = await showDatePicker(
+                    context: context,
+                    initialDate: _selectedDate,
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime(2100),
+                    builder: (context, child) {
+                      return Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.dark(
+                            primary: AppColors.primaryColor,
+                            surface: AppColors.surface,
+                          ),
+                        ),
+                        child: child!,
+                      );
+                    },
+                  );
+                  if (date != null) setState(() => _selectedDate = date);
+                },
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Date',
+                    labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                    prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                  ),
+                  child: Text(DateFormat('MMM dd, yyyy').format(_selectedDate), style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
-                icon: Icon(PhosphorIcons.trash()),
-                label: const Text('Delete Transaction', style: TextStyle(fontWeight: FontWeight.w800)),
               ),
+              const SizedBox(height: 40),
+              ElevatedButton(
+                onPressed: _loading ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _type == 'expense' ? AppColors.expense : AppColors.income,
+                  minimumSize: const Size(double.infinity, 60),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  elevation: 0,
+                ),
+                child: _loading
+                    ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : Text(widget.transaction == null ? 'Add Transaction' : 'Save Changes',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+              ),
+              if (widget.transaction != null && RbacHelper.canDeleteTransactions(perms)) ...[
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: _loading ? null : _delete,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                    minimumSize: const Size(double.infinity, 50),
+                  ),
+                  icon: Icon(PhosphorIcons.trash()),
+                  label: const Text('Delete Transaction', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

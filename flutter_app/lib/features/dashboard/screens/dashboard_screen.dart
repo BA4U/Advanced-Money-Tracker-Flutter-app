@@ -150,6 +150,7 @@ class DashboardScreen extends ConsumerWidget {
         final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
         return dataAsync.when(
+          skipLoadingOnReload: true,
           loading: () => const LoadingWidget(message: 'Loading dashboard...'),
           error: (e, stack) => Center(
             child: Padding(

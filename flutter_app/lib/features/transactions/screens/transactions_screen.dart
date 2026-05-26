@@ -12,6 +12,8 @@ import '../models/transaction.dart';
 import '../widgets/transaction_modal.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 
 final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
   final firestore = ref.read(firestoreServiceProvider);
@@ -56,6 +58,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     final txAsync = ref.watch(transactionsProvider(user.uid));
     final currencyAsync = ref.watch(userCurrencyProvider(user.uid));
+    final perms = ref.watch(workspacePermissionsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
@@ -65,14 +68,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         elevation: 0,
         actions: [
           txAsync.when(
-            data: (transactions) => IconButton(
-              icon: Icon(PhosphorIcons.filePdf(), color: AppColors.primaryColor),
-              tooltip: 'Export PDF',
-              onPressed: () {
-                final title = 'Transactions Report - ${DateTime.now().year}';
-                ref.read(pdfServiceProvider).generateTransactionsReport(transactions, title);
-              },
-            ),
+            data: (transactions) => RbacHelper.canExportData(perms)
+                ? IconButton(
+                    icon: Icon(PhosphorIcons.filePdf(), color: AppColors.primaryColor),
+                    tooltip: 'Export PDF',
+                    onPressed: () {
+                      final title = 'Transactions Report - ${DateTime.now().year}';
+                      ref.read(pdfServiceProvider).generateTransactionsReport(transactions, title);
+                    },
+                  )
+                : const SizedBox.shrink(),
             loading: () => const SizedBox.shrink(),
             error: (_, __) => const SizedBox.shrink(),
           ),
@@ -113,7 +118,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           return _TransactionCard(
                             tx: filtered[index], 
                             currency: currency,
-                            onTap: () => _showEditTransaction(context, filtered[index]),
+                            onTap: RbacHelper.canEditTransactions(perms) ? () => _showEditTransaction(context, filtered[index]) : null,
                           );
                         },
                       ),
@@ -122,11 +127,13 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddTransaction(context),
-        backgroundColor: AppColors.primaryColor,
-        child: Icon(PhosphorIcons.plus(), color: Colors.white),
-      ),
+      floatingActionButton: RbacHelper.canCreateTransactions(perms)
+          ? FloatingActionButton(
+              onPressed: () => _showAddTransaction(context),
+              backgroundColor: AppColors.primaryColor,
+              child: Icon(PhosphorIcons.plus(), color: Colors.white),
+            )
+          : null,
     );
   }
 
@@ -278,8 +285,8 @@ class _FilterChip extends StatelessWidget {
 class _TransactionCard extends StatelessWidget {
   final Transaction tx;
   final String currency;
-  final VoidCallback onTap;
-  const _TransactionCard({required this.tx, required this.currency, required this.onTap});
+  final VoidCallback? onTap;
+  const _TransactionCard({required this.tx, required this.currency, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -323,7 +330,10 @@ class _TransactionCard extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.textMain),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 4),
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -331,12 +341,26 @@ class _TransactionCard extends StatelessWidget {
                               color: AppColors.bgElevated,
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: Text(tx.category, 
+                            child: Text(tx.category,
                                 style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600)),
                           ),
-                          const SizedBox(width: 8),
-                          Text(Formatters.dateShort(tx.date), 
+                          Text(Formatters.dateShort(tx.date),
                               style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                          if (tx.createdByName != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryColor.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                'by ${tx.createdByName!.split(' ').first}',
+                                style: const TextStyle(
+                                    color: AppColors.primaryColor,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
                         ],
                       ),
                     ],

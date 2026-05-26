@@ -16,11 +16,16 @@ class FeatureAccess {
   bool get canWrite => create || edit || delete;
 
   factory FeatureAccess.fromMap(Map<String, dynamic> map) {
+    bool _getBool(dynamic val, bool fallback) {
+      if (val is bool) return val;
+      return fallback;
+    }
+
     return FeatureAccess(
-      view: map['view'] as bool? ?? true,
-      create: map['create'] as bool? ?? true,
-      edit: map['edit'] as bool? ?? true,
-      delete: map['delete'] as bool? ?? false,
+      view: _getBool(map['view'], true),
+      create: _getBool(map['create'], true),
+      edit: _getBool(map['edit'], true),
+      delete: _getBool(map['delete'], false),
       historyDays: map['historyDays'] as int?,
     );
   }
@@ -102,32 +107,28 @@ class WorkspacePermissionsV2 {
   });
 
   factory WorkspacePermissionsV2.fromMap(Map<String, dynamic> map) {
+    FeatureAccess _getFA(dynamic val, [FeatureAccess fallback = const FeatureAccess()]) {
+      if (val is Map) return FeatureAccess.fromMap(Map<String, dynamic>.from(val));
+      return fallback;
+    }
+
+    bool _getBool(dynamic val, bool fallback) {
+      if (val is bool) return val;
+      return fallback;
+    }
+
     return WorkspacePermissionsV2(
-      transactions: map['transactions'] != null
-          ? FeatureAccess.fromMap(map['transactions'] as Map<String, dynamic>)
-          : const FeatureAccess(),
-      goals: map['goals'] != null
-          ? FeatureAccess.fromMap(map['goals'] as Map<String, dynamic>)
-          : const FeatureAccess(),
-      budgets: map['budgets'] != null
-          ? FeatureAccess.fromMap(map['budgets'] as Map<String, dynamic>)
-          : const FeatureAccess(),
-      loans: map['loans'] != null
-          ? FeatureAccess.fromMap(map['loans'] as Map<String, dynamic>)
-          : const FeatureAccess(),
-      scheduled: map['scheduled'] != null
-          ? FeatureAccess.fromMap(map['scheduled'] as Map<String, dynamic>)
-          : const FeatureAccess(),
-      reports: map['reports'] != null
-          ? FeatureAccess.fromMap(map['reports'] as Map<String, dynamic>)
-          : const FeatureAccess(view: true, create: false, edit: false, delete: false),
-      activityLogs: map['activityLogs'] != null
-          ? FeatureAccess.fromMap(map['activityLogs'] as Map<String, dynamic>)
-          : const FeatureAccess(view: true, create: false, edit: false, delete: false),
-      viewAmounts: map['viewAmounts'] as bool? ?? true,
-      exportData: map['exportData'] as bool? ?? false,
-      inviteMembers: map['inviteMembers'] as bool? ?? false,
-      manageMembers: map['manageMembers'] as bool? ?? false,
+      transactions: _getFA(map['transactions']),
+      goals: _getFA(map['goals']),
+      budgets: _getFA(map['budgets']),
+      loans: _getFA(map['loans']),
+      scheduled: _getFA(map['scheduled']),
+      reports: _getFA(map['reports'], const FeatureAccess(view: true, create: false, edit: false, delete: false)),
+      activityLogs: _getFA(map['activityLogs'], const FeatureAccess(view: true, create: false, edit: false, delete: false)),
+      viewAmounts: _getBool(map['viewAmounts'], true),
+      exportData: _getBool(map['exportData'], false),
+      inviteMembers: _getBool(map['inviteMembers'], false),
+      manageMembers: _getBool(map['manageMembers'], false),
     );
   }
 

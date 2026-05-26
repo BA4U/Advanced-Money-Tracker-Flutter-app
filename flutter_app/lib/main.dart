@@ -11,11 +11,34 @@ import 'core/router/app_router.dart';
 import 'core/services/analytics_service.dart';
 import 'features/workspace_v2/services/fcm_service.dart';
 
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'features/workspace_v2/services/email_service.dart';
+
+import 'core/services/background_task_service.dart';
+import 'core/services/local_notification_service.dart';
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+
+  try {
+    await dotenv.load(fileName: ".env");
+    EmailService.configure(
+      publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
+      privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
+      serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
+      templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
+    );
+  } catch (e) {
+    debugPrint('Failed to load .env file or configure EmailService: $e');
+  }
+
+  // Initialize notifications and background tasks
+  final localNotificationService = LocalNotificationService();
+  await localNotificationService.initialize();
+  await BackgroundTaskService.initialize();
 
   // Enable Performance Monitoring
   FirebasePerformance.instance.setPerformanceCollectionEnabled(true);

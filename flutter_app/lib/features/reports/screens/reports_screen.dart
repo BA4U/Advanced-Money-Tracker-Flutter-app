@@ -11,6 +11,8 @@ import '../../../core/widgets/empty_state.dart';
 import '../../transactions/models/transaction.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 
 final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
   final firestore = ref.read(firestoreServiceProvider);
@@ -103,6 +105,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (user == null) return const LoadingWidget();
 
     final reportsAsync = ref.watch(reportsProvider(user.uid));
+    final perms = ref.watch(workspacePermissionsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
@@ -112,15 +115,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         elevation: 0,
         actions: [
           reportsAsync.when(
-            data: (data) => IconButton(
-              icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
-              onPressed: () {
-                ref.read(pdfServiceProvider).generateTransactionsReport(
-                  data.transactions, 
-                  'Financial Report - ${DateFormat('MMMM yyyy').format(_calendarDate)}'
-                );
-              },
-            ),
+            data: (data) => RbacHelper.canExportData(perms)
+                ? IconButton(
+                    icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
+                    onPressed: () {
+                      ref.read(pdfServiceProvider).generateTransactionsReport(
+                        data.transactions, 
+                        'Financial Report - ${DateFormat('MMMM yyyy').format(_calendarDate)}'
+                      );
+                    },
+                  )
+                : const SizedBox.shrink(),
             loading: () => const SizedBox.shrink(),
             error: (_, __) => const SizedBox.shrink(),
           ),

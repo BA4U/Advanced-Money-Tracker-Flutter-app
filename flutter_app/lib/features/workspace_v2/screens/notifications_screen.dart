@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../workspace/models/notification_model.dart';
 import '../providers/notification_provider.dart';
+import '../providers/invite_provider.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -91,14 +92,103 @@ class NotificationsScreen extends ConsumerWidget {
   }
 }
 
-class _NotificationCard extends ConsumerWidget {
+class _NotificationCard extends ConsumerStatefulWidget {
   final AppNotification note;
 
   const _NotificationCard({required this.note});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_NotificationCard> createState() => _NotificationCardState();
+}
+
+class _NotificationCardState extends ConsumerState<_NotificationCard> {
+  bool _isProcessing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = widget.note;
     final timeStr = _formatTime(note.createdAt);
+
+    Widget? actionSection;
+    if (note.type == 'workspace_invite' && note.inviteId != null) {
+      final pendingInvitesAsync = ref.watch(userPendingInvitesProvider);
+      
+      actionSection = pendingInvitesAsync.when(
+        data: (invites) {
+          final invite = invites.where((i) => i.id == note.inviteId).firstOrNull;
+          if (invite == null) {
+            return const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('This invitation is no longer active.', style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontStyle: FontStyle.italic)),
+            );
+          }
+          
+          return Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _isProcessing ? null : () async {
+                      setState(() => _isProcessing = true);
+                      try {
+                        await ref.read(acceptInviteProvider)(invite: invite);
+                        if (!note.read && note.id != null) {
+                          ref.read(markNotificationAsReadProvider)(note.id!);
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                      } finally {
+                        if (mounted) setState(() => _isProcessing = false);
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: _isProcessing 
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) 
+                        : const Text('Accept', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _isProcessing ? null : () async {
+                      setState(() => _isProcessing = true);
+                      try {
+                        await ref.read(declineInviteProvider)(invite: invite);
+                        if (!note.read && note.id != null) {
+                          ref.read(markNotificationAsReadProvider)(note.id!);
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                      } finally {
+                        if (mounted) setState(() => _isProcessing = false);
+                      }
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.textMain,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: AppColors.border.withOpacity(0.5)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('Decline'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+        loading: () => const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+        error: (_, __) => const SizedBox.shrink(),
+      );
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -114,7 +204,7 @@ class _NotificationCard extends ConsumerWidget {
       ),
       child: InkWell(
         onTap: () {
-          if (!note.read) {
+          if (!note.read && note.id != null) {
             ref.read(markNotificationAsReadProvider)(note.id!);
           }
         },
@@ -167,6 +257,7 @@ class _NotificationCard extends ConsumerWidget {
                       height: 1.4,
                     ),
                   ),
+                  if (actionSection != null) actionSection,
                 ],
               ),
             ),
