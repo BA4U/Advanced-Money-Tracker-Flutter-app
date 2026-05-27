@@ -1,7 +1,7 @@
 name: advanced_money_tracker
 description: Advanced Money Tracker - Cross-platform mobile app
 publish_to: 'none'
-version: 2.5.26
+version: 2.5.27
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -17,6 +17,7 @@ dependencies:
   firebase_core: ^2.27.0
   firebase_auth: ^4.17.0
   cloud_firestore: ^4.15.0
+  cloud_functions: ^4.7.0
   firebase_analytics: ^10.8.0
   firebase_crashlytics: ^3.4.18
   firebase_performance: ^0.9.3+18

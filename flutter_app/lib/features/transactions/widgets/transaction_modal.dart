@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
@@ -179,17 +180,24 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
               const SizedBox(height: 32),
               TextFormField(
                 controller: _amountController,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+                maxLength: 12,
                 autofocus: widget.transaction == null,
                 style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1),
                 decoration: InputDecoration(
                   hintText: '0.00',
+                  counterText: "",
                   prefixIcon: Icon(PhosphorIcons.currencyInr(), color: AppColors.primaryColor, size: 28),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                 ),
-                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Required';
+                  if (double.tryParse(v) == null) return 'Invalid amount';
+                  return null;
+                },
               ),
               const SizedBox(height: 24),
               categoriesAsync.when(
@@ -227,6 +235,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _noteController,
+                maxLength: 100,
                 decoration: InputDecoration(
                   labelText: 'Note (Optional)',
                   labelStyle: const TextStyle(fontWeight: FontWeight.bold),

@@ -77,6 +77,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         price: 0,
         currency: 'INR',
         billingCycle: 'forever',
+        description: 'Perfect for starters',
         features: [
           'Track unlimited transactions',
           'Basic budgeting & goals',
@@ -91,6 +92,8 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         price: 499,
         currency: 'INR',
         billingCycle: 'month',
+        badge: 'MOST POPULAR',
+        description: 'For growing wealth',
         features: [
           'Everything in Free',
           'AI-powered financial coach & insights',
@@ -106,8 +109,10 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         price: 999,
         currency: 'INR',
         billingCycle: 'month',
+        description: 'For ultimate wealth building',
         features: [
           'Everything in Premium',
+          'Unlimited AI (Bring your own API key)',
           'Advanced 10-year wealth projections',
           'Export data to Excel, CSV & PDF',
           'Granular role-based team access',
@@ -123,7 +128,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       final userDoc = await ref.read(firestoreServiceProvider).userDoc(uid).get();
       final userData = userDoc.data();
       if (userData != null) {
-        final tierId = userData['current_tier'] as String? ?? 'free';
+        final tierId = userData['tier'] as String? ?? 'free';
         // Find matching tier from state.tiers or fallback
         final tier = state.tiers.firstWhere((t) => t.id == tierId, 
           orElse: () => SubscriptionTier(

@@ -8,6 +8,8 @@ class SubscriptionTier {
   final String billingCycle;
   final List<String> features;
   final Map<String, dynamic> styleConfig;
+  final String description;
+  final String? badge;
 
   SubscriptionTier({
     required this.id,
@@ -17,6 +19,8 @@ class SubscriptionTier {
     required this.billingCycle,
     required this.features,
     this.styleConfig = const {},
+    this.description = '',
+    this.badge,
   });
 
   factory SubscriptionTier.fromMap(Map<String, dynamic> map, String docId) {
@@ -28,6 +32,8 @@ class SubscriptionTier {
       billingCycle: map['billing_cycle'] as String? ?? 'monthly',
       features: List<String>.from(map['features'] ?? []),
       styleConfig: Map<String, dynamic>.from(map['style_config'] ?? {}),
+      description: map['description'] as String? ?? '',
+      badge: map['badge'] as String?,
     );
   }
 

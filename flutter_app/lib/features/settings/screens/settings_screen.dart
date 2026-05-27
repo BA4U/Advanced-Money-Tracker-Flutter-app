@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -38,6 +39,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   String _currency = 'INR';
   String _language = 'en';
   bool _budgetAlerts = true;
+  bool _smartAdvisor = false;
   double _monthlySavingsGoal = 0;
   double _monthlyEarningGoal = 0;
   String? _photoURL;
@@ -68,6 +70,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
+        _smartAdvisor = data['smartAdvisor'] as bool? ?? false;
         _monthlySavingsGoal = (data['monthlySavingsGoal'] as num?)?.toDouble() ?? 0;
         _monthlyEarningGoal = (data['monthlyEarningGoal'] as num?)?.toDouble() ?? 0;
         _photoURL = data['photoURL'] as String?;
@@ -248,6 +251,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'currency': _currency,
         'language': _language,
         'budgetAlerts': _budgetAlerts,
+        'smartAdvisor': _smartAdvisor,
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
       });
@@ -318,10 +322,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
             currency: _currency,
             language: _language,
             budgetAlerts: _budgetAlerts,
+            smartAdvisor: _smartAdvisor,
             apiKeyController: _apiKeyController,
             onCurrencyChanged: (v) => setState(() => _currency = v!),
             onLanguageChanged: (v) => setState(() => _language = v!),
             onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
+            onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
             onSave: _saveAllSettings,
             isSaving: _isSaving,
           ),
@@ -391,6 +397,8 @@ class _ProfileTab extends StatelessWidget {
             label: 'Display Name',
             icon: PhosphorIcons.user(),
           ),
+          const SizedBox(height: 8),
+          _buildPlanBadge(user?.uid),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(16),
@@ -455,9 +463,13 @@ class _ProfileTab extends StatelessWidget {
   Widget _buildTextField({required TextEditingController controller, required String label, required IconData icon}) {
     return TextFormField(
       controller: controller,
+      maxLength: 30,
+      keyboardType: TextInputType.name,
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
       style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         labelText: label,
+        counterText: "",
         prefixIcon: Icon(icon, color: AppColors.textMuted, size: 20),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
         filled: true,
@@ -465,16 +477,70 @@ class _ProfileTab extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildPlanBadge(String? uid) {
+    if (uid == null) return const SizedBox.shrink();
+    
+    return Consumer(
+      builder: (context, ref, _) {
+        return StreamBuilder<DocumentSnapshot>(
+          stream: ref.read(firestoreServiceProvider).userDoc(uid).snapshots(),
+          builder: (context, snapshot) {
+            final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+            final tier = (data['tier'] ?? 'free').toString().toLowerCase();
+            
+            Color badgeColor;
+            String label;
+            IconData icon;
+
+            if (tier == 'pro') {
+              badgeColor = const Color(0xFF8B5CF6); // Purple
+              label = 'PRO PLAN';
+              icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
+            } else if (tier == 'premium') {
+              badgeColor = AppColors.success;
+              label = 'PREMIUM';
+              icon = PhosphorIcons.sketchLogo(PhosphorIconsStyle.fill);
+            } else {
+              badgeColor = AppColors.textMuted;
+              label = 'FREE PLAN';
+              icon = PhosphorIcons.user();
+            }
+
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: badgeColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(100),
+                border: Border.all(color: badgeColor.withOpacity(0.3)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, color: badgeColor, size: 14),
+                  const SizedBox(width: 6),
+                  Text(label, 
+                    style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
-class _PreferencesTab extends StatelessWidget {
+class _PreferencesTab extends ConsumerWidget {
   final String currency;
   final String language;
   final bool budgetAlerts;
+  final bool smartAdvisor;
   final TextEditingController apiKeyController;
   final ValueChanged<String?> onCurrencyChanged;
   final ValueChanged<String?> onLanguageChanged;
   final ValueChanged<bool> onBudgetAlertsChanged;
+  final ValueChanged<bool> onSmartAdvisorChanged;
   final VoidCallback onSave;
   final bool isSaving;
 
@@ -482,86 +548,148 @@ class _PreferencesTab extends StatelessWidget {
     required this.currency,
     required this.language,
     required this.budgetAlerts,
+    required this.smartAdvisor,
     required this.apiKeyController,
     required this.onCurrencyChanged,
     required this.onLanguageChanged,
     required this.onBudgetAlertsChanged,
+    required this.onSmartAdvisorChanged,
     required this.onSave,
     required this.isSaving,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-          const SizedBox(height: 16),
-          _buildDropdown(
-            label: 'Primary Currency',
-            value: currency,
-            icon: PhosphorIcons.currencyDollar(),
-            items: AppConstants.currencies.map((c) => DropdownMenuItem(
-              value: c,
-              child: Text('${AppConstants.currencySymbols[c] ?? c} - $c'),
-            )).toList(),
-            onChanged: onCurrencyChanged,
-          ),
-          const SizedBox(height: 16),
-          _buildDropdown(
-            label: 'App Language',
-            value: language,
-            icon: PhosphorIcons.translate(),
-            items: AppConstants.languages.map((l) => DropdownMenuItem(
-              value: l,
-              child: Text(AppConstants.languageNames[l] ?? l),
-            )).toList(),
-            onChanged: onLanguageChanged,
-          ),
-          const SizedBox(height: 24),
-          const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: apiKeyController,
-            obscureText: true,
-            style: const TextStyle(color: AppColors.textMain),
-            decoration: InputDecoration(
-              labelText: 'Gemini API Key',
-              prefixIcon: Icon(PhosphorIcons.key(), color: AppColors.textMuted),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-              filled: true,
-              fillColor: AppColors.surface,
-              hintText: 'Enter your API key...',
-            ),
-          ),
-          const SizedBox(height: 24),
-          SwitchListTile(
-            title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
-            subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
-            value: budgetAlerts,
-            onChanged: onBudgetAlertsChanged,
-            activeColor: AppColors.primaryColor,
-            contentPadding: EdgeInsets.zero,
-          ),
-          const SizedBox(height: 40),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: isSaving ? null : onSave,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryColor,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance.collection('users').doc(user?.uid).snapshots(),
+      builder: (context, snapshot) {
+        final userData = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+        final tier = userData['tier'] ?? 'free';
+        final isPremium = tier == 'premium' || tier == 'pro';
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+              const SizedBox(height: 16),
+              _buildDropdown(
+                label: 'Primary Currency',
+                value: currency,
+                icon: PhosphorIcons.currencyDollar(),
+                items: AppConstants.currencies.map((c) => DropdownMenuItem(
+                  value: c,
+                  child: Text('${AppConstants.currencySymbols[c] ?? c} - $c'),
+                )).toList(),
+                onChanged: onCurrencyChanged,
               ),
-              child: isSaving 
-                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : const Text('Save Preferences', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
+              const SizedBox(height: 16),
+              _buildDropdown(
+                label: 'App Language',
+                value: language,
+                icon: PhosphorIcons.translate(),
+                items: AppConstants.languages.map((l) => DropdownMenuItem(
+                  value: l,
+                  child: Text(AppConstants.languageNames[l] ?? l),
+                )).toList(),
+                onChanged: onLanguageChanged,
+              ),
+              const SizedBox(height: 24),
+              const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+              const SizedBox(height: 8),
+              if (tier != 'pro')
+                GestureDetector(
+                  onTap: () => context.push('/premium'),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.purple.withOpacity(0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.purple, size: 18),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text('Unlimited AI is a PRO feature. Upgrade to use your own Gemini API key and remove all limits.',
+                            style: TextStyle(color: Colors.purple, fontSize: 11, fontWeight: FontWeight.bold)),
+                        ),
+                        Icon(PhosphorIcons.caretRight(), color: Colors.purple, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Opacity(
+                opacity: tier == 'pro' ? 1.0 : 0.4,
+                child: TextFormField(
+                  controller: apiKeyController,
+                  obscureText: true,
+                  enabled: tier == 'pro',
+                  style: const TextStyle(color: AppColors.textMain),
+                  decoration: InputDecoration(
+                    labelText: 'Enter your AI API Key',
+                    prefixIcon: Icon(PhosphorIcons.key(), color: tier == 'pro' ? AppColors.primaryColor : AppColors.textMuted),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                    filled: true,
+                    fillColor: AppColors.surface,
+                    hintText: tier == 'pro' ? 'Paste your Gemini API key here' : 'Locked Feature',
+                    suffixIcon: tier != 'pro' ? Icon(PhosphorIcons.lockKey(), size: 16) : null,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              SwitchListTile(
+                title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
+                value: budgetAlerts,
+                onChanged: onBudgetAlertsChanged,
+                activeColor: AppColors.primaryColor,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 12),
+              Opacity(
+                opacity: isPremium ? 1.0 : 0.5,
+                child: SwitchListTile(
+                  title: Row(
+                    children: [
+                      const Text('Smart AI Advisor', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                      if (!isPremium) ...[
+                        const SizedBox(width: 8),
+                        Icon(PhosphorIcons.lockKey(PhosphorIconsStyle.fill), size: 14, color: AppColors.warning),
+                      ],
+                    ],
+                  ),
+                  subtitle: const Text('Get advanced goal analysis and deal suggestions (Premium only)', style: TextStyle(fontSize: 11)),
+                  value: isPremium && smartAdvisor,
+                  onChanged: isPremium ? onSmartAdvisorChanged : null,
+                  activeColor: AppColors.primaryColor,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const SizedBox(height: 40),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: isSaving ? null : onSave,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: isSaving 
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Text('Save Preferences', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      }
     );
   }
 
@@ -1071,9 +1199,13 @@ class _WorkspaceTab extends ConsumerWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
+          maxLength: 30,
+          keyboardType: TextInputType.name,
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
           style: const TextStyle(color: AppColors.textMain),
           decoration: InputDecoration(
             labelText: 'Workspace Name',
+            counterText: "",
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
           ),
         ),
@@ -1242,8 +1374,12 @@ class _CategoriesTab extends ConsumerWidget {
                 const SizedBox(height: 24),
                 TextField(
                   controller: nameController,
+                  maxLength: 20,
+                  keyboardType: TextInputType.name,
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                   decoration: InputDecoration(
                     labelText: 'Category Name',
+                    counterText: "",
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
                   ),
                 ),
