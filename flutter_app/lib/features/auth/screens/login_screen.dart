@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
@@ -58,12 +59,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           user.uid,
         );
         if (existingUser == null) {
-          await ref.read(firestoreServiceProvider).createUserProfile(
-            uid: user.uid,
-            email: user.email ?? '',
-            displayName: user.displayName,
-            photoURL: user.photoURL,
-          );
+          await ref.read(firestoreServiceProvider).syncUserProfile(user);
         }
       }
     } catch (e) {
@@ -107,8 +103,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: 48),
                   TextFormField(
                     controller: _emailController,
+                    maxLength: 50,
                     decoration: InputDecoration(
                       labelText: 'Email',
+                      counterText: "",
                       prefixIcon: Icon(PhosphorIcons.envelope()),
                     ),
                     keyboardType: TextInputType.emailAddress,
@@ -120,8 +118,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _passwordController,
+                    maxLength: 32,
                     decoration: InputDecoration(
                       labelText: 'Password',
+                      counterText: "",
                       prefixIcon: Icon(PhosphorIcons.lock()),
                       suffixIcon: IconButton(
                         icon: Icon(_obscurePassword ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),

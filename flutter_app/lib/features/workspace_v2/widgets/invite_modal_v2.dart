@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../models/permissions.dart';
@@ -119,6 +120,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
                 autofocus: true,
+                maxLength: 50,
                 style: const TextStyle(
                   color: AppColors.textMain,
                   fontWeight: FontWeight.w600,
@@ -126,6 +128,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
                 decoration: InputDecoration(
                   labelText: 'Email Address',
                   hintText: 'user@example.com',
+                  counterText: "",
                   prefixIcon: Icon(
                     PhosphorIcons.envelope(),
                     color: AppColors.primaryColor,

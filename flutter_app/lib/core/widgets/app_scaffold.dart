@@ -14,15 +14,38 @@ import '../../features/workspace_v2/providers/notification_provider.dart';
 import '../../features/workspace_v2/providers/permissions_provider.dart';
 import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
+import '../../core/services/firestore_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 
-class AppScaffold extends ConsumerWidget {
+class AppScaffold extends ConsumerStatefulWidget {
   final Widget child;
   const AppScaffold({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppScaffold> createState() => _AppScaffoldState();
+}
+
+class _AppScaffoldState extends ConsumerState<AppScaffold> {
+  @override
+  void initState() {
+    super.initState();
+    _initUser();
+  }
+
+  void _initUser() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final user = ref.read(currentUserProvider);
+      if (user != null) {
+        // Auto-heals and patches any missing tier fields for old/new users
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width <= 768;
+// ... (rest of build remains same)
     final location = GoRouterState.of(context).uri.toString();
 
     return Scaffold(
@@ -35,7 +58,7 @@ class AppScaffold extends ConsumerWidget {
               child: Column(
                 children: [
                   const _TopBar(),
-                  Expanded(child: child),
+                  Expanded(child: widget.child),
                 ],
               ),
             ),

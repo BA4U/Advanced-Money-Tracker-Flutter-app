@@ -91,7 +91,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
 
       final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
-      final parsed = await ref.read(geminiServiceProvider).parseTransaction(text);
+      final parsed = await ref.read(geminiServiceProvider).parseTransaction(user.uid, text);
       
       if (parsed['amount'] != null && parsed['amount'] > 0) {
         final tx = Transaction(

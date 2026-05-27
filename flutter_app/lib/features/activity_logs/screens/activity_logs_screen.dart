@@ -27,25 +27,50 @@ class ActivityLogsScreen extends ConsumerWidget {
         backgroundColor: Colors.transparent,
         centerTitle: false,
       ),
-      body: logsAsync.when(
-        loading: () => const LoadingWidget(message: 'Retrieving history...'),
-        error: (e, _) => Center(child: Text('Error: $e')),
-        data: (logs) {
-          if (logs.isEmpty) {
-            return const EmptyState(
-              message: 'No activity recorded yet',
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            itemCount: logs.length,
-            itemBuilder: (context, index) {
-              final log = logs[index];
-              return _LogItem(log: log);
-            },
-          );
+      body: logsAsync.maybeWhen(
+        data: (logs) => _buildLogList(logs),
+        error: (e, st) {
+          if (logsAsync.hasValue) return _buildLogList(logsAsync.value!);
+          return _buildErrorState(context, ref, user.uid, e);
         },
+        orElse: () => const LoadingWidget(message: 'Retrieving history...'),
+      ),
+    );
+  }
+
+  Widget _buildLogList(List<ActivityLog> logs) {
+    if (logs.isEmpty) {
+      return const EmptyState(message: 'No activity recorded yet');
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      itemCount: logs.length,
+      itemBuilder: (context, index) => _LogItem(log: logs[index]),
+    );
+  }
+
+  Widget _buildErrorState(BuildContext context, WidgetRef ref, String uid, Object e) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(PhosphorIcons.shieldWarning(), size: 48, color: AppColors.danger),
+            const SizedBox(height: 16),
+            const Text('Syncing Protected Logs', 
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+            const SizedBox(height: 8),
+            Text('Syncing history... ($e)',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () => ref.invalidate(activityLogsProvider(uid)),
+              child: const Text('Retry Sync'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -86,6 +111,8 @@ class _LogItem extends StatelessWidget {
               _DetailField(label: 'Action', value: '${log.action.toUpperCase()} ${log.entityType.toUpperCase()}'),
               _DetailField(label: 'Target', value: log.entityName),
               _DetailField(label: 'By', value: log.userName),
+              if (log.userEmail != null && log.userEmail!.isNotEmpty)
+                _DetailField(label: 'Email', value: log.userEmail!),
               _DetailField(label: 'Date', value: Formatters.date(log.timestamp)),
               _DetailField(label: 'Time', value: _formatTime(log.timestamp)),
               if (log.details != null && log.details!.isNotEmpty) ...[
@@ -183,8 +210,6 @@ class _LogItem extends StatelessWidget {
                           style: const TextStyle(color: AppColors.textMain, fontSize: 14),
                           children: [
                             TextSpan(text: log.userName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                            if (log.userEmail != null && log.userEmail!.isNotEmpty)
-                              TextSpan(text: ' (${log.userEmail})', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                             TextSpan(text: ' ${log.action} '),
                             TextSpan(text: log.entityType, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                             TextSpan(text: ': ${log.entityName}'),

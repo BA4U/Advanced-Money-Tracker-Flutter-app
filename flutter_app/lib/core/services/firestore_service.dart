@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
@@ -9,25 +10,43 @@ class FirestoreService {
 
   FirebaseFirestore get db => _db;
 
-  // User profile
-  Future<void> createUserProfile({
-    required String uid,
-    required String email,
-    String? displayName,
-    String? photoURL,
-  }) {
-    return _db.collection(FirebaseConstants.usersCollection).doc(uid).set({
-      'uid': uid,
-      'email': email,
-      'displayName': displayName ?? email.split('@').first,
-      'photoURL': photoURL,
-      'currency': 'USD',
-      'notificationsEnabled': true,
-      'budgetAlerts': true,
+  // --- FUTURE-PROOF USER SYNC ---
+  Future<void> syncUserProfile(auth_api.User user) async {
+    final docRef = userDoc(user.uid);
+    final doc = await docRef.get();
+    
+    // Master Template: Add any new tier-based features here in the future
+    final Map<String, dynamic> masterTemplate = {
+      'uid': user.uid,
+      'email': user.email,
+      'displayName': user.displayName ?? user.email?.split('@').first,
+      'tier': 'free',            // free, premium, pro
+      'aiDailyLimit': 5,        // Default for free
+      'smartAdvisor': false,     // Default for free
+      'currency': 'INR',
       'language': 'en',
-      'createdAt': DateTime.now().millisecondsSinceEpoch,
-      'lastNameChangeAt': 0, // Initialize with 0
-    });
+      'createdAt': FieldValue.serverTimestamp(),
+      'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    if (!doc.exists) {
+      // New User: Create with full template
+      await docRef.set(masterTemplate);
+    } else {
+      // Existing User: Check for missing "New Features"
+      final data = doc.data()!;
+      Map<String, dynamic> updates = {};
+      
+      masterTemplate.forEach((key, value) {
+        if (!data.containsKey(key)) {
+          updates[key] = value; // Found a new feature! Patch the old user.
+        }
+      });
+
+      if (updates.isNotEmpty) {
+        await docRef.update(updates);
+      }
+    }
   }
 
   DocumentReference<Map<String, dynamic>> userDoc(String uid) {
@@ -109,27 +128,31 @@ class FirestoreService {
     required String entityName,
     Map<String, dynamic>? details,
   }) async {
-    // Try to get the email from the current user if they match the logging userId
-    String? userEmail;
     try {
-      final currentUser = auth_api.FirebaseAuth.instance.currentUser;
-      if (currentUser != null && currentUser.uid == userId) {
-        userEmail = currentUser.email;
-      }
-    } catch (_) {}
+      // Try to get the email from the current user if they match the logging userId
+      String? userEmail;
+      try {
+        final currentUser = auth_api.FirebaseAuth.instance.currentUser;
+        if (currentUser != null && currentUser.uid == userId) {
+          userEmail = currentUser.email;
+        }
+      } catch (_) {}
 
-    await logs.add({
-      'workspaceId': workspaceId, // Keep for backward compatibility/clarity
-      'userId': userId,           // Performer
-      'userEmail': userEmail ?? '', // Store email for disambiguation
-      'workspaceRef': workspaceId, // For rule consistency if needed
-      'userName': userName,
-      'action': action,
-      'entityType': entityType,
-      'entityName': entityName,
-      'details': details,
-      'timestamp': DateTime.now().millisecondsSinceEpoch,
-    });
+      await logs.add({
+        'workspaceId': workspaceId,
+        'userId': userId,
+        'userEmail': userEmail ?? '',
+        'userName': userName,
+        'action': action,
+        'entityType': entityType,
+        'entityName': entityName,
+        'details': details,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (e) {
+      // SILENT FAIL FOR PRODUCTION: Don't show "Permission Denied" to user
+      debugPrint('LOGGING ERROR (Silent): $e');
+    }
   }
 
   // Generic helpers

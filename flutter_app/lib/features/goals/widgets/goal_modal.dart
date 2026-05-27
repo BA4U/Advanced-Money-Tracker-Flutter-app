@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
@@ -8,6 +9,8 @@ import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+import 'package:intl/intl.dart';
 
 class GoalModal extends ConsumerStatefulWidget {
   final Goal? goal;
@@ -22,6 +25,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
   late TextEditingController _nameController;
   late TextEditingController _targetAmountController;
   late TextEditingController _currentSavedController;
+  late DateTime _targetDate;
   late String _category;
   bool _loading = false;
 
@@ -33,6 +37,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     _nameController = TextEditingController(text: widget.goal?.name ?? '');
     _targetAmountController = TextEditingController(text: widget.goal?.targetAmount.toString() ?? '');
     _currentSavedController = TextEditingController(text: widget.goal?.currentSaved.toString() ?? '0');
+    _targetDate = DateTime.fromMillisecondsSinceEpoch(widget.goal?.targetDate ?? DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch);
     _category = widget.goal?.category ?? 'general';
   }
 
@@ -42,6 +47,27 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     _targetAmountController.dispose();
     _currentSavedController.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _targetDate,
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 3650)),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: AppColors.primaryColor,
+            onPrimary: Colors.white,
+            surface: AppColors.surface,
+            onSurface: AppColors.textMain,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) setState(() => _targetDate = picked);
   }
 
   Future<void> _save() async {
@@ -56,11 +82,11 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     final goal = Goal(
       id: widget.goal?.id,
       userId: workspaceId,
-      name: _nameController.text,
+      name: _nameController.text.trim(),
       targetAmount: double.parse(_targetAmountController.text),
       currentSaved: double.parse(_currentSavedController.text),
       category: _category,
-      targetDate: widget.goal?.targetDate ?? DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch,
+      targetDate: _targetDate.millisecondsSinceEpoch,
       createdAt: widget.goal?.createdAt ?? DateTime.now().millisecondsSinceEpoch,
     );
 
@@ -134,11 +160,46 @@ class _GoalModalState extends ConsumerState<GoalModal> {
               const SizedBox(height: 24),
               TextFormField(
                 controller: _nameController,
+                maxLength: 25,
+                keyboardType: TextInputType.name,
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                 decoration: InputDecoration(
                   labelText: 'Goal Name',
+                  counterText: "",
                   prefixIcon: Icon(PhosphorIcons.flag(), color: AppColors.primaryColor),
                 ),
-                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Required';
+                  if (v.trim().length < 2) return 'Too short';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: _selectDate,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgElevated,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(PhosphorIcons.calendarBlank(), color: AppColors.primaryColor),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Target Date', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                          Text(DateFormat('dd MMMM yyyy').format(_targetDate), 
+                            style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
               Row(
@@ -146,24 +207,42 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                   Expanded(
                     child: TextFormField(
                       controller: _targetAmountController,
-                      keyboardType: TextInputType.number,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+                      maxLength: 12,
                       decoration: InputDecoration(
                         labelText: 'Target Amount',
+                        counterText: "",
                         prefixIcon: Icon(PhosphorIcons.target(), color: AppColors.primaryColor),
                       ),
-                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Required';
+                        final val = double.tryParse(v);
+                        if (val == null || val <= 0) return 'Invalid';
+                        return null;
+                      },
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextFormField(
                       controller: _currentSavedController,
-                      keyboardType: TextInputType.number,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+                      maxLength: 12,
                       decoration: InputDecoration(
                         labelText: 'Already Saved',
+                        counterText: "",
                         prefixIcon: Icon(PhosphorIcons.piggyBank(), color: AppColors.primaryColor),
                       ),
-                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Required';
+                        final saved = double.tryParse(v);
+                        final target = double.tryParse(_targetAmountController.text);
+                        if (saved == null || saved < 0) return 'Invalid';
+                        if (target != null && saved > target) return 'Cannot exceed target';
+                        return null;
+                      },
                     ),
                   ),
                 ],

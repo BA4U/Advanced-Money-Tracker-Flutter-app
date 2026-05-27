@@ -565,13 +565,18 @@ class _GoalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final remaining = (goal.targetAmount - goal.currentSaved).clamp(0.0, goal.targetAmount);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.border.withOpacity(0.2)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -579,14 +584,19 @@ class _GoalCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(goal.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.textMain)),
+              Expanded(
+                child: Text(
+                  goal.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
+                ),
+              ),
+              const SizedBox(width: 8),
               Text('${(goal.progress * 100).toInt()}%',
-                style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w800, fontSize: 14)),
+                style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
             ],
           ),
-          const SizedBox(height: 8),
-          Text('${Formatters.compactCurrency(goal.currentSaved, currencyCode: currency)} / ${Formatters.compactCurrency(goal.targetAmount, currencyCode: currency)}',
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
           const SizedBox(height: 16),
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
@@ -594,8 +604,18 @@ class _GoalCard extends StatelessWidget {
               value: goal.progress,
               backgroundColor: AppColors.bgElevated,
               valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
-              minHeight: 8,
+              minHeight: 6,
             ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Rem: ${Formatters.compactCurrency(remaining, currencyCode: currency)}',
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+              Text(Formatters.compactCurrency(goal.targetAmount, currencyCode: currency),
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+            ],
           ),
         ],
       ),

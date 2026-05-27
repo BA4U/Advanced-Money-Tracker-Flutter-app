@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
@@ -37,11 +38,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       );
       final user = result.user;
       if (user != null) {
-        await ref.read(firestoreServiceProvider).createUserProfile(
-          uid: user.uid,
-          email: user.email ?? '',
-          displayName: user.email?.split('@').first,
-        );
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
       }
     } catch (e) {
       if (mounted) {
@@ -84,8 +81,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   const SizedBox(height: 48),
                   TextFormField(
                     controller: _emailController,
+                    maxLength: 50,
                     decoration: InputDecoration(
                       labelText: 'Email',
+                      counterText: "",
                       prefixIcon: Icon(PhosphorIcons.envelope()),
                     ),
                     keyboardType: TextInputType.emailAddress,
@@ -98,8 +97,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _passwordController,
+                    maxLength: 32,
                     decoration: InputDecoration(
                       labelText: 'Password',
+                      counterText: "",
                       prefixIcon: Icon(PhosphorIcons.lock()),
                     ),
                     obscureText: true,
@@ -112,8 +113,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _confirmController,
+                    maxLength: 32,
                     decoration: InputDecoration(
                       labelText: 'Confirm Password',
+                      counterText: "",
                       prefixIcon: Icon(PhosphorIcons.lock()),
                     ),
                     obscureText: true,

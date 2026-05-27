@@ -140,6 +140,14 @@ class _PricingCard extends StatelessWidget {
                     children: [
                       Text(tier.name, 
                         style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: isPro ? Colors.orange.shade400 : (isMax ? Colors.purple.shade300 : Colors.white))),
+                      if (isMax) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.purple.withOpacity(0.2), borderRadius: BorderRadius.circular(4)),
+                          child: const Text('UNLIMITED AI ACCESS', style: TextStyle(color: Colors.purple, fontSize: 10, fontWeight: FontWeight.bold)),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,

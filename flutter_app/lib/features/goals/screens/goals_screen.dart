@@ -11,7 +11,17 @@ import '../widgets/goal_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../../core/widgets/premium_guard.dart';
+import '../../../core/services/gemini_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:intl/intl.dart';
+import 'package:go_router/go_router.dart';
+
+enum GoalSort { date, targetAmount, savedAmount }
+
+final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 
 // Changed to StreamProvider for Real-time Syncing
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
@@ -45,19 +55,30 @@ class GoalsScreen extends ConsumerWidget {
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
+    final sortMode = ref.watch(goalSortProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: goalsAsync.when(
         loading: () => const LoadingWidget(message: 'Loading your goals...'),
         error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
-        data: (goals) {
-          if (goals.isEmpty) {
+        data: (rawGoals) {
+          if (rawGoals.isEmpty) {
             return EmptyState(
               message: 'Plan targets. Track progress. Stay on pace.', 
               actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null, 
               onAction: RbacHelper.canCreateGoals(perms) ? () => _showAddGoal(context) : null,
             );
+          }
+
+          // Apply Sorting
+          final goals = [...rawGoals];
+          if (sortMode == GoalSort.date) {
+            goals.sort((a, b) => (a.targetDate ?? 0).compareTo(b.targetDate ?? 0));
+          } else if (sortMode == GoalSort.targetAmount) {
+            goals.sort((a, b) => b.targetAmount.compareTo(a.targetAmount));
+          } else if (sortMode == GoalSort.savedAmount) {
+            goals.sort((a, b) => b.currentSaved.compareTo(a.currentSaved));
           }
 
           final totalTarget = goals.fold(0.0, (sum, g) => sum + g.targetAmount);
@@ -71,9 +92,9 @@ class GoalsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent),
-                const SizedBox(height: 32),
-                const Text('All Goals', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textMain)),
-                const SizedBox(height: 16),
+                const SizedBox(height: 24),
+                _buildSortToolbar(ref),
+                const SizedBox(height: 24),
                 ...goals.map((goal) => _GoalCard(
                   goal: goal,
                   onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
@@ -91,6 +112,72 @@ class GoalsScreen extends ConsumerWidget {
             )
           : null,
     );
+  }
+
+  Widget _buildSortToolbar(WidgetRef ref) {
+    final sortMode = ref.watch(goalSortProvider);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        const Text('All Goals', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<GoalSort>(
+              value: sortMode,
+              icon: Icon(PhosphorIcons.caretDown(), size: 14, color: AppColors.textMuted),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMain),
+              items: [
+                DropdownMenuItem(value: GoalSort.date, child: Text('Soonest')),
+                DropdownMenuItem(value: GoalSort.targetAmount, child: Text('Target Amount')),
+                DropdownMenuItem(value: GoalSort.savedAmount, child: Text('Saved Amount')),
+              ],
+              onChanged: (v) => ref.read(goalSortProvider.notifier).state = v!,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _deleteGoal(BuildContext context, WidgetRef ref, Goal goal) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Delete Goal?', style: TextStyle(color: AppColors.textMain)),
+        content: Text('Are you sure you want to delete "${goal.name}"?', style: const TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      final user = ref.read(currentUserProvider);
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+      await ref.read(firestoreServiceProvider).goals.doc(goal.id).delete();
+      if (user != null && workspaceId != null) {
+        await ref.read(firestoreServiceProvider).recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'deleted',
+          entityType: 'goal',
+          entityName: goal.name,
+        );
+      }
+    }
   }
 
   Widget _buildSummarySection(double target, double saved, double remaining, double percent) {
@@ -191,95 +278,225 @@ class _MiniSummaryCard extends StatelessWidget {
   }
 }
 
-class _GoalCard extends StatelessWidget {
+class _GoalCard extends ConsumerWidget {
   final Goal goal;
   final VoidCallback? onTap;
   const _GoalCard({required this.goal, this.onTap});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final remaining = (goal.targetAmount - goal.currentSaved).clamp(0.0, goal.targetAmount);
+    final dateStr = DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(goal.targetDate));
+    final isExpired = goal.targetDate < DateTime.now().millisecondsSinceEpoch;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Material(
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: AppColors.border.withOpacity(0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, 8)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Main Card Content (Click to Edit)
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        goalIcons[goal.category] ?? PhosphorIcons.coin(),
-                        color: AppColors.primaryColor, size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(goal.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: AppColors.textMain)),
-                          const SizedBox(height: 2),
-                          Text('Target: ${Formatters.compactCurrency(goal.targetAmount)}',
-                            style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
-                        ],
-                      ),
-                    ),
-                    if (goal.category != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.bgElevated,
-                          borderRadius: BorderRadius.circular(8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  goal.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.textMain, letterSpacing: -0.5),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.bgElevated,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  (goal.category ?? 'GENERAL').toUpperCase(),
+                                  style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: Text(goal.category!.toUpperCase(),
-                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.bold)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: goal.progress,
-                    backgroundColor: AppColors.bgElevated,
-                    valueColor: AlwaysStoppedAnimation(
-                      goal.progress >= 1 ? AppColors.success : AppColors.primaryColor,
+                      ],
                     ),
-                    minHeight: 8,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('${Formatters.compactCurrency(goal.currentSaved)} saved',
-                      style: const TextStyle(fontSize: 13, color: AppColors.textMain, fontWeight: FontWeight.w600)),
-                    Text('${(goal.progress * 100).toStringAsFixed(0)}%',
-                      style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primaryColor)),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 8,
+                      children: [
+                        _GoalMeta(icon: PhosphorIcons.calendarBlank(), text: dateStr, color: AppColors.primaryColor),
+                        _GoalMeta(icon: PhosphorIcons.target(), text: Formatters.compactCurrency(goal.targetAmount), color: AppColors.textMuted),
+                        _GoalMeta(icon: PhosphorIcons.piggyBank(), text: Formatters.compactCurrency(goal.currentSaved), color: AppColors.success),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Progress', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textMain)),
+                        Text('${(goal.progress * 100).toInt()}%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: LinearProgressIndicator(
+                        value: goal.progress,
+                        backgroundColor: AppColors.bgElevated,
+                        valueColor: AlwaysStoppedAnimation(goal.progress >= 1 ? AppColors.success : AppColors.primaryColor),
+                        minHeight: 10,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('Remaining: ${Formatters.compactCurrency(remaining)}',
+                      style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+          
+          // Separate Click Target for Tip
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: _GoalSmartTip(goal: goal, isExpired: isExpired),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _CircleActionBtn extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final Color color;
+  const _CircleActionBtn({required this.icon, required this.onTap, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: AppColors.bgElevated,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, size: 18, color: color),
+      ),
+    );
+  }
+}
+
+class _GoalMeta extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+  const _GoalMeta({required this.icon, required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textMain)),
+      ],
+    );
+  }
+}
+
+class _GoalSmartTip extends ConsumerWidget {
+  final Goal goal;
+  final bool isExpired;
+  const _GoalSmartTip({required this.goal, required this.isExpired});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance.collection('users').doc(ref.read(currentUserProvider)?.uid).get(),
+      builder: (context, snapshot) {
+        final userData = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+        final tier = userData['tier'] ?? 'free';
+        final isPremium = tier == 'premium' || tier == 'pro';
+        
+        String tipText;
+        if (isExpired && goal.progress < 1.0) {
+          tipText = "Target date passed. Let AI help you re-plan this!";
+        } else if (goal.progress >= 1.0) {
+          tipText = "Goal achieved! Get ideas for your next milestone.";
+        } else {
+          // Curiosity driven text
+          tipText = isPremium 
+            ? "Want to achieve this sooner? See your personalized AI strategy."
+            : "Want to hit this target faster? Unlock AI Smart Strategies.";
+        }
+
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              if (isPremium) {
+                // TODO: Open AI Insight Modal with full context
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Analyzing your finances for the best strategy...'), backgroundColor: AppColors.primaryColor),
+                );
+              } else {
+                context.push('/premium');
+              }
+            },
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: AppColors.primaryColor.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.primaryColor.withOpacity(0.15)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tipText,
+                      style: const TextStyle(color: AppColors.primaryColor, fontSize: 13, fontWeight: FontWeight.w700, height: 1.4),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(PhosphorIcons.caretRight(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 16),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

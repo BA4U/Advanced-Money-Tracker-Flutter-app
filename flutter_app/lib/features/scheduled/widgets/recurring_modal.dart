@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
@@ -159,13 +160,20 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
               const SizedBox(height: 24),
               TextFormField(
                 controller: _amountController,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+                maxLength: 12,
                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain),
                 decoration: InputDecoration(
                   labelText: 'Amount',
+                  counterText: "",
                   prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
                 ),
-                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Required';
+                  if (double.tryParse(v) == null) return 'Invalid amount';
+                  return null;
+                },
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
@@ -190,8 +198,10 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _descController,
+                maxLength: 50,
                 decoration: InputDecoration(
                   labelText: 'Description',
+                  counterText: "",
                   prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
                 ),
               ),
