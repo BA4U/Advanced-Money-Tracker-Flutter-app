@@ -30,7 +30,7 @@ class CapabilityService {
     }
   }
 
-  int get dailyAiLimit() {
+  int get dailyAiLimit {
     if (tier == 'pro') return 999; // Unlimited for practical purposes
     if (tier == 'premium') return 20;
     return 5;

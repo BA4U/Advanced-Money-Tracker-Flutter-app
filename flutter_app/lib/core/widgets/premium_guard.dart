@@ -19,18 +19,18 @@ class PremiumGuard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return FutureBuilder<UserCapabilities>(
-      future: ref.read(capabilityProvider).getCapabilities(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) return const SizedBox.shrink();
-        
-        final caps = snapshot.data!;
+    final capabilityAsync = ref.watch(capabilityProvider);
+
+    return capabilityAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (service) {
         bool hasAccess = false;
         
-        // Define capability checks here
-        if (featureName == 'smart_advisor') hasAccess = caps.canUseSmartAI;
-        if (featureName == 'workspaces') hasAccess = caps.canUseWorkspaces;
-        if (featureName == 'export') hasAccess = caps.canExportData;
+        // Map featureName strings to Feature enum
+        if (featureName == 'smart_advisor') hasAccess = service.canAccess(Feature.smartAdvisor);
+        if (featureName == 'workspaces') hasAccess = service.canAccess(Feature.workspaceCollaboration);
+        if (featureName == 'export') hasAccess = service.canAccess(Feature.dataExport);
 
         if (hasAccess) return child;
 

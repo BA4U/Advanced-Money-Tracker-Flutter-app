@@ -1,6 +1,0 @@
-{
-  "system_config/ai_keys": {
-    "keys": ["REDACTED_REVOKED_GEMINI_KEY"],
-    "updatedAt": { "_seconds": 1716800000, "_nanoseconds": 0 }
-  }
-}

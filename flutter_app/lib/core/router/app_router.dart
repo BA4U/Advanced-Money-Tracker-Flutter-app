@@ -13,6 +13,7 @@ import '../../features/ai_coach/screens/ai_coach_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/activity_logs/screens/activity_logs_screen.dart';
 import '../../features/workspace_v2/screens/notifications_screen.dart';
+import '../../features/workspace/screens/invite_accept_screen.dart';
 import '../../features/premium/screens/premium_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../services/auth_service.dart';
@@ -97,6 +98,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/premium',
             builder: (context, state) => const PremiumScreen(),
+          ),
+          GoRoute(
+            path: '/invite',
+            builder: (context, state) {
+              final id = state.uri.queryParameters['id'] ?? '';
+              return InviteAcceptScreen(inviteId: id);
+            },
           ),
         ],
       ),

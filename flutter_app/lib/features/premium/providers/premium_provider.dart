@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import '../models/subscription_tier.dart';
 
 class PremiumState {
@@ -89,7 +91,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       SubscriptionTier(
         id: 'premium',
         name: 'Premium',
-        price: 499,
+        price: 1, // TEMPORARY FOR TESTING (Was 499)
         currency: 'INR',
         billingCycle: 'month',
         badge: 'MOST POPULAR',
@@ -144,6 +146,32 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       }
     } catch (e) {
       print('Error loading user subscription: $e');
+    }
+  }
+
+  Future<void> upgradeUserTier(String tierId) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    state = state.copyWith(loading: true);
+    try {
+      await ref.read(firestoreServiceProvider).upgradeUserTier(user.uid, tierId);
+      
+      // Record Activity Log
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+      await ref.read(firestoreServiceProvider).recordLog(
+        workspaceId: workspaceId,
+        userId: user.uid,
+        userName: user.displayName ?? 'User',
+        action: 'upgraded',
+        entityType: 'subscription',
+        entityName: tierId.toUpperCase(),
+      );
+
+      await _loadUserSubscription(user.uid);
+      state = state.copyWith(loading: false);
+    } catch (e) {
+      state = state.copyWith(error: e.toString(), loading: false);
     }
   }
 }

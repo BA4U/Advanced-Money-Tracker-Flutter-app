@@ -1,70 +1,148 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../core/services/payment_service.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import '../providers/premium_provider.dart';
 import '../models/subscription_tier.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-class PremiumScreen extends ConsumerWidget {
+class PremiumScreen extends ConsumerStatefulWidget {
   const PremiumScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PremiumScreen> createState() => _PremiumScreenState();
+}
+
+class _PremiumScreenState extends ConsumerState<PremiumScreen> {
+  String? _pendingTierId;
+
+  void _handlePaymentSuccess(String tierId) {
+    if (_pendingTierId != null) {
+      ref.read(premiumProvider.notifier).upgradeUserTier(_pendingTierId!);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Success! Your account has been upgraded to ${_pendingTierId!.toUpperCase()}.'),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      _pendingTierId = null;
+    }
+  }
+
+  void _handlePaymentError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.danger,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _startPurchase(SubscriptionTier tier) {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+    _pendingTierId = tier.id;
+
+    final paymentService = PaymentService(
+      onPaymentSuccess: _handlePaymentSuccess,
+      onPaymentError: _handlePaymentError,
+    );
+
+    paymentService.startUpgrade(
+      tierId: tier.id,
+      amount: tier.price,
+      name: tier.name,
+      email: user.email ?? '',
+      userId: user.uid,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(premiumProvider);
+    final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        centerTitle: true,
+        title: const Text('Plans & Pricing', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.textMain, size: 20),
+          icon: const Icon(Icons.close, color: AppColors.textMain),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: state.loading 
         ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
         : SingleChildScrollView(
+            padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 20, vertical: 40),
             child: Column(
               children: [
-                const SizedBox(height: 20),
-                Text('PRICING', 
-                  style: TextStyle(color: Colors.orange.shade400, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 2)),
-                const SizedBox(height: 12),
-                RichText(
-                  textAlign: TextAlign.center,
-                  text: const TextSpan(
-                    style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: -1),
-                    children: [
-                      TextSpan(text: 'Simple ', style: TextStyle(color: Colors.white)),
-                      TextSpan(text: 'pricing', style: TextStyle(color: Colors.orange)),
-                    ],
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.orange, size: 16),
+                        const SizedBox(width: 8),
+                        Text('PREMIUM ACCESS', style: TextStyle(color: Colors.orange.shade400, fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 1)),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                const Text('Start free. Upgrade when you need more.', 
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 16, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 20),
+                Text(
+                  isWeb ? 'Choose the plan that fits your growth' : 'Power up your\nfinancial journey',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: isWeb ? 42 : 32, fontWeight: FontWeight.w900, color: Colors.white, height: 1.1),
+                ),
                 const SizedBox(height: 48),
                 
                 if (state.tiers.isEmpty)
-                   const Padding(
-                     padding: EdgeInsets.all(40),
-                     child: Center(child: Text('No plans available right now.', style: TextStyle(color: AppColors.textMuted))),
-                   )
+                  const Center(child: Text('No plans available.', style: TextStyle(color: AppColors.textMuted)))
+                else if (isWeb)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: state.tiers.map((tier) => Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: _PricingCard(
+                          tier: tier, 
+                          onPurchase: () => _startPurchase(tier),
+                          isCurrent: state.currentUserTier?.id == tier.id,
+                        ),
+                      ),
+                    )).toList(),
+                  )
                 else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      children: state.tiers.map((tier) => _PricingCard(tier: tier)).toList(),
-                    ),
+                  Column(
+                    children: state.tiers.map((tier) => _PricingCard(
+                      tier: tier, 
+                      onPurchase: () => _startPurchase(tier),
+                      isCurrent: state.currentUserTier?.id == tier.id,
+                    )).toList(),
                   ),
-                  
+                
                 const SizedBox(height: 60),
-                const Center(
-                  child: Text('Secured by Razorpay', 
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                const Text(
+                  'Powered by Razorpay & Adapty',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(height: 40),
               ],
             ),
           ),
@@ -74,137 +152,96 @@ class PremiumScreen extends ConsumerWidget {
 
 class _PricingCard extends StatelessWidget {
   final SubscriptionTier tier;
-  const _PricingCard({required this.tier});
+  final VoidCallback onPurchase;
+  final bool isCurrent;
+  
+  const _PricingCard({
+    required this.tier, 
+    required this.onPurchase,
+    required this.isCurrent,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final isPro = tier.id == 'premium' || tier.isGlowing; // Make Premium the highlighted one
+    final isPremium = tier.id == 'premium';
     final isMax = tier.id == 'pro';
     final isFree = tier.id == 'free';
     
-    // Gradient for the recommended plan
-    final gradient = isPro ? LinearGradient(
-      colors: [Colors.orange.shade700, Colors.orange.shade400],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    ) : null;
+    final accentColor = isPremium ? Colors.orange.shade500 : (isMax ? Colors.purple.shade400 : Colors.green.shade400);
     
     return Container(
-      margin: const EdgeInsets.only(bottom: 24),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(32),
         border: Border.all(
-          color: isPro ? Colors.orange.shade500 : (isMax ? Colors.purple.shade400 : AppColors.border.withOpacity(0.3)),
-          width: isPro || isMax ? 2 : 1.5,
+          color: isCurrent ? accentColor : AppColors.border.withOpacity(0.15),
+          width: isCurrent ? 2 : 1,
         ),
-        gradient: isPro ? LinearGradient(
-          colors: [Colors.orange.withOpacity(0.1), AppColors.surface],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ) : null,
-        boxShadow: isPro ? [
-          BoxShadow(color: Colors.orange.withOpacity(0.15), blurRadius: 40, offset: const Offset(0, 10))
-        ] : (isMax ? [
-          BoxShadow(color: Colors.purple.withOpacity(0.1), blurRadius: 30, offset: const Offset(0, 10))
-        ] : []),
+        boxShadow: isCurrent ? [
+          BoxShadow(color: accentColor.withOpacity(0.1), blurRadius: 30, spreadRadius: 2)
+        ] : null,
       ),
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: Column(
         children: [
-          if (isPro)
-            Positioned(
-              top: -14,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  decoration: BoxDecoration(
-                    gradient: gradient,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 10)]
-                  ),
-                  child: const Text('Most Popular', 
-                    style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900)),
-                ),
+          if (isPremium)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade500,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
               ),
+              child: const Text('MOST POPULAR', 
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
             ),
           Padding(
             padding: const EdgeInsets.all(32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Column(
-                    children: [
-                      Text(tier.name, 
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: isPro ? Colors.orange.shade400 : (isMax ? Colors.purple.shade300 : Colors.white))),
-                      if (isMax) ...[
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(color: Colors.purple.withOpacity(0.2), borderRadius: BorderRadius.circular(4)),
-                          child: const Text('UNLIMITED AI ACCESS', style: TextStyle(color: Colors.purple, fontSize: 10, fontWeight: FontWeight.bold)),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text('₹', 
-                            style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: isPro ? Colors.orange.shade400 : Colors.white)),
-                          Text(tier.price.toInt().toString(), 
-                            style: const TextStyle(fontSize: 48, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: -1)),
-                          if (!isFree)
-                            Text(' /${tier.billingCycle == 'monthly' ? 'mo' : 'mo'}', 
-                              style: const TextStyle(fontSize: 14, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(isFree ? 'For personal tracking' : (isPro ? 'Best for shared finances' : 'For ultimate wealth building'),
-                        style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
+                Text(tier.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text('₹', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: accentColor)),
+                    Text(tier.price.toInt().toString(), style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w900, color: Colors.white)),
+                    if (!isFree)
+                      const Text('/mo', style: TextStyle(color: AppColors.textMuted, fontSize: 14, fontWeight: FontWeight.bold)),
+                  ],
                 ),
                 const SizedBox(height: 32),
-                
-                // Why buy this section
-                Text('What you get:', style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 14, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 16),
-                
+                const Divider(color: AppColors.border, height: 1),
+                const SizedBox(height: 32),
                 ...tier.features.map((f) => Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: isPro ? Colors.orange.shade400 : (isMax ? Colors.purple.shade400 : const Color(0xFF10B981)), size: 20),
-                      const SizedBox(width: 12),
+                      Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: accentColor, size: 20),
+                      const SizedBox(width: 14),
                       Expanded(
-                        child: Text(f, 
-                          style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w500, fontSize: 14, height: 1.4)),
+                        child: Text(f, style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
                       ),
                     ],
                   ),
-                )),
-                const SizedBox(height: 32),
+                )).toList(),
+                const SizedBox(height: 40),
                 ElevatedButton(
-                  onPressed: isFree ? null : () {
-                    // Razorpay implementation here
-                  },
+                  onPressed: isCurrent ? null : onPurchase,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isPro ? Colors.orange.shade500 : (isMax ? Colors.purple.shade500 : AppColors.surface),
+                    backgroundColor: isCurrent ? AppColors.bgElevated : accentColor,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(double.infinity, 60),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      side: isFree ? BorderSide.none : BorderSide(color: isMax ? Colors.purple.shade400 : AppColors.border, width: 1)
-                    ),
-                    elevation: isPro || isMax ? 4 : 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                    elevation: 0,
                   ),
-                  child: Text(isFree ? 'Current Plan' : (isPro ? 'Start Free Trial' : 'Upgrade to Pro Max'), 
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: isFree ? AppColors.textMuted : Colors.white)),
+                  child: Text(
+                    isCurrent ? 'Current Plan' : 'Get Started', 
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                  ),
                 ),
               ],
             ),
