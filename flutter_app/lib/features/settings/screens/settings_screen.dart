@@ -12,7 +12,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/services/secure_storage_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -58,16 +58,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    final prefs = await SharedPreferences.getInstance();
+    final secureStorage = ref.read(secureStorageServiceProvider);
     final firestore = ref.read(firestoreServiceProvider);
     
     try {
       final doc = await firestore.userDoc(user.uid).get();
       final data = doc.data() ?? {};
+      final apiKey = await secureStorage.read('gemini_api_key') ?? '';
 
       setState(() {
         _nameController.text = data['displayName'] as String? ?? user.displayName ?? '';
-        _apiKeyController.text = prefs.getString('gemini_api_key') ?? '';
+        _apiKeyController.text = apiKey;
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
@@ -257,7 +258,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'monthlyEarningGoal': _monthlyEarningGoal,
       });
 
-      await prefs.setString('gemini_api_key', _apiKeyController.text.trim());
+      final secureStorage = ref.read(secureStorageServiceProvider);
+      await secureStorage.write('gemini_api_key', _apiKeyController.text.trim());
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -110,12 +110,18 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     const Spacer(),
                     if (RbacHelper.canExportData(perms))
                       _ActionBtn(
-                        icon: PhosphorIcons.filePdf(), 
+                        icon: PhosphorIcons.fileCsv(), 
                         onTap: () {
-                          final title = 'Transactions Report - ${DateTime.now().year}';
-                          ref.read(pdfServiceProvider).generateTransactionsReport(transactions, title);
+                          ref.read(pdfServiceProvider).exportToCsv(transactions);
                         },
-                        label: 'Export PDF',
+                        label: 'Export CSV',
+                      ),
+                    const SizedBox(width: 12),
+                    if (RbacHelper.canCreateTransactions(perms))
+                      _ActionBtn(
+                        icon: PhosphorIcons.scan(), 
+                        onTap: () => context.push('/scan'),
+                        label: 'Scan',
                       ),
                     const SizedBox(width: 12),
                     if (RbacHelper.canCreateTransactions(perms))

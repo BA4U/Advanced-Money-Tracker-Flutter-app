@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'secure_storage_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
@@ -23,12 +24,13 @@ class GeminiService {
       final userData = userDoc.data() ?? {};
       final String tier = userData['tier'] ?? 'free';
       
-      final prefs = await SharedPreferences.getInstance();
-      final String? userProvidedKey = prefs.getString('gemini_api_key')?.trim();
+      final secureStorage = SecureStorageService(); // We should ideally pass this from ref, but for brevity here
+      final String? userProvidedKey = await secureStorage.read('gemini_api_key');
+      final trimmedKey = userProvidedKey?.trim();
 
       // --- PRO USER BYPASS (UNLIMITED AI) ---
       // If user is PRO and has provided their own key, use it immediately and skip all limits.
-      if (tier == 'pro' && userProvidedKey != null && userProvidedKey.isNotEmpty) {
+      if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
         try {
           final model = GenerativeModel(model: 'gemini-1.5-flash', apiKey: userProvidedKey);
           return await task(model);
@@ -122,39 +124,73 @@ class GeminiService {
   }
 
   Future<Map<String, dynamic>> parseTransaction(String userId, String text) async {
+    // ... existing parseTransaction ...
+    return _callWithRotation((model) async {
+      final prompt = '''
+      You are a financial transaction parser. Extract data from this input: "$text"
+      The input might be in English, Hindi, or Hinglish.
+      
+      Rules:
+      1. If an amount is found, return it as a number.
+      2. Identify the type: "income" or "expense".
+      3. Assign a logical category.
+      4. Create a clean note/title in English.
+      5. If no amount is found or input is unclear, return status: "error".
+      
+      Return ONLY valid JSON:
+      {
+        "amount": number or null,
+        "category": "string",
+        "type": "income|expense",
+        "note": "English description",
+        "status": "success|error",
+        "message": "reason if error"
+      }
+      ''';
+      final response = await model.generateContent([Content.text(prompt)]);
+      String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
+      return jsonDecode(jsonStr);
+    }, userId);
+  }
+
+  Future<List<Map<String, dynamic>>> parseDocument(String userId, String documentText) async {
     try {
       return await _callWithRotation((model) async {
         final prompt = '''
-        You are a financial transaction parser. Extract data from this input: "$text"
-        The input might be in English, Hindi, or Hinglish (e.g., "100 rupaye chai pe kharch kiye", "Received 5000 salary").
+        You are an expert financial analyst. Analyze the following OCR-extracted text from a bank statement or receipt:
+        "$documentText"
+        
+        Extract ALL individual transactions found in this text.
+        For each transaction, determine:
+        1. Date (if available, format YYYY-MM-DD, otherwise null)
+        2. Amount (as a positive number)
+        3. Type ("income" for credits/deposits, "expense" for debits/purchases)
+        4. Category (logical category like Food, Bills, Salary, Shopping, etc.)
+        5. Note (Clean description of the transaction)
         
         Rules:
-        1. If an amount is found, return it as a number.
-        2. Identify the type: "income" or "expense".
-        3. Assign a logical category (e.g., Food, Transport, Salary, Bills, Shopping).
-        4. Create a clean note/title in English.
-        5. If no amount is found or input is unclear, return status: "error".
+        - Be precise with amounts. 
+        - If the text is a bank statement, look for Credit/Debit columns or symbols.
+        - If it's a receipt, the Total is the amount.
         
-        Return ONLY valid JSON in this format:
-        {
-          "amount": number or null,
-          "category": "string",
-          "type": "income|expense",
-          "note": "English description",
-          "status": "success|error",
-          "message": "reason if error"
-        }
+        Return ONLY a JSON list of objects:
+        [
+          {
+            "date": "YYYY-MM-DD",
+            "amount": 100.0,
+            "type": "income",
+            "category": "Salary",
+            "note": "Description"
+          }
+        ]
         ''';
         final response = await model.generateContent([Content.text(prompt)]);
-        String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
-        return jsonDecode(jsonStr);
+        String text = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
+        List<dynamic> list = jsonDecode(text);
+        return list.map((e) => Map<String, dynamic>.from(e)).toList();
       }, userId);
-    } catch (_) {
-      final local = _parseLocally(text);
-      if (local['amount'] == 0) {
-        return {'status': 'error', 'message': 'I couldn\'t find an amount. Please say something like "Spent 500 on dinner".'};
-      }
-      return {...local, 'status': 'success'};
+    } catch (e) {
+      return [];
     }
   }
 
