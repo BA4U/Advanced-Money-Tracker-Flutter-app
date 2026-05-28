@@ -10,6 +10,7 @@ import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../models/transaction.dart';
+import '../models/category_type.dart';
 import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -58,6 +59,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
+    final categories = ref.read(categoryTypesProvider).value ?? [];
+    final selectedCat = categories.firstWhere((c) => c.name == _category, orElse: () => categories.firstWhere((c) => true, orElse: () => CategoryType(id: '', name: 'General', color: '#3B82F6', transactionType: 'expense', icon: 'tag')));
+
     final txn = Transaction(
       id: widget.transaction?.id,
       amount: double.parse(_amountController.text),
@@ -67,6 +71,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       note: _noteController.text,
       type: _type,
       userId: workspaceId,
+      icon: selectedCat.icon,
       createdBy: widget.transaction?.createdBy ?? user.uid,
       createdByName: widget.transaction?.createdByName ??
           (user.displayName ?? user.email?.split('@')[0] ?? 'User'),

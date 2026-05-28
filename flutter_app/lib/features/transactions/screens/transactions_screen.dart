@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -84,6 +85,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
           final currency = currencyAsync.value ?? 'INR';
 
+          // Grouping transactions by date
+          final Map<String, List<Transaction>> groupedTransactions = {};
+          final sortedDates = <String>[];
+
+          for (var tx in filtered) {
+            final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
+            final dateKey = DateTime(date.year, date.month, date.day).toIso8601String();
+            if (!groupedTransactions.containsKey(dateKey)) {
+              groupedTransactions[dateKey] = [];
+              sortedDates.add(dateKey);
+            }
+            groupedTransactions[dateKey]!.add(tx);
+          }
+
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
             child: Column(
@@ -125,13 +140,27 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       ? const EmptyState(message: 'No transactions found')
                       : ListView.builder(
                           padding: const EdgeInsets.only(bottom: 100),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            return _TransactionCard(
-                              tx: filtered[index], 
-                              currency: currency,
-                              isWeb: isWeb,
-                              onTap: RbacHelper.canEditTransactions(perms) ? () => _showEditTransaction(context, filtered[index]) : null,
+                          itemCount: sortedDates.length,
+                          itemBuilder: (context, dateIndex) {
+                            final dateKey = sortedDates[dateIndex];
+                            final dayTransactions = groupedTransactions[dateKey]!;
+                            
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _DateHeader(
+                                  dateKey: dateKey, 
+                                  count: dayTransactions.length,
+                                ),
+                                const SizedBox(height: 12),
+                                ...dayTransactions.map((tx) => _TransactionCard(
+                                  tx: tx, 
+                                  currency: currency,
+                                  isWeb: isWeb,
+                                  onTap: RbacHelper.canEditTransactions(perms) ? () => _showEditTransaction(context, tx) : null,
+                                )),
+                                const SizedBox(height: 24),
+                              ],
                             );
                           },
                         ),
@@ -250,6 +279,58 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       initialDateRange: _dateRange,
     );
     if (range != null) setState(() => _dateRange = range);
+  }
+}
+
+class _DateHeader extends StatelessWidget {
+  final String dateKey;
+  final int count;
+  const _DateHeader({required this.dateKey, required this.count});
+
+  String _getRelativeDate(DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final d = DateTime(date.year, date.month, date.day);
+
+    if (d == today) return 'Today';
+    if (d == yesterday) return 'Yesterday';
+    return DateFormat('EEEE, MMM dd').format(date);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final date = DateTime.parse(dateKey);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withOpacity(0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            _getRelativeDate(date),
+            style: const TextStyle(
+              color: AppColors.textMain,
+              fontWeight: FontWeight.w900,
+              fontSize: 14,
+              letterSpacing: -0.2,
+            ),
+          ),
+          Text(
+            '$count ${count == 1 ? 'Transaction' : 'Transactions'}',
+            style: TextStyle(
+              color: AppColors.textMuted.withOpacity(0.8),
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -377,6 +458,24 @@ class _TransactionCard extends StatelessWidget {
   final VoidCallback? onTap;
   const _TransactionCard({required this.tx, required this.currency, required this.isWeb, this.onTap});
 
+  IconData _getIcon(String? iconName, bool isIncome) {
+    switch (iconName) {
+      case 'money': return PhosphorIcons.money();
+      case 'briefcase': return PhosphorIcons.briefcase();
+      case 'bag': return PhosphorIcons.bag();
+      case 'gameController': return PhosphorIcons.gameController();
+      case 'piggyBank': return PhosphorIcons.piggyBank();
+      case 'chartLineUp': return PhosphorIcons.chartLineUp();
+      case 'pizza': return PhosphorIcons.pizza();
+      case 'car': return PhosphorIcons.car();
+      case 'house': return PhosphorIcons.house();
+      case 'lightning': return PhosphorIcons.lightning();
+      case 'heart': return PhosphorIcons.heart();
+      case 'tag': return PhosphorIcons.tag();
+      default: return isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isIncome = tx.type == 'income';
@@ -405,7 +504,7 @@ class _TransactionCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Icon(
-                    isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown(),
+                    _getIcon(tx.icon, isIncome),
                     color: color,
                     size: 26,
                   ),

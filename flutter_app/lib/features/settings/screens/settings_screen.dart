@@ -1280,47 +1280,81 @@ class _CategoriesTab extends ConsumerWidget {
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error: $e')),
-      data: (categories) => ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Custom Categories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-              IconButton(
-                icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
-                onPressed: () => _showAddCategoryModal(context, ref),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (categories.isEmpty)
-            Center(
-              child: Column(
-                children: [
-                  const SizedBox(height: 40),
-                  const Text('No custom categories yet', style: TextStyle(color: AppColors.textMuted)),
-                  const SizedBox(height: 16),
-                  TextButton.icon(
-                    onPressed: () => _initializeDefaultCategories(ref),
-                    icon: Icon(PhosphorIcons.sparkle()),
-                    label: const Text('Load Default Categories'),
-                  ),
-                ],
-              ),
+      data: (categories) {
+        final incomeCats = categories.where((c) => c.transactionType == 'income').toList();
+        final expenseCats = categories.where((c) => c.transactionType == 'expense').toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            _buildSectionHeader(
+              context, 
+              'Income Categories', 
+              PhosphorIcons.trendUp(PhosphorIconsStyle.bold),
+              AppColors.success,
+              () => _showAddCategoryModal(context, ref, 'income'),
             ),
-          ...categories.map((cat) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(backgroundColor: Color(int.parse(cat.color.replaceAll('#', '0xFF'))), radius: 8),
-            title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textMain)),
-            subtitle: Text(cat.transactionType.toUpperCase(), style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-            trailing: IconButton(
-              icon: Icon(PhosphorIcons.trash(), size: 20, color: AppColors.textMuted),
-              onPressed: () => FirebaseFirestore.instance.collection('categoryTypes').doc(cat.id).delete(),
+            const SizedBox(height: 12),
+            if (incomeCats.isEmpty) _buildEmptyHint('No income categories yet.')
+            else ...incomeCats.map((cat) => _CategoryTile(cat: cat)),
+            
+            const SizedBox(height: 32),
+            
+            _buildSectionHeader(
+              context, 
+              'Expense Categories', 
+              PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
+              AppColors.expense,
+              () => _showAddCategoryModal(context, ref, 'expense'),
             ),
-          )),
-        ],
+            const SizedBox(height: 12),
+            if (expenseCats.isEmpty) _buildEmptyHint('No expense categories yet.')
+            else ...expenseCats.map((cat) => _CategoryTile(cat: cat)),
+
+            if (categories.isEmpty) ...[
+              const SizedBox(height: 40),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => _initializeDefaultCategories(ref),
+                  icon: Icon(PhosphorIcons.sparkle()),
+                  label: const Text('Initialize Defaults'),
+                ),
+              ),
+            ]
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionHeader(BuildContext context, String title, IconData icon, Color color, VoidCallback onAdd) {
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, color: color, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+        const Spacer(),
+        IconButton(
+          onPressed: onAdd,
+          icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyHint(String message) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
       ),
+      child: Text(message, style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
     );
   }
 
@@ -1330,13 +1364,13 @@ class _CategoriesTab extends ConsumerWidget {
     if (workspaceId == null) return;
 
     final defaults = [
-      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense'},
-      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense'},
-      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense'},
-      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense'},
-      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income'},
-      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income'},
-      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income'},
+      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income', 'icon': 'money'},
+      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income', 'icon': 'briefcase'},
+      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income', 'icon': 'tag'},
+      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'bag'},
+      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense', 'icon': 'gameController'},
+      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'piggyBank'},
+      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense', 'icon': 'chartLineUp'},
     ];
 
     for (final cat in defaults) {
@@ -1348,10 +1382,26 @@ class _CategoriesTab extends ConsumerWidget {
     }
   }
 
-  void _showAddCategoryModal(BuildContext context, WidgetRef ref) {
+  void _showAddCategoryModal(BuildContext context, WidgetRef ref, [String initialType = 'expense']) {
     final nameController = TextEditingController();
-    String type = 'expense';
-    String color = '#3B82F6';
+    String type = initialType;
+    String color = type == 'income' ? '#10B981' : '#EF4444';
+    String selectedIcon = 'tag';
+
+    final List<Map<String, dynamic>> iconOptions = [
+      {'name': 'money', 'icon': PhosphorIcons.money()},
+      {'name': 'briefcase', 'icon': PhosphorIcons.briefcase()},
+      {'name': 'bag', 'icon': PhosphorIcons.bag()},
+      {'name': 'gameController', 'icon': PhosphorIcons.gameController()},
+      {'name': 'piggyBank', 'icon': PhosphorIcons.piggyBank()},
+      {'name': 'chartLineUp', 'icon': PhosphorIcons.chartLineUp()},
+      {'name': 'pizza', 'icon': PhosphorIcons.pizza()},
+      {'name': 'car', 'icon': PhosphorIcons.car()},
+      {'name': 'house', 'icon': PhosphorIcons.house()},
+      {'name': 'lightning', 'icon': PhosphorIcons.lightning()},
+      {'name': 'tag', 'icon': PhosphorIcons.tag()},
+      {'name': 'heart', 'icon': PhosphorIcons.heart()},
+    ];
 
     showModalBottomSheet(
       context: context,
@@ -1362,34 +1412,62 @@ class _CategoriesTab extends ConsumerWidget {
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
           child: Container(
             padding: const EdgeInsets.all(24),
-            decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('New Category', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('New ${type.toUpperCase()} Category', 
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                    IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+                  ],
+                ),
                 const SizedBox(height: 24),
                 TextField(
                   controller: nameController,
                   maxLength: 20,
-                  keyboardType: TextInputType.name,
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+                  style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
                   decoration: InputDecoration(
                     labelText: 'Category Name',
+                    hintText: 'e.g. Coffee, Rent, Side Gig',
                     counterText: "",
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
                   ),
                 ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  value: type,
-                  items: const [
-                    DropdownMenuItem(value: 'expense', child: Text('Expense')),
-                    DropdownMenuItem(value: 'income', child: Text('Income')),
-                  ],
-                  onChanged: (v) => setModalState(() => type = v!),
-                  decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
-                ),
                 const SizedBox(height: 24),
+                const Text('Select Icon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 60,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: iconOptions.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final item = iconOptions[index];
+                      final isSelected = selectedIcon == item['name'];
+                      return GestureDetector(
+                        onTap: () => setModalState(() => selectedIcon = item['name']),
+                        child: Container(
+                          width: 50,
+                          decoration: BoxDecoration(
+                            color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+                          ),
+                          child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 24),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 32),
                 ElevatedButton(
                   onPressed: () async {
                     if (nameController.text.isEmpty) return;
@@ -1400,23 +1478,99 @@ class _CategoriesTab extends ConsumerWidget {
                       'name': nameController.text.trim(),
                       'transactionType': type,
                       'color': color,
+                      'icon': selectedIcon,
                       'userId': workspaceId,
                       'createdAt': DateTime.now().millisecondsSinceEpoch,
                     });
-                    Navigator.pop(context);
+                    if (context.mounted) Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
                     minimumSize: const Size(double.infinity, 56),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text('Create Category'),
+                  child: const Text('Create Category', style: TextStyle(fontWeight: FontWeight.w900)),
                 ),
+                const SizedBox(height: 16),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  final CategoryType cat;
+  const _CategoryTile({required this.cat});
+
+  IconData _getIcon(String? iconName) {
+    switch (iconName) {
+      case 'money': return PhosphorIcons.money();
+      case 'briefcase': return PhosphorIcons.briefcase();
+      case 'bag': return PhosphorIcons.bag();
+      case 'gameController': return PhosphorIcons.gameController();
+      case 'piggyBank': return PhosphorIcons.piggyBank();
+      case 'chartLineUp': return PhosphorIcons.chartLineUp();
+      case 'pizza': return PhosphorIcons.pizza();
+      case 'car': return PhosphorIcons.car();
+      case 'house': return PhosphorIcons.house();
+      case 'lightning': return PhosphorIcons.lightning();
+      case 'heart': return PhosphorIcons.heart();
+      default: return PhosphorIcons.tag();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+          child: Icon(_getIcon(cat.icon), color: color, size: 22),
+        ),
+        title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15)),
+        subtitle: Text(cat.transactionType.toUpperCase(), 
+          style: TextStyle(fontSize: 10, color: color.withOpacity(0.8), fontWeight: FontWeight.w900, letterSpacing: 1)),
+        trailing: IconButton(
+          icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.textMuted.withOpacity(0.5)),
+          onPressed: () => _confirmDelete(context),
+        ),
+      ),
+    );
+  }
+
+  void _confirmDelete(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Delete Category?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: Text('Are you sure you want to delete "${cat.name}"?', style: const TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true), 
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete')
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      FirebaseFirestore.instance.collection('categoryTypes').doc(cat.id).delete();
+    }
   }
 }
 

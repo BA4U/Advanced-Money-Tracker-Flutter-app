@@ -124,13 +124,37 @@ class GeminiService {
   Future<Map<String, dynamic>> parseTransaction(String userId, String text) async {
     try {
       return await _callWithRotation((model) async {
-        final prompt = 'Parse transaction into JSON: "$text"';
+        final prompt = '''
+        You are a financial transaction parser. Extract data from this input: "$text"
+        The input might be in English, Hindi, or Hinglish (e.g., "100 rupaye chai pe kharch kiye", "Received 5000 salary").
+        
+        Rules:
+        1. If an amount is found, return it as a number.
+        2. Identify the type: "income" or "expense".
+        3. Assign a logical category (e.g., Food, Transport, Salary, Bills, Shopping).
+        4. Create a clean note/title in English.
+        5. If no amount is found or input is unclear, return status: "error".
+        
+        Return ONLY valid JSON in this format:
+        {
+          "amount": number or null,
+          "category": "string",
+          "type": "income|expense",
+          "note": "English description",
+          "status": "success|error",
+          "message": "reason if error"
+        }
+        ''';
         final response = await model.generateContent([Content.text(prompt)]);
         String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
         return jsonDecode(jsonStr);
       }, userId);
     } catch (_) {
-      return _parseLocally(text);
+      final local = _parseLocally(text);
+      if (local['amount'] == 0) {
+        return {'status': 'error', 'message': 'I couldn\'t find an amount. Please say something like "Spent 500 on dinner".'};
+      }
+      return {...local, 'status': 'success'};
     }
   }
 

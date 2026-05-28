@@ -1,7 +1,6 @@
-# Razorpay Proguard Rules
--keep class com.razorpay.** {*;}
--dontwarn com.razorpay.**
+# Stripe Proguard rules
+-keep class com.stripe.android.** { *; }
+-dontwarn com.stripe.android.**
 
-# Adapty Proguard Rules
--keep class com.adapty.** { *; }
--dontwarn com.adapty.**
+# Kotlin metadata issues
+-keep class kotlin.Metadata { *; }
