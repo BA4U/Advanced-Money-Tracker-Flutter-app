@@ -6,27 +6,22 @@ import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
-
-// Mobile-specific imports (will be ignored by compiler if kIsWeb is true and tree-shaken)
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:firebase_performance/firebase_performance.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:adapty_flutter/adapty_flutter.dart';
 import 'features/workspace_v2/services/email_service.dart';
-import 'features/workspace_v2/services/fcm_service.dart';
-import 'core/services/background_task_service.dart';
-import 'core/services/local_notification_service.dart';
+
+// THE DEEP FIX: Conditional imports for platform-specific services
+// This ensures Vercel never even SEES the mobile-only packages like Adapty/Workmanager.
+import 'core/platform/mobile_initializer.dart' 
+    if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    // 1. Initialize Firebase first (required for all platforms)
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
 
-    // 2. Load Environment Variables
     try {
       await dotenv.load(fileName: ".env");
       EmailService.configure(
@@ -36,17 +31,12 @@ void main() async {
         templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
       );
     } catch (e) {
-      debugPrint('Warning: .env failed to load. Check assets configuration.');
+      debugPrint('Warning: .env failed to load.');
     }
 
-    // 3. Platform-specific initialization
-    if (!kIsWeb) {
-      // Mobile-only setup
-      await _initMobileServices();
-    } else {
-      // Web-only setup (optional)
-      debugPrint('App running in Web environment');
-    }
+    // Call the platform-specific initializer
+    await platform.getPlatformInitializer().initMain();
+    
   } catch (e) {
     debugPrint('Critical Initialization Error: $e');
   }
@@ -56,27 +46,6 @@ void main() async {
       child: MoneyTrackerApp(),
     ),
   );
-}
-
-/// Helper function to encapsulate mobile-only services
-Future<void> _initMobileServices() async {
-  try {
-    final localNotificationService = LocalNotificationService();
-    await localNotificationService.initialize();
-    await BackgroundTaskService.initialize();
-    
-    // Crashlytics & Performance
-    FirebasePerformance.instance.setPerformanceCollectionEnabled(true);
-    FlutterError.onError = (errorDetails) {
-      FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
-    };
-    PlatformDispatcher.instance.onError = (error, stack) {
-      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-      return true;
-    };
-  } catch (e) {
-    debugPrint('Mobile service init failed (non-fatal): $e');
-  }
 }
 
 class MoneyTrackerApp extends ConsumerStatefulWidget {
@@ -90,27 +59,10 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    _initializeAdapty();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Safely initialize FCM on mobile
-      if (!kIsWeb) {
-        ref.read(fcmServiceProvider).initialize();
-      }
+      // Safely initialize platform services after widget build
+      platform.getPlatformInitializer().initAppState(ref);
     });
-  }
-
-  Future<void> _initializeAdapty() async {
-    if (kIsWeb) return;
-    try {
-      final apiKey = dotenv.env['ADAPTY_API_KEY'];
-      if (apiKey != null) {
-        await Adapty().activate(
-          configuration: AdaptyConfiguration(apiKey: apiKey),
-        );
-      }
-    } catch (e) {
-      debugPrint('Adapty init failed (non-fatal): $e');
-    }
   }
 
   @override
