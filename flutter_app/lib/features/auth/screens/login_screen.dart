@@ -158,12 +158,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: const Text("Don't have an account? Sign Up",
                         style: TextStyle(color: AppColors.primaryColor)),
                     ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => context.go('/'),
-                      child: const Text("DEV: SKIP LOGIN (Test Mode)",
-                        style: TextStyle(color: Colors.grey, fontSize: 12)),
-                    ),
                   ],
                 ),
               ),
