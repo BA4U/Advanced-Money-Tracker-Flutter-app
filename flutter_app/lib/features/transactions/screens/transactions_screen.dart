@@ -106,7 +106,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     if (RbacHelper.canCreateTransactions(perms))
                       ElevatedButton.icon(
                         onPressed: () => _showAddTransaction(context),
-                        icon: const Icon(PhosphorIcons.plus(), size: 18),
+                        icon: Icon(PhosphorIcons.plus(), size: 18),
                         label: const Text('Add Entry'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primaryColor,
