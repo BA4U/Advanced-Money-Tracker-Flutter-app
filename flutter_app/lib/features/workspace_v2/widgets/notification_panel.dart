@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/services/auth_service.dart';
 import '../../workspace/models/notification_model.dart';
 import '../providers/notification_provider.dart';
 import 'package:intl/intl.dart';

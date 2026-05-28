@@ -210,4 +210,19 @@ class FirestoreService {
 
     await batch.commit();
   }
+
+  Future<void> upgradeUserTier(String uid, String tierId) async {
+    final Map<String, dynamic> updates = {
+      'tier': tierId,
+      'lastUpgradeAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    
+    // Set specific capabilities based on tier
+    if (tierId == 'premium' || tierId == 'pro') {
+      updates['aiDailyLimit'] = tierId == 'pro' ? 999 : 50;
+      updates['smartAdvisor'] = true;
+    }
+
+    await userDoc(uid).update(updates);
+  }
 }
