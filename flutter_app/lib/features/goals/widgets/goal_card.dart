@@ -30,94 +30,91 @@ class GoalCard extends ConsumerWidget {
     final isExpired = goal.targetDate < DateTime.now().millisecondsSinceEpoch;
 
     return Container(
-      margin: EdgeInsets.only(bottom: compact ? 0 : 16),
+      margin: EdgeInsets.only(bottom: compact ? 0 : 20),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, 8)),
+          BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 24, offset: const Offset(0, 8)),
         ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Main Card Content (Click to Edit)
           Material(
             color: Colors.transparent,
             child: InkWell(
               onTap: onTap,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(28), bottom: Radius.circular(28)),
+              borderRadius: BorderRadius.circular(28),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(24, 24, 24, compact ? 24 : 12),
+                padding: const EdgeInsets.all(24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  goal.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: compact ? 18 : 20, color: AppColors.textMain, letterSpacing: -0.5),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: AppColors.bgElevated,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  (goal.category ?? 'GENERAL').toUpperCase(),
-                                  style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w900, letterSpacing: 0.5),
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            goal.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: compact ? 20 : 22, color: AppColors.textMain, letterSpacing: -0.5),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryColor.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            (goal.category ?? 'GENERAL').toUpperCase(),
+                            style: const TextStyle(fontSize: 10, color: AppColors.primaryColor, fontWeight: FontWeight.w900, letterSpacing: 0.5),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     Wrap(
-                      spacing: 16,
-                      runSpacing: 8,
+                      spacing: 20,
+                      runSpacing: 10,
                       children: [
                         _GoalMeta(icon: PhosphorIcons.calendarBlank(), text: dateStr, color: AppColors.primaryColor),
                         _GoalMeta(icon: PhosphorIcons.target(), text: Formatters.compactCurrency(goal.targetAmount, currencyCode: currency ?? 'INR'), color: AppColors.textMuted),
-                        if (!compact) _GoalMeta(icon: PhosphorIcons.piggyBank(), text: Formatters.compactCurrency(goal.currentSaved, currencyCode: currency ?? 'INR'), color: AppColors.success),
+                        _GoalMeta(icon: PhosphorIcons.piggyBank(), text: Formatters.compactCurrency(goal.currentSaved, currencyCode: currency ?? 'INR'), color: AppColors.success),
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 28),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Progress', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textMain)),
-                        Text('${(goal.progress * 100).toInt()}%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                        const Text('Progress', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+                        Text('${(goal.progress * 100).toInt()}%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.primaryColor)),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(100),
                       child: LinearProgressIndicator(
                         value: goal.progress,
-                        backgroundColor: AppColors.bgElevated,
+                        backgroundColor: AppColors.bgDeep,
                         valueColor: AlwaysStoppedAnimation(goal.progress >= 1 ? AppColors.success : AppColors.primaryColor),
-                        minHeight: 10,
+                        minHeight: 12,
                       ),
                     ),
-                    if (!compact) ...[
-                      const SizedBox(height: 12),
-                      Text('Remaining: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
-                        style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-                    ],
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Remaining: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
+                          style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+                        if (goal.progress >= 1)
+                          const Text('ACHIEVED!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                      ],
+                    ),
                   ],
                 ),
               ),
