@@ -90,7 +90,7 @@ class GoalsScreen extends ConsumerWidget {
                       crossAxisCount: 2,
                       crossAxisSpacing: 20,
                       mainAxisSpacing: 20,
-                      mainAxisExtent: 180,
+                      mainAxisExtent: 320,
                     ),
                     itemCount: goals.length,
                     itemBuilder: (context, index) => GoalCard(

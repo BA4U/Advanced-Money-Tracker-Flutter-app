@@ -167,7 +167,7 @@ class _Sidebar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 280,
+      width: isDrawer ? null : 300,
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border)),
