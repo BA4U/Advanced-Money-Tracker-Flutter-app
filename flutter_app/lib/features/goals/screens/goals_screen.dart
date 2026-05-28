@@ -95,16 +95,15 @@ class GoalsScreen extends ConsumerWidget {
                     itemCount: goals.length,
                     itemBuilder: (context, index) => GoalCard(
                       goal: goals[index],
+                      compact: false,
                       onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[index]) : null,
                     ),
                   )
                 else
-                  ...goals.map((goal) => Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: GoalCard(
-                      goal: goal,
-                      onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
-                    ),
+                  ...goals.map((goal) => GoalCard(
+                    goal: goal,
+                    compact: false,
+                    onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
                   )),
                 const SizedBox(height: 100),
               ],

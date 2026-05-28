@@ -325,7 +325,10 @@ class _GoalsSection extends StatelessWidget {
         if (data.goals.isEmpty)
           _EmptyDashboardState(message: 'Set your first goal!', icon: PhosphorIcons.target())
         else
-          ...data.goals.take(3).map((goal) => GoalCard(goal: goal, currency: data.currency)),
+          ...data.goals.take(3).map((goal) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: GoalCard(goal: goal, currency: data.currency, compact: true),
+          )),
       ],
     );
   }

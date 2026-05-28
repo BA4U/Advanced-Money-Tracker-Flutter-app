@@ -167,7 +167,7 @@ class _Sidebar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 260,
+      width: isDrawer ? null : 280,
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border)),
@@ -175,31 +175,31 @@ class _Sidebar extends ConsumerWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
             child: Column(
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 42, height: 42,
+                      width: 48, height: 48,
                       decoration: BoxDecoration(
                         color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         boxShadow: [
-                          BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4)),
+                          BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 16, offset: const Offset(0, 4)),
                         ],
                       ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 24),
+                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 28),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 16),
                     const Expanded(
                       child: Text('Advanced\nMoney Tracker',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain, height: 1.1)),
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, height: 1.1, letterSpacing: -0.5)),
                     ),
                   ],
                 ),
                 if (user != null) ...[
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 40),
                   const WorkspaceSwitcher(),
                 ],
               ],
@@ -207,7 +207,7 @@ class _Sidebar extends ConsumerWidget {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               children: [
                 ...navItems.map((item) {
                   final route = item.route;
@@ -222,8 +222,9 @@ class _Sidebar extends ConsumerWidget {
                     },
                   );
                 }),
-                const SizedBox(height: 24),
+                const SizedBox(height: 32),
                 const GlowingPremiumButton(),
+                const SizedBox(height: 40),
               ],
             ),
           ),

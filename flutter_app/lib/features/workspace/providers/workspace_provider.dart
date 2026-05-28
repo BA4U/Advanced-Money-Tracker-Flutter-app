@@ -113,18 +113,22 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       }
 
       final loadedWorkspaces = <Workspace>[];
+      final seenIds = <String>{};
 
       for (final id in workspaceIds) {
+        if (seenIds.contains(id)) continue;
         try {
           final wsDoc = await firestore.workspaces.doc(id).get();
           if (wsDoc.exists) {
             loadedWorkspaces.add(Workspace.fromMap(wsDoc.data()! as Map<String, dynamic>, wsDoc.id));
+            seenIds.add(id);
           } else if (id == userId) {
             // Create personal workspace if it doesn't exist in Firestore but is the user's ID
             await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
             final newWsDoc = await firestore.workspaces.doc(id).get();
             if (newWsDoc.exists) {
               loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
+              seenIds.add(id);
             }
           }
         } catch (e) {
