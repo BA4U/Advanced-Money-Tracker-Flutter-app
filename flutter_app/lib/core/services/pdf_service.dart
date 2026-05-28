@@ -6,9 +6,60 @@ import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
 import '../../features/transactions/models/transaction.dart';
 
+import 'dart:io';
+import 'package:csv/csv.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:html' as html;
+
 final pdfServiceProvider = Provider((ref) => PdfService());
 
 class PdfService {
+  // ... existing PdfService code ...
+
+  Future<void> exportToCsv(List<Transaction> transactions) async {
+    List<List<dynamic>> rows = [];
+    
+    // Header
+    rows.add(["Date", "Category", "Type", "Amount", "Note", "Created By"]);
+
+    for (var t in transactions) {
+      final date = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.fromMillisecondsSinceEpoch(t.date));
+      rows.add([
+        date,
+        t.category,
+        t.type.toUpperCase(),
+        t.amount,
+        t.note,
+        t.createdByName ?? 'N/A'
+      ]);
+    }
+
+    String csvData = const ListToCsvConverter().convert(rows);
+    final fileName = "AMT_Export_${DateTime.now().millisecondsSinceEpoch}.csv";
+
+    if (kIsWeb) {
+      final bytes = utf8.encode(csvData);
+      final blob = html.Blob([bytes]);
+      final url = html.Url.createObjectUrlFromBlob(blob);
+      final anchor = html.document.createElement('a') as html.AnchorElement
+        ..href = url
+        ..style.display = 'none'
+        ..download = fileName;
+      html.document.body!.children.add(anchor);
+      anchor.click();
+      html.document.body!.children.remove(anchor);
+      html.Url.revokeObjectUrl(url);
+    } else {
+      final directory = await getTemporaryDirectory();
+      final path = "${directory.path}/$fileName";
+      final file = File(path);
+      await file.writeAsString(csvData);
+      await Share.shareXFiles([XFile(path)], text: 'Financial Export from AMT');
+    }
+  }
+}
   final PdfColor primaryColor = PdfColor.fromInt(0xFF00A3FF);
   final PdfColor incomeColor = PdfColor.fromInt(0xFF10B981);
   final PdfColor expenseColor = PdfColor.fromInt(0xFFEF4444);

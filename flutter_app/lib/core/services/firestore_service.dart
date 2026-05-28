@@ -6,6 +6,14 @@ import '../constants/firebase_constants.dart';
 final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
 
 class FirestoreService {
+  FirestoreService() {
+    // Enable offline persistence
+    _db.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    );
+  }
+
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   FirebaseFirestore get db => _db;
