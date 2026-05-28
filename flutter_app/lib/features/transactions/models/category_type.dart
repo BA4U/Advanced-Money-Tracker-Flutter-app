@@ -3,12 +3,14 @@ class CategoryType {
   final String name;
   final String color;
   final String transactionType; // 'income' or 'expense'
+  final String? icon;
 
   CategoryType({
     required this.id,
     required this.name,
     required this.color,
     required this.transactionType,
+    this.icon,
   });
 
   factory CategoryType.fromMap(Map<String, dynamic> map, String id) {
@@ -17,6 +19,7 @@ class CategoryType {
       name: map['name'] as String? ?? '',
       color: map['color'] as String? ?? '#3B82F6',
       transactionType: map['transactionType'] as String? ?? 'expense',
+      icon: map['icon'] as String?,
     );
   }
 
@@ -25,6 +28,7 @@ class CategoryType {
       'name': name,
       'color': color,
       'transactionType': transactionType,
+      'icon': icon,
     };
   }
 }
