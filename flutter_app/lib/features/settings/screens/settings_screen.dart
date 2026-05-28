@@ -749,6 +749,7 @@ class _WorkspaceTab extends ConsumerWidget {
     final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
     final canInvite = ref.watch(canInviteMoreProvider);
     final isAdmin = isOwner || userRole == 'admin';
+    final isWeb = MediaQuery.of(context).size.width > 900;
     
     // Safety check for ID
     final workspaceId = activeWs.id;
@@ -766,80 +767,74 @@ class _WorkspaceTab extends ConsumerWidget {
           // Elegant Workspace Card
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(isWeb ? 32 : 24),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(28),
+              borderRadius: BorderRadius.circular(32),
               boxShadow: [
                 BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10)),
               ],
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
-                      child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24),
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Invite — always visible for admins and owners (large, obvious)
-                        if (isAdmin)
-                          ElevatedButton.icon(
-                            onPressed: () => _showInviteModal(context, ref, workspaceId, activeWs.name),
-                            icon: Icon(PhosphorIcons.userPlus(), size: 16),
-                            label: const Text('Invite', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primaryColor,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
+                Container(
+                  padding: EdgeInsets.all(isWeb ? 16 : 10),
+                  decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.15), borderRadius: BorderRadius.circular(16)),
+                  child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: isWeb ? 32 : 24),
                 ),
-                const SizedBox(height: 20),
-                // Workspace name — tappable to rename (for admin/owner)
-                GestureDetector(
-                  onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, activeWs) : null,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(activeWs.name,
-                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
+                      GestureDetector(
+                        onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, activeWs) : null,
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(activeWs.name,
+                                style: TextStyle(color: Colors.white, fontSize: isWeb ? 28 : 22, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
+                            ),
+                            if (isAdmin) ...[
+                              const SizedBox(width: 8),
+                              Icon(PhosphorIcons.pencilSimple(), color: Colors.white.withOpacity(0.5), size: 16),
+                            ],
+                          ],
+                        ),
                       ),
-                      if (isAdmin) ...[
-                        const SizedBox(width: 8),
-                        Icon(PhosphorIcons.pencilSimple(), color: Colors.white.withOpacity(0.5), size: 16),
-                      ],
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
+                            child: Text(isOwner ? 'OWNER' : userRole.toUpperCase(),
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                          ),
+                          const SizedBox(width: 12),
+                          Text('${activeWs.members.length} members', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                      child: Text(isOwner ? 'OWNER' : userRole.toUpperCase(),
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                if (isAdmin)
+                  ElevatedButton.icon(
+                    onPressed: () => _showInviteModal(context, ref, workspaceId, activeWs.name),
+                    icon: Icon(PhosphorIcons.userPlus(), size: 18),
+                    label: const Text('Invite Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                    const SizedBox(width: 8),
-                    Text('${activeWs.members.length} members', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11, fontWeight: FontWeight.w500)),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),

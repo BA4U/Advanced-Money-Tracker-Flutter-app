@@ -78,8 +78,8 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                               });
                             },
                           ),
-                          sectionsSpace: 4,
-                          centerSpaceRadius: 38,
+                          sectionsSpace: 6,
+                          centerSpaceRadius: 50,
                           sections: _buildSections(sortedEntries, totalExpense),
                         ),
                       ),
@@ -87,19 +87,19 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Container(
-                          padding: const EdgeInsets.all(8),
-                          constraints: const BoxConstraints(maxWidth: 65),
+                          padding: const EdgeInsets.all(12),
+                          constraints: const BoxConstraints(maxWidth: 80),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text('SPENT', 
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-                              const SizedBox(height: 2),
+                              const Text('TOTAL SPENT', 
+                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                              const SizedBox(height: 4),
                               Text(
                                 Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
                                 style: const TextStyle(
                                   color: AppColors.textMain, 
-                                  fontSize: 13, 
+                                  fontSize: 16, 
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: -0.5
                                 ),
@@ -113,7 +113,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                   ),
                 ),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 32),
               Expanded(
                 flex: 5,
                 child: _buildLegend(sortedEntries, totalExpense),
@@ -143,7 +143,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
-      final radius = isTouched ? 26.0 : 22.0;
+      final radius = isTouched ? 35.0 : 30.0;
       final color = colors[i % colors.length];
       
       sections.add(PieChartSectionData(
@@ -161,7 +161,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         color: AppColors.textMuted.withOpacity(0.2),
         value: otherValue,
         title: '',
-        radius: isTouched ? 26.0 : 22.0,
+        radius: isTouched ? 35.0 : 30.0,
         showTitle: false,
       ));
     }

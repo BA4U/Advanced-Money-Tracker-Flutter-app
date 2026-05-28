@@ -12,13 +12,15 @@ import '../models/goal.dart';
 class GoalCard extends ConsumerWidget {
   final Goal goal;
   final VoidCallback? onTap;
-  final String? currency; // Optional: fallback to user currency if null
+  final String? currency;
+  final bool compact;
 
   const GoalCard({
     super.key,
     required this.goal,
     this.onTap,
     this.currency,
+    this.compact = false,
   });
 
   @override
@@ -28,7 +30,7 @@ class GoalCard extends ConsumerWidget {
     final isExpired = goal.targetDate < DateTime.now().millisecondsSinceEpoch;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: EdgeInsets.only(bottom: compact ? 0 : 16),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(28),
@@ -38,6 +40,7 @@ class GoalCard extends ConsumerWidget {
         ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Main Card Content (Click to Edit)
@@ -47,7 +50,7 @@ class GoalCard extends ConsumerWidget {
               onTap: onTap,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(28), bottom: Radius.circular(28)),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+                padding: EdgeInsets.fromLTRB(24, 24, 24, compact ? 24 : 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -62,7 +65,7 @@ class GoalCard extends ConsumerWidget {
                                   goal.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: AppColors.textMain, letterSpacing: -0.5),
+                                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: compact ? 18 : 20, color: AppColors.textMain, letterSpacing: -0.5),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -89,7 +92,7 @@ class GoalCard extends ConsumerWidget {
                       children: [
                         _GoalMeta(icon: PhosphorIcons.calendarBlank(), text: dateStr, color: AppColors.primaryColor),
                         _GoalMeta(icon: PhosphorIcons.target(), text: Formatters.compactCurrency(goal.targetAmount, currencyCode: currency ?? 'INR'), color: AppColors.textMuted),
-                        _GoalMeta(icon: PhosphorIcons.piggyBank(), text: Formatters.compactCurrency(goal.currentSaved, currencyCode: currency ?? 'INR'), color: AppColors.success),
+                        if (!compact) _GoalMeta(icon: PhosphorIcons.piggyBank(), text: Formatters.compactCurrency(goal.currentSaved, currencyCode: currency ?? 'INR'), color: AppColors.success),
                       ],
                     ),
                     const SizedBox(height: 24),
@@ -110,20 +113,22 @@ class GoalCard extends ConsumerWidget {
                         minHeight: 10,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Text('Remaining: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
-                      style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                    if (!compact) ...[
+                      const SizedBox(height: 12),
+                      Text('Remaining: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
+                        style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                    ],
                   ],
                 ),
               ),
             ),
           ),
           
-          // Separate Click Target for Tip
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: _GoalSmartTip(goal: goal, isExpired: isExpired),
-          ),
+          if (!compact)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: _GoalSmartTip(goal: goal, isExpired: isExpired),
+            ),
         ],
       ),
     );
