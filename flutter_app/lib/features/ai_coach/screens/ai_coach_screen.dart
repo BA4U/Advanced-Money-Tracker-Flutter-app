@@ -7,6 +7,8 @@ import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:go_router/go_router.dart';
 
 class AICoachScreen extends ConsumerStatefulWidget {
   const AICoachScreen({super.key});
@@ -40,15 +42,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
     try {
       final user = ref.read(currentUserProvider);
+      if (user == null) return;
+      
       String contextData = '';
-      if (user != null) {
-        final firestore = ref.read(firestoreServiceProvider);
-        final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-        final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(20).get();
-        contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
-      }
+      final firestore = ref.read(firestoreServiceProvider);
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+      final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(20).get();
+      contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
 
-      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(text, contextData);
+      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(user.uid, text, contextData);
       if (mounted) {
         setState(() {
           _messages.add(_ChatMessage(role: 'assistant', text: response));
@@ -86,6 +88,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       appBar: AppBar(
         title: const Text('AI Coach', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
+          _buildUsageIndicator(),
           IconButton(
             icon: Icon(PhosphorIcons.trash(), color: AppColors.textMuted),
             onPressed: () => setState(() => _messages.clear()),
@@ -93,6 +96,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         ],
       ),
       body: Column(
+// ...
         children: [
           Expanded(
             child: _messages.isEmpty
@@ -112,6 +116,67 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _buildInputArea(),
         ],
       ),
+    );
+  }
+
+  Widget _buildUsageIndicator() {
+    final user = ref.watch(currentUserProvider);
+    if (user == null) return const SizedBox.shrink();
+
+    return StreamBuilder<DocumentSnapshot>(
+      stream: ref.read(firestoreServiceProvider).userDoc(user.uid).snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox.shrink();
+        
+        final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+        final tier = data['tier'] ?? 'free';
+        final count = data['aiUsageCount'] ?? 0;
+        final date = data['lastAiUsageDate'] ?? '';
+        final today = DateTime.now().toIso8601String().split('T')[0];
+        
+        final displayCount = (date == today) ? count : 0;
+        final limit = data['aiDailyLimit'] ?? (tier == 'pro' ? 50 : tier == 'premium' ? 20 : 5);
+        final isPro = tier == 'pro';
+        
+        final progress = (displayCount / limit).clamp(0.0, 1.0);
+
+        return GestureDetector(
+          onTap: isPro ? null : () => context.push('/premium'),
+          child: Container(
+            margin: const EdgeInsets.only(right: 12),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!isPro) Icon(PhosphorIcons.lightning(PhosphorIconsStyle.fill), color: Colors.orange, size: 12),
+                    const SizedBox(width: 4),
+                    Text(isPro ? 'UNLIMITED AI' : '$displayCount/$limit FREE', 
+                      style: TextStyle(color: isPro ? AppColors.primaryColor : Colors.orange, fontWeight: FontWeight.w900, fontSize: 10, letterSpacing: 0.5)),
+                  ],
+                ),
+                if (!isPro) ...[
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: 60,
+                    height: 3,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        backgroundColor: Colors.white10,
+                        valueColor: AlwaysStoppedAnimation(progress > 0.8 ? Colors.red : Colors.orange),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

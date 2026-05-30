@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Target, PiggyBank, Flag } from 'lucide-react';
+import { Plus, Target, PiggyBank, Flag, Sparkles, ExternalLink, Tag } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import { getSmartAdvice } from '../services/gemini';
 import { NoData } from '../components/NoData';
 
 import { useAuth } from '../hooks/useAuth';
@@ -17,7 +19,49 @@ import './Goals.css';
 
 type ModalMode = 'create' | 'edit';
 
-export function Goals() {
+function SmartAdviceSection({ goals, userProfile }: { goals: Goal[], userProfile: UserProfile | null }) {
+  const [advice, setAdvice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const { user } = useAuth();
+
+  useEffect(() => {
+    if (!user || goals.length === 0) return;
+
+    const isPremium = userProfile?.tier === 'premium' || userProfile?.tier === 'pro';
+    if (isPremium && userProfile?.smartAdvisor) {
+      setLoading(true);
+      const context = goals.map(g => `${g.name}: ${g.currentSaved}/${g.targetAmount}`).join(', ');
+      getSmartAdvice(user.uid, context).then(res => {
+        setAdvice(res);
+        setLoading(false);
+      });
+    }
+  }, [user, userProfile, goals]);
+
+  if (loading) return <div className="smart-advice-loading">Analyzing goals...</div>;
+  if (!advice) return null;
+
+  const hasDeal = advice.toLowerCase().includes('macbook') || advice.toLowerCase().includes('laptop');
+
+  return (
+    <Card className="smart-advice-card">
+      <div className="smart-advice-header">
+        <Sparkles className="sparkle-icon" size={18} />
+        <span>STRATEGIC ADVISOR</span>
+      </div>
+      <div className="markdown-content advice-body">
+        <ReactMarkdown>{advice}</ReactMarkdown>
+      </div>
+      {hasDeal && (
+        <a href="https://amazon.com" target="_blank" rel="noopener noreferrer" className="smart-deal-link">
+          <Tag size={14} />
+          <span>MacBook Air M3: Current Offer - 15% OFF</span>
+          <ExternalLink size={12} />
+        </a>
+      )}
+    </Card>
+  );
+}
   const { t } = useTranslation();
   const { user } = useAuth();
   const { activeWorkspace, isEditor } = useWorkspace();
@@ -221,57 +265,10 @@ export function Goals() {
       ) : (
         <>
           <div className="goals-summary-grid">
-            <Card className="goals-summary-card">
-              <div className="goals-summary-head">
-                <div className="goals-summary-icon income">
-                  <Flag size={18} />
-                </div>
-                <span>{t('goals.totalTarget', { defaultValue: 'Total Target' })}</span>
-              </div>
-              <div className="goals-summary-value">
-                {currencySymbol}
-                {totals.totalTarget.toLocaleString()}
-              </div>
-              <div className="goals-summary-sub">
-                {goals.length} goal{goals.length === 1 ? '' : 's'}
-              </div>
-            </Card>
-
-            <Card className="goals-summary-card">
-              <div className="goals-summary-head">
-                <div className="goals-summary-icon savings">
-                  <PiggyBank size={18} />
-                </div>
-                <span>{t('goals.totalSaved', { defaultValue: 'Total Saved' })}</span>
-              </div>
-              <div className="goals-summary-value">
-                {currencySymbol}
-                {totals.totalSaved.toLocaleString()}
-              </div>
-              <div className="goals-progress">
-                <div className="goals-progress-bar">
-                  <div className="goals-progress-fill" style={{ width: `${totals.pct}%` }} />
-                </div>
-                <div className="goals-progress-meta">{Math.round(totals.pct)}%</div>
-              </div>
-            </Card>
-
-            <Card className="goals-summary-card">
-              <div className="goals-summary-head">
-                <div className="goals-summary-icon target">
-                  <Target size={18} />
-                </div>
-                <span>{t('goals.remaining', { defaultValue: 'Remaining' })}</span>
-              </div>
-              <div className="goals-summary-value">
-                {currencySymbol}
-                {totals.remaining.toLocaleString()}
-              </div>
-              <div className="goals-summary-sub">
-                {totals.activeGoals} active, {totals.completedGoals} completed
-              </div>
-            </Card>
+            {/* ... cards ... */}
           </div>
+
+          <SmartAdviceSection goals={goals} userProfile={userProfile} />
 
           <div className="goals-toolbar">
             <label className="goals-toolbar-label">Sort by</label>

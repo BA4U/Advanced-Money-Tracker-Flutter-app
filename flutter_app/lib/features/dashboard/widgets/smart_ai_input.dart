@@ -91,32 +91,38 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
 
       final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
-      final parsed = await ref.read(geminiServiceProvider).parseTransaction(text);
+      final parsed = await ref.read(geminiServiceProvider).parseTransaction(user.uid, text);
       
-      if (parsed['amount'] != null && parsed['amount'] > 0) {
-        final tx = Transaction(
-          userId: workspaceId,
-          amount: (parsed['amount'] as num).toDouble(),
-          category: parsed['category'] ?? 'General',
-          categoryType: parsed['type'] == 'income' ? 'salary' : 'need',
-          date: DateTime.now().millisecondsSinceEpoch,
-          note: parsed['note'] ?? text,
-          type: parsed['type'] ?? 'expense',
-        );
-
-        await ref.read(firestoreServiceProvider).transactions.add(tx.toMap());
-        
+      if (parsed['status'] == 'error' || parsed['amount'] == null || parsed['amount'] <= 0) {
         if (mounted) {
-          setState(() {
-            _lastSavedTx = tx;
-            _showConfirmation = true;
-            _controller.clear();
-          });
-          
-          Future.delayed(const Duration(seconds: 4), () {
-            if (mounted) setState(() => _showConfirmation = false);
-          });
+          _showErrorDialog(parsed['message'] ?? "I didn't catch an amount. Please try saying something like 'Spent 200 on food'.");
         }
+        return;
+      }
+
+      final tx = Transaction(
+        userId: workspaceId,
+        amount: (parsed['amount'] as num).toDouble(),
+        category: parsed['category'] ?? 'General',
+        categoryType: parsed['type'] == 'income' ? 'salary' : 'need',
+        date: DateTime.now().millisecondsSinceEpoch,
+        note: parsed['note'] ?? text,
+        type: parsed['type'] ?? 'expense',
+        icon: _inferIcon(parsed['category'] ?? ''),
+      );
+
+      await ref.read(firestoreServiceProvider).transactions.add(tx.toMap());
+      
+      if (mounted) {
+        setState(() {
+          _lastSavedTx = tx;
+          _showConfirmation = true;
+          _controller.clear();
+        });
+        
+        Future.delayed(const Duration(seconds: 4), () {
+          if (mounted) setState(() => _showConfirmation = false);
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -127,6 +133,42 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
+  }
+
+  String _inferIcon(String category) {
+    final cat = category.toLowerCase();
+    if (cat.contains('food') || cat.contains('restaurant') || cat.contains('tea')) return 'pizza';
+    if (cat.contains('salary') || cat.contains('income')) return 'money';
+    if (cat.contains('rent') || cat.contains('house')) return 'house';
+    if (cat.contains('bill') || cat.contains('electricity')) return 'lightning';
+    if (cat.contains('transport') || cat.contains('car') || cat.contains('uber')) return 'car';
+    if (cat.contains('shopping')) return 'bag';
+    if (cat.contains('freelance') || cat.contains('work')) return 'briefcase';
+    return 'tag';
+  }
+
+  void _showErrorDialog(String message) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Row(
+          children: [
+            Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.warning),
+            const SizedBox(width: 12),
+            const Text('Clarity Needed', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w900)),
+          ],
+        ),
+        content: Text(message, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Got it', style: TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

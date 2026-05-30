@@ -3,32 +3,43 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:firebase_performance/firebase_performance.dart';
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
-import 'core/services/analytics_service.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'features/workspace_v2/services/email_service.dart';
+
+// THE DEEP FIX: Conditional imports for platform-specific services
+// This ensures Vercel never even SEES the mobile-only packages like Adapty/Workmanager.
+import 'core/platform/mobile_initializer.dart' 
+    if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
 
-  // Enable Performance Monitoring
-  FirebasePerformance.instance.setPerformanceCollectionEnabled(true);
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
 
-  // Pass all uncaught "fatal" errors from the framework to Crashlytics
-  FlutterError.onError = (errorDetails) {
-    FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
-  };
+    try {
+      await dotenv.load(fileName: ".env");
+      EmailService.configure(
+        publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
+        privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
+        serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
+        templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
+      );
+    } catch (e) {
+      debugPrint('Warning: .env failed to load.');
+    }
 
-  // Pass all uncaught asynchronous errors that aren't handled by the Flutter framework to Crashlytics
-  PlatformDispatcher.instance.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-    return true;
-  };
+    // Call the platform-specific initializer
+    await platform.getPlatformInitializer().initMain();
+    
+  } catch (e) {
+    debugPrint('Critical Initialization Error: $e');
+  }
 
   runApp(
     const ProviderScope(
@@ -37,11 +48,25 @@ void main() async {
   );
 }
 
-class MoneyTrackerApp extends ConsumerWidget {
+class MoneyTrackerApp extends ConsumerStatefulWidget {
   const MoneyTrackerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MoneyTrackerApp> createState() => _MoneyTrackerAppState();
+}
+
+class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Safely initialize platform services after widget build
+      platform.getPlatformInitializer().initAppState(ref);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(

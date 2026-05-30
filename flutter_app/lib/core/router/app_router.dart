@@ -5,6 +5,7 @@ import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/signup_screen.dart';
 import '../../features/dashboard/screens/dashboard_screen.dart';
 import '../../features/transactions/screens/transactions_screen.dart';
+import '../../features/transactions/screens/document_scanner_screen.dart';
 import '../../features/goals/screens/goals_screen.dart';
 import '../../features/loans/screens/loans_screen.dart';
 import '../../features/reports/screens/reports_screen.dart';
@@ -12,6 +13,9 @@ import '../../features/scheduled/screens/scheduled_screen.dart';
 import '../../features/ai_coach/screens/ai_coach_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/activity_logs/screens/activity_logs_screen.dart';
+import '../../features/workspace_v2/screens/notifications_screen.dart';
+import '../../features/workspace/screens/invite_accept_screen.dart';
+import '../../features/premium/screens/premium_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../services/auth_service.dart';
 import '../services/analytics_service.dart';
@@ -57,6 +61,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const TransactionsScreen(),
           ),
           GoRoute(
+            path: '/scan',
+            builder: (context, state) => const DocumentScannerScreen(),
+          ),
+          GoRoute(
             path: '/goals',
             builder: (context, state) => const GoalsScreen(),
           ),
@@ -85,8 +93,23 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const ActivityLogsScreen(),
           ),
           GoRoute(
+            path: '/notifications',
+            builder: (context, state) => const NotificationsScreen(),
+          ),
+          GoRoute(
             path: '/profile',
             builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: '/premium',
+            builder: (context, state) => const PremiumScreen(),
+          ),
+          GoRoute(
+            path: '/invite',
+            builder: (context, state) {
+              final id = state.uri.queryParameters['id'] ?? '';
+              return InviteAcceptScreen(inviteId: id);
+            },
           ),
         ],
       ),

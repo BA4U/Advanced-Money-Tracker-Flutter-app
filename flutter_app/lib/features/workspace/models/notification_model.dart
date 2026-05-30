@@ -5,6 +5,8 @@ class AppNotification {
   final String title;
   final String message;
   final String? link;
+  final String? inviteId;
+  final String? workspaceId;
   final bool read;
   final int createdAt;
 
@@ -15,6 +17,8 @@ class AppNotification {
     required this.title,
     required this.message,
     this.link,
+    this.inviteId,
+    this.workspaceId,
     this.read = false,
     required this.createdAt,
   });
@@ -27,6 +31,8 @@ class AppNotification {
       title: map['title'] as String? ?? '',
       message: map['message'] as String? ?? '',
       link: map['link'] as String?,
+      inviteId: map['inviteId'] as String?,
+      workspaceId: map['workspaceId'] as String?,
       read: map['read'] as bool? ?? false,
       createdAt: map['createdAt'] as int? ?? 0,
     );
@@ -39,6 +45,8 @@ class AppNotification {
       'title': title,
       'message': message,
       if (link != null) 'link': link,
+      if (inviteId != null) 'inviteId': inviteId,
+      if (workspaceId != null) 'workspaceId': workspaceId,
       'read': read,
       'createdAt': createdAt,
     };

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
@@ -79,8 +80,26 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
       final firestore = ref.read(firestoreServiceProvider);
       if (widget.item == null) {
         await firestore.recurring.add(recurring.toMap());
+        await firestore.recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'created',
+          entityType: 'scheduled',
+          entityName: _descController.text.isNotEmpty ? _descController.text : _category,
+          details: {'amount': recurring.amount, 'frequency': _frequency, 'type': _type},
+        );
       } else {
         await firestore.recurring.doc(recurring.id).update(recurring.toMap());
+        await firestore.recordLog(
+          workspaceId: workspaceId,
+          userId: user.uid,
+          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+          action: 'updated',
+          entityType: 'scheduled',
+          entityName: _descController.text.isNotEmpty ? _descController.text : _category,
+          details: {'amount': recurring.amount, 'frequency': _frequency},
+        );
       }
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -102,113 +121,128 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                IconButton(
-                  icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                _TypeBtn(
-                  label: 'Expense',
-                  isSelected: _type == 'expense',
-                  onTap: () => setState(() => _type = 'expense'),
-                  color: AppColors.expense,
-                ),
-                const SizedBox(width: 12),
-                _TypeBtn(
-                  label: 'Income',
-                  isSelected: _type == 'income',
-                  onTap: () => setState(() => _type = 'income'),
-                  color: AppColors.income,
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            TextFormField(
-              controller: _amountController,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain),
-              decoration: InputDecoration(
-                labelText: 'Amount',
-                prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                  IconButton(
+                    icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
               ),
-              validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              value: _frequency,
-              items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase()))).toList(),
-              onChanged: (v) => setState(() => _frequency = v!),
-              decoration: InputDecoration(
-                labelText: 'Frequency',
-                prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  _TypeBtn(
+                    label: 'Expense',
+                    isSelected: _type == 'expense',
+                    onTap: () => setState(() => _type = 'expense'),
+                    color: AppColors.expense,
+                  ),
+                  const SizedBox(width: 12),
+                  _TypeBtn(
+                    label: 'Income',
+                    isSelected: _type == 'income',
+                    onTap: () => setState(() => _type = 'income'),
+                    color: AppColors.income,
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              value: _category,
-              items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-              onChanged: (v) => setState(() => _category = v!),
-              decoration: InputDecoration(
-                labelText: 'Category',
-                prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _descController,
-              decoration: InputDecoration(
-                labelText: 'Description',
-                prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
-              ),
-            ),
-            const SizedBox(height: 16),
-            InkWell(
-              onTap: () async {
-                final date = await showDatePicker(
-                  context: context,
-                  initialDate: _startDate,
-                  firstDate: DateTime.now(),
-                  lastDate: DateTime(2100),
-                );
-                if (date != null) setState(() => _startDate = date);
-              },
-              child: InputDecorator(
+              const SizedBox(height: 24),
+              TextFormField(
+                controller: _amountController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+                maxLength: 12,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain),
                 decoration: InputDecoration(
-                  labelText: 'Next Due Date',
-                  prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                  labelText: 'Amount',
+                  counterText: "",
+                  prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
                 ),
-                child: Text(DateFormat('MMM dd, yyyy').format(_startDate)),
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Required';
+                  if (double.tryParse(v) == null) return 'Invalid amount';
+                  return null;
+                },
               ),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton(
-              onPressed: _loading ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryColor,
-                minimumSize: const Size(double.infinity, 56),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _frequency,
+                items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase()))).toList(),
+                onChanged: (v) => setState(() => _frequency = v!),
+                decoration: InputDecoration(
+                  labelText: 'Frequency',
+                  prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
+                ),
               ),
-              child: _loading
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : Text(widget.item == null ? 'Add Recurring' : 'Save Changes',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-          ],
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _category,
+                items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                onChanged: (v) => setState(() => _category = v!),
+                decoration: InputDecoration(
+                  labelText: 'Category',
+                  prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _descController,
+                maxLength: 50,
+                decoration: InputDecoration(
+                  labelText: 'Description',
+                  counterText: "",
+                  prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
+                ),
+              ),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: () async {
+                  final date = await showDatePicker(
+                    context: context,
+                    initialDate: _startDate,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime(2100),
+                  );
+                  if (date != null) setState(() => _startDate = date);
+                },
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Next Due Date',
+                    prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                  ),
+                  child: Text(DateFormat('MMM dd, yyyy').format(_startDate)),
+                ),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: _loading ? null : _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryColor,
+                  minimumSize: const Size(double.infinity, 56),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                child: _loading
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : Text(widget.item == null ? 'Add Recurring' : 'Save Changes',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
@@ -19,6 +20,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _confirmController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _loading = false;
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -37,11 +39,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       );
       final user = result.user;
       if (user != null) {
-        await ref.read(firestoreServiceProvider).createUserProfile(
-          uid: user.uid,
-          email: user.email ?? '',
-          displayName: user.email?.split('@').first,
-        );
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
       }
     } catch (e) {
       if (mounted) {
@@ -60,82 +58,91 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       backgroundColor: AppColors.bgDeep,
       body: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 64, height: 64,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryColor,
-                      borderRadius: BorderRadius.circular(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 64, height: 64,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryColor,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
                     ),
-                    child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Create Account',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                  const SizedBox(height: 8),
-                  const Text('Start tracking your finances',
-                    style: TextStyle(color: AppColors.textMuted)),
-                  const SizedBox(height: 48),
-                  TextFormField(
-                    controller: _emailController,
-                    decoration: InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(PhosphorIcons.envelope()),
+                    const SizedBox(height: 16),
+                    const Text('Create Account',
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                    const SizedBox(height: 8),
+                    const Text('Start tracking your finances',
+                      style: TextStyle(color: AppColors.textMuted)),
+                    const SizedBox(height: 48),
+                    TextFormField(
+                      controller: _emailController,
+                      maxLength: 50,
+                      decoration: InputDecoration(
+                        labelText: 'Email',
+                        counterText: "",
+                        prefixIcon: Icon(PhosphorIcons.envelope()),
+                      ),
+                      keyboardType: TextInputType.emailAddress,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Email is required';
+                        if (!v.contains('@')) return 'Enter a valid email';
+                        return null;
+                      },
                     ),
-                    keyboardType: TextInputType.emailAddress,
-                    validator: (v) {
-                      if (v == null || v.isEmpty) return 'Email is required';
-                      if (!v.contains('@')) return 'Enter a valid email';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _passwordController,
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: Icon(PhosphorIcons.lock()),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _passwordController,
+                      maxLength: 32,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        counterText: "",
+                        prefixIcon: Icon(PhosphorIcons.lock()),
+                      ),
+                      obscureText: true,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Password is required';
+                        if (v.length < 6) return 'Password must be at least 6 characters';
+                        return null;
+                      },
                     ),
-                    obscureText: true,
-                    validator: (v) {
-                      if (v == null || v.isEmpty) return 'Password is required';
-                      if (v.length < 6) return 'Password must be at least 6 characters';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _confirmController,
-                    decoration: InputDecoration(
-                      labelText: 'Confirm Password',
-                      prefixIcon: Icon(PhosphorIcons.lock()),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _confirmController,
+                      maxLength: 32,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm Password',
+                        counterText: "",
+                        prefixIcon: Icon(PhosphorIcons.lock()),
+                      ),
+                      obscureText: true,
+                      validator: (v) {
+                        if (v != _passwordController.text) return 'Passwords do not match';
+                        return null;
+                      },
                     ),
-                    obscureText: true,
-                    validator: (v) {
-                      if (v != _passwordController.text) return 'Passwords do not match';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: _loading ? null : _signup,
-                    child: _loading
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('Sign Up'),
-                  ),
-                  const SizedBox(height: 24),
-                  TextButton(
-                    onPressed: () => context.push('/login'),
-                    child: const Text('Already have an account? Log In',
-                      style: TextStyle(color: AppColors.primaryColor)),
-                  ),
-                ],
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      onPressed: _loading ? null : _signup,
+                      child: _loading
+                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('Sign Up'),
+                    ),
+                    const SizedBox(height: 24),
+                    TextButton(
+                      onPressed: () => context.push('/login'),
+                      child: const Text('Already have an account? Log In',
+                        style: TextStyle(color: AppColors.primaryColor)),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

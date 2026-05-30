@@ -9,6 +9,8 @@ import '../../../core/widgets/empty_state.dart';
 import '../models/loan.dart';
 import '../widgets/loan_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 // Changed to StreamProvider for Real-time Syncing
@@ -41,6 +43,7 @@ class LoansScreen extends ConsumerWidget {
     if (user == null) return const LoadingWidget();
 
     final loansAsync = ref.watch(loansStreamProvider(user.uid));
+    final perms = ref.watch(workspacePermissionsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
@@ -50,8 +53,8 @@ class LoansScreen extends ConsumerWidget {
         data: (loans) => loans.isEmpty
             ? EmptyState(
                 message: 'No loans yet', 
-                actionLabel: 'Add Loan', 
-                onAction: () => _showAddLoan(context)
+                actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null, 
+                onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
               )
             : ListView.builder(
                 padding: const EdgeInsets.all(16),
@@ -60,16 +63,18 @@ class LoansScreen extends ConsumerWidget {
                   final loan = loans[index];
                   return _LoanCard(
                     loan: loan,
-                    onTap: () => _showEditLoan(context, loan),
+                    onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
                   );
                 },
               ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddLoan(context),
-        backgroundColor: AppColors.primaryColor,
-        child: Icon(PhosphorIcons.plus(), color: Colors.white),
-      ),
+      floatingActionButton: RbacHelper.canCreateLoans(perms)
+          ? FloatingActionButton(
+              onPressed: () => _showAddLoan(context),
+              backgroundColor: AppColors.primaryColor,
+              child: Icon(PhosphorIcons.plus(), color: Colors.white),
+            )
+          : null,
     );
   }
 
@@ -94,8 +99,8 @@ class LoansScreen extends ConsumerWidget {
 
 class _LoanCard extends StatelessWidget {
   final Loan loan;
-  final VoidCallback onTap;
-  const _LoanCard({required this.loan, required this.onTap});
+  final VoidCallback? onTap;
+  const _LoanCard({required this.loan, this.onTap});
 
   @override
   Widget build(BuildContext context) {

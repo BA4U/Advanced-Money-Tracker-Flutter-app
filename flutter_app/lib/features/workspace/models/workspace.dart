@@ -3,24 +3,34 @@ class WorkspacePermissions {
   final bool goals;
   final bool budgets;
   final bool loans;
+  final Map<String, dynamic>? rawData;
 
   WorkspacePermissions({
     this.transactions = true,
     this.goals = true,
     this.budgets = true,
     this.loans = true,
+    this.rawData,
   });
 
   factory WorkspacePermissions.fromMap(Map<String, dynamic> map) {
+    bool _parse(dynamic value) {
+      if (value is bool) return value;
+      if (value is Map) return value['view'] as bool? ?? true;
+      return true;
+    }
+
     return WorkspacePermissions(
-      transactions: map['transactions'] as bool? ?? true,
-      goals: map['goals'] as bool? ?? true,
-      budgets: map['budgets'] as bool? ?? true,
-      loans: map['loans'] as bool? ?? true,
+      transactions: _parse(map['transactions']),
+      goals: _parse(map['goals']),
+      budgets: _parse(map['budgets']),
+      loans: _parse(map['loans']),
+      rawData: map,
     );
   }
 
   Map<String, dynamic> toMap() {
+    if (rawData != null) return rawData!;
     return {
       'transactions': transactions,
       'goals': goals,
