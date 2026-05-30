@@ -8,10 +8,9 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../transactions/models/transaction.dart';
 import '../../goals/models/goal.dart';
+import '../../goals/widgets/goal_card.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'package:cloud_firestore/cloud_firestore.dart' as firestore_api;
 import 'package:go_router/go_router.dart';
-import '../../transactions/widgets/transaction_modal.dart';
 import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -80,14 +79,12 @@ final dashboardDataStreamProvider = StreamProvider.family<DashboardData, String>
       sortedTx.sort((a, b) => b.date.compareTo(a.date));
 
       for (final tx in sortedTx) {
-        // Total balance is always all-time
         if (tx.type == 'income') {
           totalBalance += tx.amount;
         } else {
           totalBalance -= tx.amount;
         }
 
-        // Filters for range stats
         if (range == TimeRange.all || tx.date >= startTimestamp) {
           if (tx.type == 'income') {
             totalIncome += tx.amount;
@@ -139,39 +136,16 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final authAsync = ref.watch(authStateProvider);
-    
-    return authAsync.when(
-      loading: () => const LoadingWidget(message: 'Authenticating...'),
-      error: (e, _) => Center(child: Text('Auth Error: $e')),
-      data: (user) {
-        if (user == null) return const SizedBox();
+    final user = ref.watch(currentUserProvider);
+    if (user == null) return const LoadingWidget();
 
-        final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
+    final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
-        return dataAsync.when(
-          loading: () => const LoadingWidget(message: 'Loading dashboard...'),
-          error: (e, stack) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(PhosphorIcons.warningCircle(), size: 48, color: AppColors.danger),
-                  const SizedBox(height: 16),
-                  Text('Error: $e', style: const TextStyle(color: AppColors.danger), textAlign: TextAlign.center),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          data: (data) => _DashboardView(data: data),
-        );
-      },
+    return dataAsync.when(
+      skipLoadingOnReload: true,
+      loading: () => const LoadingWidget(message: 'Loading dashboard...'),
+      error: (e, stack) => Center(child: Text('Error: $e')),
+      data: (data) => _DashboardView(data: data),
     );
   }
 }
@@ -182,77 +156,181 @@ class _DashboardView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashboardDataStreamProvider(ref.read(authServiceProvider).currentUser!.uid));
       },
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header with Brand Blue Greeting
-            RichText(
-              text: TextSpan(
-                style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
-                children: [
-                  const TextSpan(
-                    text: 'Good Afternoon, ',
-                    style: TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                RichText(
+                  text: TextSpan(
+                    style: const TextStyle(fontSize: 26, letterSpacing: -0.5),
+                    children: [
+                      const TextSpan(
+                        text: 'Hello, ',
+                        style: TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                      ),
+                      TextSpan(
+                        text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
+                        style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
+                      ),
+                    ],
                   ),
-                  TextSpan(
-                    text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                    style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
-                  ),
-                ],
-              ),
+                ),
+                if (isWeb) _TimeRangeSelector(),
+              ],
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 32),
             
             _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
             const SizedBox(height: 32),
 
-            const _SectionHeader(title: 'Log Income & Expenses', actionLabel: '', onAction: null),
-            const SizedBox(height: 12),
-            SmartAiInput(currency: data.currency),
-            const SizedBox(height: 40),
-
-            const _SectionHeader(title: 'Expense Breakdown', actionLabel: '', onAction: null),
-            const SizedBox(height: 12),
-            DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
-            const SizedBox(height: 40),
-
-            _SectionHeader(title: 'Recent Activity', actionLabel: 'View All', onAction: () => context.push('/transactions')),
-            const SizedBox(height: 16),
-            
-            if (data.transactions.isEmpty)
-              _EmptyDashboardState(message: 'No transactions yet', icon: PhosphorIcons.ghost())
+            if (isWeb)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
+                        const SizedBox(height: 16),
+                        SmartAiInput(currency: data.currency),
+                        const SizedBox(height: 40),
+                        _RecentActivitySection(data: data),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 32),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
+                        const SizedBox(height: 16),
+                        DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+                        const SizedBox(height: 40),
+                        _GoalsSection(data: data),
+                      ],
+                    ),
+                  ),
+                ],
+              )
             else
-              ...data.transactions.take(5).map((tx) => _TransactionItem(tx: tx, currency: data.currency)),
-              
-            const SizedBox(height: 40),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
+                  const SizedBox(height: 16),
+                  SmartAiInput(currency: data.currency),
+                  const SizedBox(height: 40),
+                  const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
+                  const SizedBox(height: 16),
+                  DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+                  const SizedBox(height: 40),
+                  _RecentActivitySection(data: data),
+                  const SizedBox(height: 40),
+                  _GoalsSection(data: data),
+                ],
+              ),
             
-            _SectionHeader(title: 'Savings Goals', actionLabel: 'View All', onAction: () => context.push('/goals')),
-            const SizedBox(height: 16),
-            
-            if (data.goals.isEmpty)
-              _EmptyDashboardState(message: 'Set your first goal!', icon: PhosphorIcons.target())
-            else
-              ...data.goals.take(3).map((goal) => _GoalCard(goal: goal, currency: data.currency)),
-            
-            const SizedBox(height: 120),
+            const SizedBox(height: 100),
           ],
         ),
       ),
     );
   }
+}
 
-  String _getGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Morning';
-    if (hour < 17) return 'Afternoon';
-    return 'Evening';
+class _TimeRangeSelector extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final range = ref.watch(timeRangeProvider);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withOpacity(0.5)),
+      ),
+      child: Row(
+        children: TimeRange.values.map((r) {
+          final isSelected = range == r;
+          return GestureDetector(
+            onTap: () => ref.read(timeRangeProvider.notifier).state = r,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.primaryColor : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                r == TimeRange.week ? 'Weekly' : r == TimeRange.month ? 'Monthly' : 'All Time',
+                style: TextStyle(
+                  color: isSelected ? Colors.white : AppColors.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _RecentActivitySection extends StatelessWidget {
+  final DashboardData data;
+  const _RecentActivitySection({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(title: 'Recent Activity', actionLabel: 'View All', onAction: () => context.push('/transactions')),
+        const SizedBox(height: 16),
+        if (data.transactions.isEmpty)
+          _EmptyDashboardState(message: 'No transactions yet', icon: PhosphorIcons.ghost())
+        else
+          ...data.transactions.take(5).map((tx) => _TransactionItem(tx: tx, currency: data.currency)),
+      ],
+    );
+  }
+}
+
+class _GoalsSection extends StatelessWidget {
+  final DashboardData data;
+  const _GoalsSection({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(title: 'Savings Goals', actionLabel: 'View All', onAction: () => context.push('/goals')),
+        const SizedBox(height: 16),
+        if (data.goals.isEmpty)
+          _EmptyDashboardState(message: 'Set your first goal!', icon: PhosphorIcons.target())
+        else
+          ...data.goals.take(3).map((goal) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: GoalCard(goal: goal, currency: data.currency, compact: true),
+          )),
+      ],
+    );
   }
 }
 
@@ -320,17 +398,18 @@ class _TotalBalanceCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final range = ref.watch(timeRangeProvider);
+    final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isWeb ? 32 : 24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(32),
         border: Border.all(color: Colors.white.withOpacity(0.05)),
         boxShadow: [
           BoxShadow(
@@ -346,29 +425,30 @@ class _TotalBalanceCard extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Total Net Balance',
-                  style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-              _TimeRangeDropdown(
-                current: range,
-                onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
-              ),
+              const Text('NET BALANCE',
+                  style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+              if (!isWeb)
+                _TimeRangeDropdown(
+                  current: range,
+                  onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
+                ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(Formatters.compactCurrency(balance, currencyCode: currency),
-              style: const TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: -1)),
-          const SizedBox(height: 24),
+              style: TextStyle(color: Colors.white, fontSize: isWeb ? 48 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5)),
+          const SizedBox(height: 32),
           Row(
             children: [
               _MiniStat(
-                label: range == TimeRange.all ? 'Total Income' : '${_rangeLabel(range)} Income', 
+                label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME', 
                 amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)
               ),
-              const SizedBox(width: 20),
-              Container(width: 1, height: 24, color: Colors.white.withOpacity(0.1)),
-              const SizedBox(width: 20),
+              const SizedBox(width: 32),
+              Container(width: 1, height: 32, color: Colors.white.withOpacity(0.1)),
+              const SizedBox(width: 32),
               _MiniStat(
-                label: range == TimeRange.all ? 'Total Spent' : '${_rangeLabel(range)} Spent', 
+                label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT', 
                 amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)
               ),
             ],
@@ -471,14 +551,14 @@ class _MiniStat extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, color: color, size: 14),
-        const SizedBox(width: 8),
+        Icon(icon, color: color, size: 16),
+        const SizedBox(width: 12),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
             Text(Formatters.compactCurrency(amount, currencyCode: currency),
-                style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w800)),
+                style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w900)),
           ],
         ),
       ],
@@ -497,25 +577,25 @@ class _TransactionItem extends StatelessWidget {
     final color = isIncome ? AppColors.income : AppColors.expense;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.border.withOpacity(0.2)),
       ),
       child: Row(
         children: [
           Container(
-            width: 44, height: 44,
+            width: 48, height: 48,
             decoration: BoxDecoration(
               color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(
               isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown(),
               color: color,
-              size: 20,
+              size: 22,
             ),
           ),
           const SizedBox(width: 16),
@@ -524,9 +604,9 @@ class _TransactionItem extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textMain)),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textMain)),
                 const SizedBox(height: 2),
-                Text(tx.category, style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                Text(tx.category, style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -536,10 +616,10 @@ class _TransactionItem extends StatelessWidget {
               Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
                 style: TextStyle(
                   color: color,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 17,
                 )),
-              Text(_formatDate(tx.date), style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+              Text(_formatDate(tx.date), style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
             ],
           ),
         ],
@@ -554,50 +634,5 @@ class _TransactionItem extends StatelessWidget {
       return 'Today';
     }
     return '${date.day}/${date.month}';
-  }
-}
-
-class _GoalCard extends StatelessWidget {
-  final Goal goal;
-  final String currency;
-  const _GoalCard({required this.goal, required this.currency});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border.withOpacity(0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(goal.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.textMain)),
-              Text('${(goal.progress * 100).toInt()}%',
-                style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w800, fontSize: 14)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text('${Formatters.compactCurrency(goal.currentSaved, currencyCode: currency)} / ${Formatters.compactCurrency(goal.targetAmount, currencyCode: currency)}',
-            style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: goal.progress,
-              backgroundColor: AppColors.bgElevated,
-              valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
-              minHeight: 8,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

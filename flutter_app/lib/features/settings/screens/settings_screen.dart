@@ -1,19 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-import 'dart:io';
+// import 'dart:io'; // REMOVED for Web compatibility
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/services/secure_storage_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
-import '../../workspace/widgets/invite_modal.dart';
+import '../../workspace_v2/widgets/invite_modal_v2.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/providers/invite_provider.dart';
+import '../../activity_logs/screens/activity_logs_screen.dart';
 import '../../transactions/models/category_type.dart';
 import '../../transactions/providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -35,6 +40,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   String _currency = 'INR';
   String _language = 'en';
   bool _budgetAlerts = true;
+  bool _smartAdvisor = false;
   double _monthlySavingsGoal = 0;
   double _monthlyEarningGoal = 0;
   String? _photoURL;
@@ -52,19 +58,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    final prefs = await SharedPreferences.getInstance();
+    final secureStorage = ref.read(secureStorageServiceProvider);
     final firestore = ref.read(firestoreServiceProvider);
     
     try {
       final doc = await firestore.userDoc(user.uid).get();
       final data = doc.data() ?? {};
+      final apiKey = await secureStorage.read('gemini_api_key') ?? '';
 
       setState(() {
         _nameController.text = data['displayName'] as String? ?? user.displayName ?? '';
-        _apiKeyController.text = prefs.getString('gemini_api_key') ?? '';
+        _apiKeyController.text = apiKey;
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
+        _smartAdvisor = data['smartAdvisor'] as bool? ?? false;
         _monthlySavingsGoal = (data['monthlySavingsGoal'] as num?)?.toDouble() ?? 0;
         _monthlyEarningGoal = (data['monthlyEarningGoal'] as num?)?.toDouble() ?? 0;
         _photoURL = data['photoURL'] as String?;
@@ -93,34 +101,165 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     if (user == null) return;
 
     try {
-      await ref.read(firestoreServiceProvider).userDoc(user.uid).update(updates);
       if (updates.containsKey('displayName')) {
-        await auth_api.FirebaseAuth.instance.currentUser?.updateDisplayName(updates['displayName']);
+        final newName = updates['displayName'] as String;
+        final success = await _tryUpdateName(newName);
+        if (!success) return; // name update was blocked or cancelled
+      }
+      
+      // Remove displayName from standard updates since we handled it
+      final otherUpdates = Map<String, dynamic>.from(updates)..remove('displayName');
+      if (otherUpdates.isNotEmpty) {
+        await ref.read(firestoreServiceProvider).userDoc(user.uid).update(otherUpdates);
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Update failed: $e')));
     }
   }
 
+  Future<bool> _tryUpdateName(String newName) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return false;
+    
+    // 0. Name validation
+    if (newName.trim().length < 2) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Name must be at least 2 characters long.'),
+          backgroundColor: AppColors.danger,
+        ));
+      }
+      return false;
+    }
+    final reservedNames = ['admin', 'system', 'owner', 'support', 'moderator'];
+    if (reservedNames.contains(newName.trim().toLowerCase())) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('This name is reserved and cannot be used.'),
+          backgroundColor: AppColors.danger,
+        ));
+      }
+      return false;
+    }
+
+    final firestore = ref.read(firestoreServiceProvider);
+
+    final userDoc = await firestore.userDoc(user.uid).get();
+    final data = userDoc.data() ?? {};
+    final currentName = data['displayName'] as String? ?? '';
+    if (currentName == newName) return true;
+
+    // 1. 30-day check
+    final lastNameChangeAt = data['lastNameChangeAt'] as int? ?? 0;
+    final lastChange = DateTime.fromMillisecondsSinceEpoch(lastNameChangeAt);
+    if (DateTime.now().difference(lastChange).inDays < 30) {
+      final daysLeft = 30 - DateTime.now().difference(lastChange).inDays;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Name changes are locked for 30 days. You can change it in $daysLeft days.'),
+          backgroundColor: AppColors.danger,
+        ));
+      }
+      return false;
+    }
+
+    // 2. Uniqueness check across workspaces
+    final workspaceIds = <String>{};
+    if (data['workspaces'] != null) {
+      for (final id in data['workspaces'] as List) workspaceIds.add(id as String);
+    }
+    if (data['acceptedWorkspaceInvites'] != null) {
+      for (final id in data['acceptedWorkspaceInvites'] as List) workspaceIds.add(id as String);
+    }
+    workspaceIds.add(user.uid);
+
+    for (final wsId in workspaceIds) {
+      final wsDoc = await firestore.workspaces.doc(wsId).get();
+      if (!wsDoc.exists) continue;
+      final wsData = wsDoc.data() as Map<String, dynamic>?;
+      final members = wsData?['members'] as Map<String, dynamic>? ?? {};
+      for (final entry in members.entries) {
+        if (entry.key != user.uid) {
+          final memberName = entry.value['displayName'] as String? ?? '';
+          if (memberName.trim().toLowerCase() == newName.toLowerCase()) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('This name is too similar to another member in your workspace.'),
+                backgroundColor: AppColors.warning,
+              ));
+            }
+            return false;
+          }
+        }
+      }
+    }
+
+    // 3. Confirmation Dialog
+    bool confirm = false;
+    if (mounted) {
+      confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Confirm Name Change', style: TextStyle(color: AppColors.textMain)),
+          content: const Text('Are you sure you want to change your name? You will NOT be able to change it again for the next 30 days.', style: TextStyle(color: AppColors.textMuted)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Change Name', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ) ?? false;
+    }
+    
+    if (!confirm) return false;
+
+    // 4. Update using FirestoreService
+    await firestore.updateUserName(user.uid, newName);
+    await auth_api.FirebaseAuth.instance.currentUser?.updateDisplayName(newName);
+    
+    return true;
+  }
+
   Future<void> _saveAllSettings() async {
     setState(() => _isSaving = true);
     final user = ref.read(currentUserProvider);
-    if (user == null) return;
+    if (user == null) {
+      setState(() => _isSaving = false);
+      return;
+    }
 
     final firestore = ref.read(firestoreServiceProvider);
     final prefs = await SharedPreferences.getInstance();
 
     try {
+      final newName = _nameController.text.trim();
+      final success = await _tryUpdateName(newName);
+      
+      if (!success) {
+        // Name update failed or was cancelled, we can choose to save other settings or abort.
+        // Let's reset the name controller to the actual name and continue saving others.
+        final userDoc = await firestore.userDoc(user.uid).get();
+        _nameController.text = userDoc.data()?['displayName'] as String? ?? '';
+      }
+
       await firestore.userDoc(user.uid).update({
-        'displayName': _nameController.text.trim(),
         'currency': _currency,
         'language': _language,
         'budgetAlerts': _budgetAlerts,
+        'smartAdvisor': _smartAdvisor,
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
       });
 
-      await prefs.setString('gemini_api_key', _apiKeyController.text.trim());
+      final secureStorage = ref.read(secureStorageServiceProvider);
+      await secureStorage.write('gemini_api_key', _apiKeyController.text.trim());
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -186,10 +325,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
             currency: _currency,
             language: _language,
             budgetAlerts: _budgetAlerts,
+            smartAdvisor: _smartAdvisor,
             apiKeyController: _apiKeyController,
             onCurrencyChanged: (v) => setState(() => _currency = v!),
             onLanguageChanged: (v) => setState(() => _language = v!),
             onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
+            onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
             onSave: _saveAllSettings,
             isSaving: _isSaving,
           ),
@@ -259,6 +400,8 @@ class _ProfileTab extends StatelessWidget {
             label: 'Display Name',
             icon: PhosphorIcons.user(),
           ),
+          const SizedBox(height: 8),
+          _buildPlanBadge(user?.uid),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(16),
@@ -323,9 +466,13 @@ class _ProfileTab extends StatelessWidget {
   Widget _buildTextField({required TextEditingController controller, required String label, required IconData icon}) {
     return TextFormField(
       controller: controller,
+      maxLength: 30,
+      keyboardType: TextInputType.name,
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
       style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         labelText: label,
+        counterText: "",
         prefixIcon: Icon(icon, color: AppColors.textMuted, size: 20),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
         filled: true,
@@ -333,16 +480,70 @@ class _ProfileTab extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildPlanBadge(String? uid) {
+    if (uid == null) return const SizedBox.shrink();
+    
+    return Consumer(
+      builder: (context, ref, _) {
+        return StreamBuilder<DocumentSnapshot>(
+          stream: ref.read(firestoreServiceProvider).userDoc(uid).snapshots(),
+          builder: (context, snapshot) {
+            final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+            final tier = (data['tier'] ?? 'free').toString().toLowerCase();
+            
+            Color badgeColor;
+            String label;
+            IconData icon;
+
+            if (tier == 'pro') {
+              badgeColor = const Color(0xFF8B5CF6); // Purple
+              label = 'PRO PLAN';
+              icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
+            } else if (tier == 'premium') {
+              badgeColor = AppColors.success;
+              label = 'PREMIUM';
+              icon = PhosphorIcons.sketchLogo(PhosphorIconsStyle.fill);
+            } else {
+              badgeColor = AppColors.textMuted;
+              label = 'FREE PLAN';
+              icon = PhosphorIcons.user();
+            }
+
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: badgeColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(100),
+                border: Border.all(color: badgeColor.withOpacity(0.3)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, color: badgeColor, size: 14),
+                  const SizedBox(width: 6),
+                  Text(label, 
+                    style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
-class _PreferencesTab extends StatelessWidget {
+class _PreferencesTab extends ConsumerWidget {
   final String currency;
   final String language;
   final bool budgetAlerts;
+  final bool smartAdvisor;
   final TextEditingController apiKeyController;
   final ValueChanged<String?> onCurrencyChanged;
   final ValueChanged<String?> onLanguageChanged;
   final ValueChanged<bool> onBudgetAlertsChanged;
+  final ValueChanged<bool> onSmartAdvisorChanged;
   final VoidCallback onSave;
   final bool isSaving;
 
@@ -350,86 +551,148 @@ class _PreferencesTab extends StatelessWidget {
     required this.currency,
     required this.language,
     required this.budgetAlerts,
+    required this.smartAdvisor,
     required this.apiKeyController,
     required this.onCurrencyChanged,
     required this.onLanguageChanged,
     required this.onBudgetAlertsChanged,
+    required this.onSmartAdvisorChanged,
     required this.onSave,
     required this.isSaving,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-          const SizedBox(height: 16),
-          _buildDropdown(
-            label: 'Primary Currency',
-            value: currency,
-            icon: PhosphorIcons.currencyDollar(),
-            items: AppConstants.currencies.map((c) => DropdownMenuItem(
-              value: c,
-              child: Text('${AppConstants.currencySymbols[c] ?? c} - $c'),
-            )).toList(),
-            onChanged: onCurrencyChanged,
-          ),
-          const SizedBox(height: 16),
-          _buildDropdown(
-            label: 'App Language',
-            value: language,
-            icon: PhosphorIcons.translate(),
-            items: AppConstants.languages.map((l) => DropdownMenuItem(
-              value: l,
-              child: Text(AppConstants.languageNames[l] ?? l),
-            )).toList(),
-            onChanged: onLanguageChanged,
-          ),
-          const SizedBox(height: 24),
-          const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: apiKeyController,
-            obscureText: true,
-            style: const TextStyle(color: AppColors.textMain),
-            decoration: InputDecoration(
-              labelText: 'Gemini API Key',
-              prefixIcon: Icon(PhosphorIcons.key(), color: AppColors.textMuted),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-              filled: true,
-              fillColor: AppColors.surface,
-              hintText: 'Enter your API key...',
-            ),
-          ),
-          const SizedBox(height: 24),
-          SwitchListTile(
-            title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
-            subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
-            value: budgetAlerts,
-            onChanged: onBudgetAlertsChanged,
-            activeColor: AppColors.primaryColor,
-            contentPadding: EdgeInsets.zero,
-          ),
-          const SizedBox(height: 40),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: isSaving ? null : onSave,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryColor,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance.collection('users').doc(user?.uid).snapshots(),
+      builder: (context, snapshot) {
+        final userData = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+        final tier = userData['tier'] ?? 'free';
+        final isPremium = tier == 'premium' || tier == 'pro';
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+              const SizedBox(height: 16),
+              _buildDropdown(
+                label: 'Primary Currency',
+                value: currency,
+                icon: PhosphorIcons.currencyDollar(),
+                items: AppConstants.currencies.map((c) => DropdownMenuItem(
+                  value: c,
+                  child: Text('${AppConstants.currencySymbols[c] ?? c} - $c'),
+                )).toList(),
+                onChanged: onCurrencyChanged,
               ),
-              child: isSaving 
-                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : const Text('Save Preferences', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
+              const SizedBox(height: 16),
+              _buildDropdown(
+                label: 'App Language',
+                value: language,
+                icon: PhosphorIcons.translate(),
+                items: AppConstants.languages.map((l) => DropdownMenuItem(
+                  value: l,
+                  child: Text(AppConstants.languageNames[l] ?? l),
+                )).toList(),
+                onChanged: onLanguageChanged,
+              ),
+              const SizedBox(height: 24),
+              const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+              const SizedBox(height: 8),
+              if (tier != 'pro')
+                GestureDetector(
+                  onTap: () => context.push('/premium'),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.purple.withOpacity(0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.purple, size: 18),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text('Unlimited AI is a PRO feature. Upgrade to use your own Gemini API key and remove all limits.',
+                            style: TextStyle(color: Colors.purple, fontSize: 11, fontWeight: FontWeight.bold)),
+                        ),
+                        Icon(PhosphorIcons.caretRight(), color: Colors.purple, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Opacity(
+                opacity: tier == 'pro' ? 1.0 : 0.4,
+                child: TextFormField(
+                  controller: apiKeyController,
+                  obscureText: true,
+                  enabled: tier == 'pro',
+                  style: const TextStyle(color: AppColors.textMain),
+                  decoration: InputDecoration(
+                    labelText: 'Enter your AI API Key',
+                    prefixIcon: Icon(PhosphorIcons.key(), color: tier == 'pro' ? AppColors.primaryColor : AppColors.textMuted),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                    filled: true,
+                    fillColor: AppColors.surface,
+                    hintText: tier == 'pro' ? 'Paste your Gemini API key here' : 'Locked Feature',
+                    suffixIcon: tier != 'pro' ? Icon(PhosphorIcons.lockKey(), size: 16) : null,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              SwitchListTile(
+                title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
+                value: budgetAlerts,
+                onChanged: onBudgetAlertsChanged,
+                activeColor: AppColors.primaryColor,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 12),
+              Opacity(
+                opacity: isPremium ? 1.0 : 0.5,
+                child: SwitchListTile(
+                  title: Row(
+                    children: [
+                      const Text('Smart AI Advisor', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                      if (!isPremium) ...[
+                        const SizedBox(width: 8),
+                        Icon(PhosphorIcons.lockKey(PhosphorIconsStyle.fill), size: 14, color: AppColors.warning),
+                      ],
+                    ],
+                  ),
+                  subtitle: const Text('Get advanced goal analysis and deal suggestions (Premium only)', style: TextStyle(fontSize: 11)),
+                  value: isPremium && smartAdvisor,
+                  onChanged: isPremium ? onSmartAdvisorChanged : null,
+                  activeColor: AppColors.primaryColor,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              const SizedBox(height: 40),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: isSaving ? null : onSave,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: isSaving 
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Text('Save Preferences', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      }
     );
   }
 
@@ -460,78 +723,120 @@ class _WorkspaceTab extends ConsumerWidget {
     final activeWs = workspaceState.activeWorkspace;
     final user = ref.watch(currentUserProvider);
 
-    if (workspaceState.loading) return const Center(child: CircularProgressIndicator());
-    if (activeWs == null) return const Center(child: Text('No active workspace found', style: TextStyle(color: AppColors.textMuted)));
+    if (workspaceState.loading) {
+      return const Center(child: CircularProgressIndicator(color: AppColors.primaryColor));
+    }
 
-    // Corrected check for Owner/Admin/Editor status
-    final currentMember = activeWs.members[user?.uid];
-    final userRole = currentMember?.role ?? 'viewer';
+    if (activeWs == null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(PhosphorIcons.warningCircle(), size: 48, color: AppColors.textMuted),
+            const SizedBox(height: 16),
+            const Text('No active workspace found', style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: () => ref.read(workspaceProvider.notifier).refresh(),
+              icon: Icon(PhosphorIcons.arrowClockwise()),
+              label: const Text('Refresh Data'),
+            ),
+          ],
+        ),
+      );
+    }
+
     final isOwner = activeWs.ownerId == user?.uid;
+    final currentMember = user != null ? activeWs.members[user.uid] : null;
+    final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
+    final canInvite = ref.watch(canInviteMoreProvider);
     final isAdmin = isOwner || userRole == 'admin';
-    final canInvite = isOwner || userRole == 'admin' || userRole == 'editor';
+    final isWeb = MediaQuery.of(context).size.width > 900;
+    
+    // Safety check for ID
+    final workspaceId = activeWs.id;
+    if (workspaceId == null) {
+       return const Center(child: Text("Workspace error: Missing ID"));
+    }
+    
+    final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return RefreshIndicator(
+      onRefresh: () => ref.read(workspaceProvider.notifier).refresh(),
+      child: ListView(
+        padding: const EdgeInsets.all(24),
         children: [
           // Elegant Workspace Card
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(isWeb ? 32 : 24),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Colors.white.withOpacity(0.05)),
+              borderRadius: BorderRadius.circular(32),
               boxShadow: [
                 BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10)),
               ],
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
-                      child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24),
-                    ),
-                    if (canInvite)
-                      ElevatedButton.icon(
-                        onPressed: () => _showInviteModal(context, ref, activeWs.id!, activeWs.name),
-                        icon: Icon(PhosphorIcons.userPlus(), size: 16),
-                        label: const Text('Invite Member', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          elevation: 0,
+                Container(
+                  padding: EdgeInsets.all(isWeb ? 16 : 10),
+                  decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.15), borderRadius: BorderRadius.circular(16)),
+                  child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: isWeb ? 32 : 24),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, activeWs) : null,
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(activeWs.name,
+                                style: TextStyle(color: Colors.white, fontSize: isWeb ? 28 : 22, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
+                            ),
+                            if (isAdmin) ...[
+                              const SizedBox(width: 8),
+                              Icon(PhosphorIcons.pencilSimple(), color: Colors.white.withOpacity(0.5), size: 16),
+                            ],
+                          ],
                         ),
                       ),
-                  ],
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
+                            child: Text(isOwner ? 'OWNER' : userRole.toUpperCase(),
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                          ),
+                          const SizedBox(width: 12),
+                          Text('${activeWs.members.length} members', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 24),
-                Text(activeWs.name, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                      child: Text(isOwner ? 'WORKSPACE OWNER' : userRole.toUpperCase(), 
-                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                if (isAdmin)
+                  ElevatedButton.icon(
+                    onPressed: () => _showInviteModal(context, ref, workspaceId, activeWs.name),
+                    icon: Icon(PhosphorIcons.userPlus(), size: 18),
+                    label: const Text('Invite Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                    const SizedBox(width: 8),
-                    Text('${activeWs.members.length} members active', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 11, fontWeight: FontWeight.w500)),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),
@@ -543,7 +848,7 @@ class _WorkspaceTab extends ConsumerWidget {
               const Text('Team Management', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
               if (!isOwner)
                 TextButton.icon(
-                  onPressed: () => _leaveWorkspace(context, ref, activeWs.id!, activeWs.name),
+                  onPressed: () => _leaveWorkspace(context, ref, workspaceId, activeWs.name),
                   icon: Icon(PhosphorIcons.signOut(), size: 16),
                   label: const Text('Leave Space', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
                   style: TextButton.styleFrom(foregroundColor: AppColors.danger),
@@ -556,6 +861,18 @@ class _WorkspaceTab extends ConsumerWidget {
             final member = entry.value;
             final isTargetOwner = entry.key == activeWs.ownerId;
             final isSelf = entry.key == user?.uid;
+            
+            String initials = 'U';
+            try {
+              if (member.displayName != null && member.displayName!.trim().isNotEmpty) {
+                initials = member.displayName!.trim()[0].toUpperCase();
+              } else if (member.email.trim().isNotEmpty) {
+                initials = member.email.trim()[0].toUpperCase();
+              }
+            } catch (_) {}
+
+            final canManageThisMember = isAdmin && !isTargetOwner && !isSelf &&
+                !(userRole == 'admin' && member.role == 'admin');
 
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -565,82 +882,284 @@ class _WorkspaceTab extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: AppColors.border.withOpacity(0.2)),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: AppColors.bgElevated,
-                    child: Text(member.displayName?[0].toUpperCase() ?? member.email[0].toUpperCase(), 
-                      style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 15)),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(member.displayName ?? member.email, 
-                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15),
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                        const SizedBox(height: 2),
-                        Row(
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 22,
+                        backgroundColor: AppColors.primaryColor.withOpacity(0.1),
+                        child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 15)),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: (isTargetOwner ? AppColors.primaryColor : AppColors.bgElevated).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(isTargetOwner ? 'OWNER' : member.role.toUpperCase(), 
-                                style: TextStyle(
-                                  fontSize: 9, 
-                                  color: isTargetOwner ? AppColors.primaryColor : AppColors.textMuted, 
-                                  fontWeight: FontWeight.w900, 
-                                  letterSpacing: 0.5
-                                )),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(member.displayName ?? member.email,
+                                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                                ),
+                                if (isSelf)
+                                  Container(
+                                    margin: const EdgeInsets.only(left: 6),
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryColor.withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text('You', style: TextStyle(fontSize: 10, color: AppColors.primaryColor, fontWeight: FontWeight.w900)),
+                                  ),
+                              ],
                             ),
-                            if (isSelf) ...[
-                              const SizedBox(width: 8),
-                              const Text('• You', style: TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-                            ],
+                            if (member.displayName != null && member.email.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(member.email,
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  if (isAdmin && !isTargetOwner && !isSelf)
-                    PopupMenuButton<String>(
-                      icon: Icon(PhosphorIcons.dotsThreeVertical(), color: AppColors.textMuted),
-                      offset: const Offset(0, 40),
-                      color: AppColors.surface,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.border)),
-                      onSelected: (value) {
-                        if (value == 'remove') {
-                          _removeMember(context, ref, activeWs.id!, entry.key, member.displayName ?? member.email);
-                        } else {
-                          ref.read(workspaceProvider.notifier).updateMemberRole(activeWs.id!, entry.key, value);
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        _buildPopupItem('admin', 'Promote to Admin', PhosphorIcons.shieldStar()),
-                        _buildPopupItem('editor', 'Make Editor', PhosphorIcons.pencilCircle()),
-                        _buildPopupItem('viewer', 'Make Viewer', PhosphorIcons.eye()),
-                        const PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: 'remove', 
-                          child: Row(
-                            children: [
-                              Icon(PhosphorIcons.userMinus(), color: AppColors.danger, size: 18),
-                              const SizedBox(width: 12),
-                              const Text('Remove Member', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800, fontSize: 13)),
-                            ],
-                          )
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      // Role badge with PopupMenu for management
+                      if (canManageThisMember)
+                        PopupMenuButton<String>(
+                          color: AppColors.surface,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          offset: const Offset(0, 40),
+                          onSelected: (value) {
+                            if (value == 'remove') {
+                              _removeMember(context, ref, workspaceId, entry.key, member.displayName ?? member.email);
+                            } else {
+                              if (member.role != value) {
+                                ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, entry.key, value);
+                              }
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(
+                              value: 'admin',
+                              child: Text('Make Admin', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                            ),
+                            const PopupMenuItem(
+                              value: 'editor',
+                              child: Text('Make Editor', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                            ),
+                            const PopupMenuItem(
+                              value: 'viewer',
+                              child: Text('Make Viewer', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                            ),
+                            const PopupMenuDivider(),
+                            const PopupMenuItem(
+                              value: 'remove',
+                              child: Text('Remove Member', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700, fontSize: 13)),
+                            ),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.3),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  isTargetOwner ? 'OWNER' : member.role.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                    color: _roleColor(isTargetOwner ? 'owner' : member.role),
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(PhosphorIcons.caretDown(), size: 12, color: _roleColor(member.role).withOpacity(0.8)),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.3),
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Text(
+                            isTargetOwner ? 'OWNER' : member.role.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              color: _roleColor(isTargetOwner ? 'owner' : member.role),
+                              letterSpacing: 0.5,
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
+                    ],
+                  ),
                 ],
               ),
             );
           }),
+
+          // Pending Invitations section — visible to workspace admins and owners
+          if (isAdmin)
+            sentInvitesAsync.when(
+              loading: () => const SizedBox.shrink(),
+              error: (e, _) => const SizedBox.shrink(),
+              data: (invites) {
+                if (invites.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 32),
+                    Row(
+                      children: [
+                        const Text('Pending Invitations',
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.warning.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text('${invites.length}',
+                              style: const TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.w900)),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ...invites.map((invite) => Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppColors.warning.withOpacity(0.25)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: AppColors.warning.withOpacity(0.1),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 18),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(invite.email,
+                                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis),
+                                    Text(invite.role.toUpperCase(),
+                                        style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                                  ],
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: invite.id != null
+                                    ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!)
+                                    : null,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.danger,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                ),
+                                child: const Text('Revoke', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                              ),
+                            ],
+                          ),
+                        )),
+                  ],
+                );
+              },
+            ),
+
+        ],
+      ),
+    );
+  }
+
+  Color _roleColor(String role) {
+    switch (role) {
+      case 'owner':  return AppColors.primaryColor;
+      case 'admin':  return const Color(0xFFFF9800);
+      case 'editor': return const Color(0xFF4CAF50);
+      default:       return AppColors.textMuted;
+    }
+  }
+
+  void _showRoleChangeDialog(BuildContext context, WidgetRef ref, String workspaceId, String memberId, String currentRole) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Change Role', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.textMain)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Select a new role for this member.',
+                style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+            const SizedBox(height: 16),
+            _RoleOption(
+              role: 'admin', label: 'Admin', desc: 'Full access + can invite members',
+              isSelected: currentRole == 'admin',
+              onTap: () {
+                if (currentRole != 'admin') ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, memberId, 'admin');
+                Navigator.pop(ctx);
+              },
+            ),
+            const SizedBox(height: 8),
+            _RoleOption(
+              role: 'editor', label: 'Editor', desc: 'Can add & edit data, cannot delete',
+              isSelected: currentRole == 'editor',
+              onTap: () {
+                if (currentRole != 'editor') ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, memberId, 'editor');
+                Navigator.pop(ctx);
+              },
+            ),
+            const SizedBox(height: 8),
+            _RoleOption(
+              role: 'viewer', label: 'Viewer', desc: 'Read only access',
+              isSelected: currentRole == 'viewer',
+              onTap: () {
+                if (currentRole != 'viewer') ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, memberId, 'viewer');
+                Navigator.pop(ctx);
+              },
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+          ),
         ],
       ),
     );
@@ -664,7 +1183,43 @@ class _WorkspaceTab extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => InviteModal(workspaceId: workspaceId, workspaceName: workspaceName),
+      builder: (context) => InviteModalV2(workspaceId: workspaceId, workspaceName: workspaceName),
+    );
+  }
+
+  void _showRenameWorkspaceModal(BuildContext context, WidgetRef ref, Workspace workspace) {
+    final controller = TextEditingController(text: workspace.name);
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Rename Workspace', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 30,
+          keyboardType: TextInputType.name,
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+          style: const TextStyle(color: AppColors.textMain),
+          decoration: InputDecoration(
+            labelText: 'Workspace Name',
+            counterText: "",
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () async {
+              if (controller.text.trim().isNotEmpty) {
+                await ref.read(workspaceProvider.notifier).renameWorkspace(workspace.id!, controller.text.trim());
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
+            child: const Text('Rename', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -727,47 +1282,81 @@ class _CategoriesTab extends ConsumerWidget {
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error: $e')),
-      data: (categories) => ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Custom Categories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-              IconButton(
-                icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
-                onPressed: () => _showAddCategoryModal(context, ref),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (categories.isEmpty)
-            Center(
-              child: Column(
-                children: [
-                  const SizedBox(height: 40),
-                  const Text('No custom categories yet', style: TextStyle(color: AppColors.textMuted)),
-                  const SizedBox(height: 16),
-                  TextButton.icon(
-                    onPressed: () => _initializeDefaultCategories(ref),
-                    icon: Icon(PhosphorIcons.sparkle()),
-                    label: const Text('Load Default Categories'),
-                  ),
-                ],
-              ),
+      data: (categories) {
+        final incomeCats = categories.where((c) => c.transactionType == 'income').toList();
+        final expenseCats = categories.where((c) => c.transactionType == 'expense').toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            _buildSectionHeader(
+              context, 
+              'Income Categories', 
+              PhosphorIcons.trendUp(PhosphorIconsStyle.bold),
+              AppColors.success,
+              () => _showAddCategoryModal(context, ref, 'income'),
             ),
-          ...categories.map((cat) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(backgroundColor: Color(int.parse(cat.color.replaceAll('#', '0xFF'))), radius: 8),
-            title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textMain)),
-            subtitle: Text(cat.transactionType.toUpperCase(), style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-            trailing: IconButton(
-              icon: Icon(PhosphorIcons.trash(), size: 20, color: AppColors.textMuted),
-              onPressed: () => FirebaseFirestore.instance.collection('categoryTypes').doc(cat.id).delete(),
+            const SizedBox(height: 12),
+            if (incomeCats.isEmpty) _buildEmptyHint('No income categories yet.')
+            else ...incomeCats.map((cat) => _CategoryTile(cat: cat)),
+            
+            const SizedBox(height: 32),
+            
+            _buildSectionHeader(
+              context, 
+              'Expense Categories', 
+              PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
+              AppColors.expense,
+              () => _showAddCategoryModal(context, ref, 'expense'),
             ),
-          )),
-        ],
+            const SizedBox(height: 12),
+            if (expenseCats.isEmpty) _buildEmptyHint('No expense categories yet.')
+            else ...expenseCats.map((cat) => _CategoryTile(cat: cat)),
+
+            if (categories.isEmpty) ...[
+              const SizedBox(height: 40),
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => _initializeDefaultCategories(ref),
+                  icon: Icon(PhosphorIcons.sparkle()),
+                  label: const Text('Initialize Defaults'),
+                ),
+              ),
+            ]
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionHeader(BuildContext context, String title, IconData icon, Color color, VoidCallback onAdd) {
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+          child: Icon(icon, color: color, size: 20),
+        ),
+        const SizedBox(width: 12),
+        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+        const Spacer(),
+        IconButton(
+          onPressed: onAdd,
+          icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyHint(String message) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
       ),
+      child: Text(message, style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
     );
   }
 
@@ -777,13 +1366,13 @@ class _CategoriesTab extends ConsumerWidget {
     if (workspaceId == null) return;
 
     final defaults = [
-      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense'},
-      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense'},
-      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense'},
-      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense'},
-      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income'},
-      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income'},
-      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income'},
+      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income', 'icon': 'money'},
+      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income', 'icon': 'briefcase'},
+      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income', 'icon': 'tag'},
+      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'bag'},
+      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense', 'icon': 'gameController'},
+      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'piggyBank'},
+      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense', 'icon': 'chartLineUp'},
     ];
 
     for (final cat in defaults) {
@@ -795,10 +1384,26 @@ class _CategoriesTab extends ConsumerWidget {
     }
   }
 
-  void _showAddCategoryModal(BuildContext context, WidgetRef ref) {
+  void _showAddCategoryModal(BuildContext context, WidgetRef ref, [String initialType = 'expense']) {
     final nameController = TextEditingController();
-    String type = 'expense';
-    String color = '#3B82F6';
+    String type = initialType;
+    String color = type == 'income' ? '#10B981' : '#EF4444';
+    String selectedIcon = 'tag';
+
+    final List<Map<String, dynamic>> iconOptions = [
+      {'name': 'money', 'icon': PhosphorIcons.money()},
+      {'name': 'briefcase', 'icon': PhosphorIcons.briefcase()},
+      {'name': 'bag', 'icon': PhosphorIcons.bag()},
+      {'name': 'gameController', 'icon': PhosphorIcons.gameController()},
+      {'name': 'piggyBank', 'icon': PhosphorIcons.piggyBank()},
+      {'name': 'chartLineUp', 'icon': PhosphorIcons.chartLineUp()},
+      {'name': 'pizza', 'icon': PhosphorIcons.pizza()},
+      {'name': 'car', 'icon': PhosphorIcons.car()},
+      {'name': 'house', 'icon': PhosphorIcons.house()},
+      {'name': 'lightning', 'icon': PhosphorIcons.lightning()},
+      {'name': 'tag', 'icon': PhosphorIcons.tag()},
+      {'name': 'heart', 'icon': PhosphorIcons.heart()},
+    ];
 
     showModalBottomSheet(
       context: context,
@@ -809,30 +1414,62 @@ class _CategoriesTab extends ConsumerWidget {
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
           child: Container(
             padding: const EdgeInsets.all(24),
-            decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('New Category', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('New ${type.toUpperCase()} Category', 
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                    IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+                  ],
+                ),
                 const SizedBox(height: 24),
                 TextField(
                   controller: nameController,
+                  maxLength: 20,
+                  style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
                   decoration: InputDecoration(
                     labelText: 'Category Name',
+                    hintText: 'e.g. Coffee, Rent, Side Gig',
+                    counterText: "",
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
                   ),
                 ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  value: type,
-                  items: const [
-                    DropdownMenuItem(value: 'expense', child: Text('Expense')),
-                    DropdownMenuItem(value: 'income', child: Text('Income')),
-                  ],
-                  onChanged: (v) => setModalState(() => type = v!),
-                  decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
-                ),
                 const SizedBox(height: 24),
+                const Text('Select Icon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 60,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: iconOptions.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final item = iconOptions[index];
+                      final isSelected = selectedIcon == item['name'];
+                      return GestureDetector(
+                        onTap: () => setModalState(() => selectedIcon = item['name']),
+                        child: Container(
+                          width: 50,
+                          decoration: BoxDecoration(
+                            color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+                          ),
+                          child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 24),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 32),
                 ElevatedButton(
                   onPressed: () async {
                     if (nameController.text.isEmpty) return;
@@ -843,20 +1480,161 @@ class _CategoriesTab extends ConsumerWidget {
                       'name': nameController.text.trim(),
                       'transactionType': type,
                       'color': color,
+                      'icon': selectedIcon,
                       'userId': workspaceId,
                       'createdAt': DateTime.now().millisecondsSinceEpoch,
                     });
-                    Navigator.pop(context);
+                    if (context.mounted) Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
                     minimumSize: const Size(double.infinity, 56),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text('Create Category'),
+                  child: const Text('Create Category', style: TextStyle(fontWeight: FontWeight.w900)),
                 ),
+                const SizedBox(height: 16),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  final CategoryType cat;
+  const _CategoryTile({required this.cat});
+
+  IconData _getIcon(String? iconName) {
+    switch (iconName) {
+      case 'money': return PhosphorIcons.money();
+      case 'briefcase': return PhosphorIcons.briefcase();
+      case 'bag': return PhosphorIcons.bag();
+      case 'gameController': return PhosphorIcons.gameController();
+      case 'piggyBank': return PhosphorIcons.piggyBank();
+      case 'chartLineUp': return PhosphorIcons.chartLineUp();
+      case 'pizza': return PhosphorIcons.pizza();
+      case 'car': return PhosphorIcons.car();
+      case 'house': return PhosphorIcons.house();
+      case 'lightning': return PhosphorIcons.lightning();
+      case 'heart': return PhosphorIcons.heart();
+      default: return PhosphorIcons.tag();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+          child: Icon(_getIcon(cat.icon), color: color, size: 22),
+        ),
+        title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15)),
+        subtitle: Text(cat.transactionType.toUpperCase(), 
+          style: TextStyle(fontSize: 10, color: color.withOpacity(0.8), fontWeight: FontWeight.w900, letterSpacing: 1)),
+        trailing: IconButton(
+          icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.textMuted.withOpacity(0.5)),
+          onPressed: () => _confirmDelete(context),
+        ),
+      ),
+    );
+  }
+
+  void _confirmDelete(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Delete Category?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: Text('Are you sure you want to delete "${cat.name}"?', style: const TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true), 
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete')
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      FirebaseFirestore.instance.collection('categoryTypes').doc(cat.id).delete();
+    }
+  }
+}
+
+class _RoleOption extends StatelessWidget {
+  final String role;
+  final String label;
+  final String desc;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _RoleOption({
+    required this.role,
+    required this.label,
+    required this.desc,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = role == 'admin'
+        ? const Color(0xFFFF9800)
+        : role == 'editor'
+            ? const Color(0xFF4CAF50)
+            : AppColors.textMuted;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: isSelected ? color.withOpacity(0.08) : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected ? color : AppColors.border.withOpacity(0.3),
+            width: 1.5,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: isSelected ? color : AppColors.textMain,
+                          fontSize: 14)),
+                  Text(desc,
+                      style: const TextStyle(
+                          fontSize: 11, color: AppColors.textMuted)),
+                ],
+              ),
+            ),
+            if (isSelected)
+              Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill),
+                  color: color, size: 20),
+          ],
         ),
       ),
     );

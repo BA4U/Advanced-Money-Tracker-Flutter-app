@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
@@ -79,12 +80,13 @@ class _InviteModalState extends ConsumerState<InviteModal> {
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Center(
               child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.border.withOpacity(0.5), borderRadius: BorderRadius.circular(2))),
             ),
@@ -98,10 +100,12 @@ class _InviteModalState extends ConsumerState<InviteModal> {
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               autofocus: true,
+              maxLength: 50,
               style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
               decoration: InputDecoration(
                 labelText: 'Email Address',
                 hintText: 'user@example.com',
+                counterText: "",
                 prefixIcon: Icon(PhosphorIcons.envelope(), color: AppColors.primaryColor),
               ),
               validator: (v) => (v == null || !v.contains('@')) ? 'Please enter a valid email' : null,
@@ -142,8 +146,9 @@ class _InviteModalState extends ConsumerState<InviteModal> {
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }
 
 class _RoleOption extends StatelessWidget {

@@ -1,7 +1,7 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/constants/app_constants.dart';
@@ -9,17 +9,47 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
 import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
+import '../../features/workspace_v2/providers/navigation_provider.dart';
+import '../../features/workspace_v2/providers/notification_provider.dart';
+import '../../features/workspace_v2/providers/permissions_provider.dart';
+import '../../features/workspace_v2/utils/rbac_helper.dart';
+import '../../features/workspace_v2/widgets/notification_panel.dart';
+import '../../core/services/firestore_service.dart';
+import '../../features/premium/widgets/glowing_premium_button.dart';
 
-class AppScaffold extends ConsumerWidget {
+class AppScaffold extends ConsumerStatefulWidget {
   final Widget child;
   const AppScaffold({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isMobile = MediaQuery.of(context).size.width <= 768;
+  ConsumerState<AppScaffold> createState() => _AppScaffoldState();
+}
+
+class _AppScaffoldState extends ConsumerState<AppScaffold> {
+  @override
+  void initState() {
+    super.initState();
+    _initUser();
+  }
+
+  void _initUser() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final user = ref.read(currentUserProvider);
+      if (user != null) {
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final isMobile = size.width <= 768;
+    final isDesktop = size.width > 1200;
     final location = GoRouterState.of(context).uri.toString();
 
     return Scaffold(
+      backgroundColor: AppColors.bgDeep,
       drawer: isMobile ? const Drawer(child: _Sidebar(isDrawer: true)) : null,
       body: SafeArea(
         child: Row(
@@ -29,7 +59,16 @@ class AppScaffold extends ConsumerWidget {
               child: Column(
                 children: [
                   const _TopBar(),
-                  Expanded(child: child),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+                        ),
+                        child: widget.child,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -41,12 +80,13 @@ class AppScaffold extends ConsumerWidget {
   }
 }
 
-class _BottomNav extends StatelessWidget {
+class _BottomNav extends ConsumerWidget {
   final String location;
   const _BottomNav({required this.location});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final perms = ref.watch(workspacePermissionsProvider);
     final navItems = [
       _NavItemData(PhosphorIcons.house(), 'Home', '/'),
       _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Txns', '/transactions'),
@@ -56,21 +96,23 @@ class _BottomNav extends StatelessWidget {
     ];
 
     return Container(
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: AppColors.surface,
-        border: const Border(top: BorderSide(color: AppColors.border, width: 0.5)),
+        border: Border(top: BorderSide(color: AppColors.border, width: 0.5)),
       ),
       child: BottomNavigationBar(
         currentIndex: _getCurrentIndex(location),
         onTap: (index) {
           final item = navItems[index];
           if (item.label == 'Add') {
-            showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.transparent,
-              builder: (context) => const TransactionModal(),
-            );
+            if (RbacHelper.canCreateTransactions(perms)) {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (context) => const TransactionModal(),
+              );
+            }
           } else if (item.route == null) {
             Scaffold.of(context).openDrawer();
           } else {
@@ -121,11 +163,11 @@ class _Sidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.toString();
-    final navItems = _sidebarNavItems;
+    final navItems = ref.watch(filteredNavItemsProvider);
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 240,
+      width: isDrawer ? null : 300,
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border)),
@@ -133,34 +175,31 @@ class _Sidebar extends ConsumerWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
             child: Column(
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 40, height: 40,
+                      width: 48, height: 48,
                       decoration: BoxDecoration(
                         color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                         boxShadow: [
-                          BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4)),
+                          BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 16, offset: const Offset(0, 4)),
                         ],
                       ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 24),
+                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 28),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 16),
                     const Expanded(
-                      child: Text('Money Tracker',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+                      child: Text('Advanced\nMoney Tracker',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, height: 1.1, letterSpacing: -0.5)),
                     ),
                   ],
                 ),
                 if (user != null) ...[
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 40),
                   const WorkspaceSwitcher(),
                 ],
               ],
@@ -168,38 +207,41 @@ class _Sidebar extends ConsumerWidget {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-              children: navItems.map((item) {
-                final route = item.route;
-                final isActive = location == route || (route != null && route != '/' && location.startsWith(route));
-                return _NavItem(
-                  icon: item.icon,
-                  label: item.label,
-                  isActive: isActive,
-                  onTap: () {
-                    if (isDrawer) Navigator.pop(context);
-                    if (route != null) context.go(route);
-                  },
-                );
-              }).toList(),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              children: [
+                ...navItems.map((item) {
+                  final route = item.route;
+                  final isActive = location == route || (route != null && route != '/' && location.startsWith(route));
+                  return _NavItem(
+                    icon: item.icon,
+                    label: item.label,
+                    isActive: isActive,
+                    onTap: () {
+                      if (isDrawer) Navigator.pop(context);
+                      if (route != null) context.go(route);
+                    },
+                  );
+                }),
+                const SizedBox(height: 32),
+                const GlowingPremiumButton(),
+                const SizedBox(height: 40),
+              ],
             ),
           ),
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(24),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: AppColors.border, width: 0.5)),
             ),
             child: Column(
               children: [
-                Text('v${AppConstants.appVersion}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
-                const SizedBox(height: 16),
                 InkWell(
                   onTap: () async => await ref.read(authServiceProvider).signOut(),
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     decoration: BoxDecoration(
-                      color: AppColors.danger.withOpacity(0.1),
+                      color: AppColors.danger.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -207,11 +249,13 @@ class _Sidebar extends ConsumerWidget {
                       children: [
                         Icon(PhosphorIcons.signOut(), size: 18, color: AppColors.danger),
                         const SizedBox(width: 8),
-                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 14)),
+                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
+                Text('v${AppConstants.appVersion}', style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
               ],
             ),
           ),
@@ -228,25 +272,26 @@ class _TopBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final route = GoRouterState.of(context).uri.toString();
     final title = _getTitle(route);
-    final isMobile = MediaQuery.of(context).size.width <= 768;
+    final size = MediaQuery.of(context).size;
+    final isMobile = size.width <= 768;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
+      height: 72,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: const BoxDecoration(
         color: AppColors.bgDeep,
-        border: const Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 0.5)),
       ),
       child: Row(
         children: [
-          if (isMobile)
-            _TopBarAction(icon: PhosphorIcons.list(), onTap: () => Scaffold.of(context).openDrawer())
-          else
-            const SizedBox(width: 8),
-          const SizedBox(width: 12),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain), overflow: TextOverflow.ellipsis)),
-          const SizedBox(width: 12),
-          _TopBarAction(icon: PhosphorIcons.bell(), onTap: () {}),
-          const SizedBox(width: 12),
+          if (isMobile) ...[
+            _TopBarAction(icon: PhosphorIcons.list(), onTap: () => Scaffold.of(context).openDrawer()),
+            const SizedBox(width: 16),
+          ],
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain))),
+          const SizedBox(width: 16),
+          const _NotificationBell(),
+          const SizedBox(width: 16),
           const _UserAvatar(),
         ],
       ),
@@ -261,6 +306,107 @@ class _TopBar extends ConsumerWidget {
   }
 }
 
+class _NotificationBell extends ConsumerStatefulWidget {
+  const _NotificationBell();
+
+  @override
+  ConsumerState<_NotificationBell> createState() => _NotificationBellState();
+}
+
+class _NotificationBellState extends ConsumerState<_NotificationBell> {
+  final _layerLink = LayerLink();
+  OverlayEntry? _overlayEntry;
+
+  @override
+  Widget build(BuildContext context) {
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
+
+    return CompositedTransformTarget(
+      link: _layerLink,
+      child: InkWell(
+        onTap: _togglePanel,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border.withOpacity(0.5)),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(PhosphorIcons.bell(), color: AppColors.textMuted, size: 22),
+              if (unreadCount > 0)
+                Positioned(
+                  right: -6,
+                  top: -6,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.bgDeep, width: 2),
+                    ),
+                    constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                    child: Text(
+                      unreadCount > 99 ? '99+' : '$unreadCount',
+                      style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _togglePanel() {
+    if (_overlayEntry != null) {
+      _overlayEntry!.remove();
+      _overlayEntry = null;
+    } else {
+      _overlayEntry = _createOverlayEntry();
+      Overlay.of(context).insert(_overlayEntry!);
+    }
+  }
+
+  OverlayEntry _createOverlayEntry() {
+    return OverlayEntry(
+      builder: (context) => GestureDetector(
+        onTap: () {
+          _overlayEntry?.remove();
+          _overlayEntry = null;
+        },
+        behavior: HitTestBehavior.translucent,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                child: Container(color: Colors.black.withOpacity(0.2)),
+              ),
+            ),
+            const Positioned(
+              top: 80,
+              right: 24,
+              child: NotificationPanel(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _overlayEntry?.remove();
+    super.dispose();
+  }
+}
+
 class _TopBarAction extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -272,13 +418,13 @@ class _TopBarAction extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.border.withOpacity(0.5)),
         ),
-        child: Icon(icon, color: AppColors.textMuted, size: 20),
+        child: Icon(icon, color: AppColors.textMuted, size: 22),
       ),
     );
   }
@@ -292,9 +438,9 @@ class _UserAvatar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
     return InkWell(
       onTap: () => context.go('/settings'),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(24),
       child: Container(
-        width: 36, height: 36,
+        width: 40, height: 40,
         decoration: BoxDecoration(
           color: AppColors.primaryColor.withOpacity(0.1),
           shape: BoxShape.circle,
@@ -303,12 +449,19 @@ class _UserAvatar extends ConsumerWidget {
         child: Center(
           child: Text(
             (user?.displayName ?? user?.email ?? 'U').substring(0, 1).toUpperCase(),
-            style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14),
+            style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 16),
           ),
         ),
       ),
     );
   }
+}
+
+class _NavItemData {
+  final IconData icon;
+  final String label;
+  final String? route;
+  const _NavItemData(this.icon, this.label, this.route);
 }
 
 class _NavItem extends StatelessWidget {
@@ -322,28 +475,24 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: isActive ? AppColors.primaryColor.withOpacity(0.1) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        color: isActive ? AppColors.primaryColor : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: isActive ? BoxDecoration(
-              border: const Border(left: BorderSide(color: AppColors.primaryColor, width: 3)),
-              borderRadius: BorderRadius.circular(12),
-            ) : null,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
-                Icon(icon, size: 22, color: isActive ? AppColors.primaryColor : AppColors.textMuted),
-                const SizedBox(width: 14),
+                Icon(icon, size: 22, color: isActive ? Colors.white : AppColors.textMuted),
+                const SizedBox(width: 16),
                 Text(label,
                     style: TextStyle(
                       fontSize: 15,
-                      color: isActive ? AppColors.textMain : AppColors.textMuted,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                      color: isActive ? Colors.white : AppColors.textMuted,
+                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
                     )),
               ],
             ),
@@ -352,23 +501,4 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
-}
-
-final _sidebarNavItems = [
-  _NavItemData(PhosphorIcons.chartLine(), 'Dashboard', '/'),
-  _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Transactions', '/transactions'),
-  _NavItemData(PhosphorIcons.clockCounterClockwise(), 'Scheduled', '/scheduled'),
-  _NavItemData(PhosphorIcons.target(), 'Goals', '/goals'),
-  _NavItemData(PhosphorIcons.chartBar(), 'Reports', '/reports'),
-  _NavItemData(PhosphorIcons.currencyCircleDollar(), 'Loans & EMI', '/loans'),
-  _NavItemData(PhosphorIcons.robot(), 'AI Coach', '/ai-coach'),
-  _NavItemData(PhosphorIcons.clockCounterClockwise(), 'Activity History', '/activity-logs'),
-  _NavItemData(PhosphorIcons.gear(), 'Settings', '/settings'),
-];
-
-class _NavItemData {
-  final IconData icon;
-  final String label;
-  final String? route;
-  const _NavItemData(this.icon, this.label, this.route);
 }

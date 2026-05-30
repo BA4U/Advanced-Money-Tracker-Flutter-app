@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 final authServiceProvider = Provider<AuthService>((ref) => AuthService());
 
@@ -17,8 +18,6 @@ class AuthService {
   final GoogleSignIn _googleSignIn = GoogleSignIn();
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
-  // For debugging/demo: return a mock user if not logged in
-  // Stream<User?> get authStateChanges => Stream.value(MockUser());
 
   User? get currentUser => _auth.currentUser;
 
@@ -31,21 +30,30 @@ class AuthService {
   }
 
   Future<void> signOut() async {
-    await _googleSignIn.signOut();
+    if (!kIsWeb) await _googleSignIn.signOut();
     await _auth.signOut();
   }
 
   Future<UserCredential> signInWithGoogle() async {
-    final googleUser = await _googleSignIn.signIn();
-    if (googleUser == null) throw Exception('Google sign-in cancelled');
+    if (kIsWeb) {
+      // Use Firebase's native popup for Web to avoid domain errors and package conflicts
+      final GoogleAuthProvider googleProvider = GoogleAuthProvider();
+      // You can add scopes if needed
+      // googleProvider.addScope('https://www.googleapis.com/auth/contacts.readonly');
+      return await _auth.signInWithPopup(googleProvider);
+    } else {
+      // Use google_sign_in package for Mobile
+      final googleUser = await _googleSignIn.signIn();
+      if (googleUser == null) throw Exception('Google sign-in cancelled');
 
-    final googleAuth = await googleUser.authentication;
-    final credential = GoogleAuthProvider.credential(
-      accessToken: googleAuth.accessToken,
-      idToken: googleAuth.idToken,
-    );
+      final googleAuth = await googleUser.authentication;
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
 
-    return _auth.signInWithCredential(credential);
+      return await _auth.signInWithCredential(credential);
+    }
   }
 
   Future<void> sendPasswordResetEmail(String email) {

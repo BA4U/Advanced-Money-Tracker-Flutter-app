@@ -9,6 +9,8 @@ import '../../../core/widgets/empty_state.dart';
 import '../models/recurring_transaction.dart';
 import '../widgets/recurring_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 // Changed to StreamProvider for Real-time Syncing
@@ -32,6 +34,7 @@ class ScheduledScreen extends ConsumerWidget {
     if (user == null) return const LoadingWidget();
 
     final recurringAsync = ref.watch(recurringStreamProvider(user.uid));
+    final perms = ref.watch(workspacePermissionsProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
@@ -41,8 +44,8 @@ class ScheduledScreen extends ConsumerWidget {
         data: (items) => items.isEmpty
             ? EmptyState(
                 message: 'Automate your regular expenses and income.', 
-                actionLabel: 'Add Recurring', 
-                onAction: () => _showAddModal(context)
+                actionLabel: RbacHelper.canCreateScheduled(perms) ? 'Add Recurring' : null, 
+                onAction: RbacHelper.canCreateScheduled(perms) ? () => _showAddModal(context) : null,
               )
             : ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -51,16 +54,18 @@ class ScheduledScreen extends ConsumerWidget {
                   final item = items[index];
                   return _RecurringCard(
                     item: item,
-                    onTap: () => _showEditModal(context, item),
+                    onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, item) : null,
                   );
                 },
               ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showAddModal(context),
-        backgroundColor: AppColors.primaryColor,
-        child: Icon(PhosphorIcons.plus(), color: Colors.white),
-      ),
+      floatingActionButton: RbacHelper.canCreateScheduled(perms)
+          ? FloatingActionButton(
+              onPressed: () => _showAddModal(context),
+              backgroundColor: AppColors.primaryColor,
+              child: Icon(PhosphorIcons.plus(), color: Colors.white),
+            )
+          : null,
     );
   }
 
@@ -85,8 +90,8 @@ class ScheduledScreen extends ConsumerWidget {
 
 class _RecurringCard extends StatelessWidget {
   final RecurringTransaction item;
-  final VoidCallback onTap;
-  const _RecurringCard({required this.item, required this.onTap});
+  final VoidCallback? onTap;
+  const _RecurringCard({required this.item, this.onTap});
 
   @override
   Widget build(BuildContext context) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
@@ -53,23 +54,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final result = await ref.read(authServiceProvider).signInWithGoogle();
       final user = result.user;
       if (user != null) {
-        final existingUser = await ref.read(firestoreServiceProvider).getDoc(
-          FirebaseConstants.usersCollection,
-          user.uid,
-        );
-        if (existingUser == null) {
-          await ref.read(firestoreServiceProvider).createUserProfile(
-            uid: user.uid,
-            email: user.email ?? '',
-            displayName: user.displayName,
-            photoURL: user.photoURL,
-          );
-        }
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Google sign-in failed'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text('Google sign-in failed: ${e.toString()}'), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -83,83 +73,93 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       backgroundColor: AppColors.bgDeep,
       body: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 64, height: 64,
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryColor,
-                      borderRadius: BorderRadius.circular(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 64, height: 64,
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryColor,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
                     ),
-                    child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Advanced Money Tracker',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                  const SizedBox(height: 8),
-                  const Text('Track your finances smarter',
-                    style: TextStyle(color: AppColors.textMuted)),
-                  const SizedBox(height: 48),
-                  TextFormField(
-                    controller: _emailController,
-                    decoration: InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(PhosphorIcons.envelope()),
+                    const SizedBox(height: 16),
+                    const Text('Advanced Money Tracker',
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                    const SizedBox(height: 8),
+                    const Text('Track your finances smarter',
+                      style: TextStyle(color: AppColors.textMuted)),
+                    const SizedBox(height: 48),
+                    TextFormField(
+                      controller: _emailController,
+                      maxLength: 50,
+                      decoration: InputDecoration(
+                        labelText: 'Email',
+                        counterText: "",
+                        prefixIcon: Icon(PhosphorIcons.envelope()),
+                      ),
+                      keyboardType: TextInputType.emailAddress,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Email is required';
+                        return null;
+                      },
                     ),
-                    keyboardType: TextInputType.emailAddress,
-                    validator: (v) {
-                      if (v == null || v.isEmpty) return 'Email is required';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _passwordController,
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: Icon(PhosphorIcons.lock()),
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _passwordController,
+                      maxLength: 32,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        counterText: "",
+                        prefixIcon: Icon(PhosphorIcons.lock()),
+                        suffixIcon: IconButton(
+                          icon: Icon(_obscurePassword ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
+                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        ),
+                      ),
+                      obscureText: _obscurePassword,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Password is required';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      onPressed: _loading ? null : _login,
+                      child: _loading
+                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('Log In'),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: OutlinedButton.icon(
+                        onPressed: _loading ? null : _googleLogin,
+                        icon: Icon(PhosphorIcons.googleLogo(), color: Colors.white),
+                        label: const Text('Continue with Google', 
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: AppColors.primaryColor.withOpacity(0.5)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
                       ),
                     ),
-                    obscureText: _obscurePassword,
-                    validator: (v) {
-                      if (v == null || v.isEmpty) return 'Password is required';
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: _loading ? null : _login,
-                    child: _loading
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('Log In'),
-                  ),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: _loading ? null : _googleLogin,
-                    icon: Icon(PhosphorIcons.googleLogo()),
-                    label: const Text('Continue with Google'),
-                  ),
-                  const SizedBox(height: 24),
-                  TextButton(
-                    onPressed: () => context.push('/signup'),
-                    child: const Text("Don't have an account? Sign Up",
-                      style: TextStyle(color: AppColors.primaryColor)),
-                  ),
-                  const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: () => context.go('/'),
-                    child: const Text("DEV: SKIP LOGIN (Test Mode)",
-                      style: TextStyle(color: Colors.grey, fontSize: 12)),
-                  ),
-                ],
+                    const SizedBox(height: 24),
+                    TextButton(
+                      onPressed: () => context.push('/signup'),
+                      child: const Text("Don't have an account? Sign Up",
+                        style: TextStyle(color: AppColors.primaryColor)),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

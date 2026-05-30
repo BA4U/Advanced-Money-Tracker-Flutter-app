@@ -46,16 +46,27 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
   WorkspaceNotifier(this.ref) : super(WorkspaceState()) {
     _init();
+    ref.listen(currentUserProvider, (prev, next) {
+      if (next != null && (prev == null || prev.uid != next.uid)) {
+        _loadWorkspaces(next.uid, next.email ?? '');
+      }
+    });
   }
 
   Future<void> _init() async {
-    final user = ref.watch(currentUserProvider);
+    final user = ref.read(currentUserProvider);
     if (user == null) {
       state = WorkspaceState(loading: false);
       return;
     }
 
     _loadWorkspaces(user.uid, user.email ?? '');
+  }
+
+  Future<void> refresh() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    await _loadWorkspaces(user.uid, user.email ?? '');
   }
 
   Future<void> _loadWorkspaces(String userId, String email) async {
@@ -79,6 +90,13 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         }
       }
 
+      // 1b. Accepted workspaces from user doc (fallback/redundancy)
+      if (userData['acceptedWorkspaceInvites'] != null) {
+        for (final id in userData['acceptedWorkspaceInvites'] as List) {
+          workspaceIds.add(id as String);
+        }
+      }
+
       // 2. Query invitations (using the email from auth)
       if (normalizedEmail.isNotEmpty) {
         final invitesSnap = await firestore.db
@@ -95,18 +113,22 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       }
 
       final loadedWorkspaces = <Workspace>[];
+      final seenIds = <String>{};
 
       for (final id in workspaceIds) {
+        if (seenIds.contains(id)) continue;
         try {
           final wsDoc = await firestore.workspaces.doc(id).get();
           if (wsDoc.exists) {
             loadedWorkspaces.add(Workspace.fromMap(wsDoc.data()! as Map<String, dynamic>, wsDoc.id));
+            seenIds.add(id);
           } else if (id == userId) {
             // Create personal workspace if it doesn't exist in Firestore but is the user's ID
             await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
             final newWsDoc = await firestore.workspaces.doc(id).get();
             if (newWsDoc.exists) {
               loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
+              seenIds.add(id);
             }
           }
         } catch (e) {
@@ -136,17 +158,21 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   Future<void> _loadPendingInvites(String email) async {
     if (email.isEmpty) return;
     final firestore = ref.read(firestoreServiceProvider);
-    final invitesSnap = await firestore.db
-        .collection('workspace_invites')
-        .where('email', isEqualTo: email)
-        .where('status', isEqualTo: 'pending')
-        .get();
-    
-    final pending = invitesSnap.docs
-        .map((doc) => WorkspaceInvite.fromMap(doc.data(), doc.id))
-        .toList();
-    
-    state = state.copyWith(pendingInvites: pending);
+    try {
+      final invitesSnap = await firestore.db
+          .collection('workspace_invites')
+          .where('email', isEqualTo: email)
+          .where('status', isEqualTo: 'pending')
+          .get();
+      
+      final pending = invitesSnap.docs
+          .map((doc) => WorkspaceInvite.fromMap(doc.data(), doc.id))
+          .toList();
+      
+      state = state.copyWith(pendingInvites: pending);
+    } catch (e) {
+      print('Error loading pending invites: $e');
+    }
   }
 
   Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName) async {
@@ -295,6 +321,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
     await firestore.workspaces.doc(workspaceId).update({
       'members.$memberId.role': role,
+      'members.$memberId.permissions': FieldValue.delete(),
     });
     
     final user = ref.read(currentUserProvider);
@@ -308,6 +335,49 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         entityName: memberName,
         details: {'newRole': role},
       );
+      await _loadWorkspaces(user.uid, user.email ?? '');
+    }
+  }
+
+  Future<void> createWorkspace(String name) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final firestore = ref.read(firestoreServiceProvider);
+    final docRef = firestore.workspaces.doc();
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    final workspace = {
+      'name': name,
+      'ownerId': user.uid,
+      'members': {
+        user.uid: {
+          'userId': user.uid,
+          'email': user.email ?? '',
+          'displayName': user.displayName ?? 'User',
+          'role': 'owner',
+          'joinedAt': now,
+          'status': 'accepted',
+        }
+      },
+      'createdAt': now,
+    };
+
+    await docRef.set(workspace);
+    await firestore.userDoc(user.uid).set({
+      'workspaces': FieldValue.arrayUnion([docRef.id]),
+      'lastActiveWorkspace': docRef.id,
+    }, SetOptions(merge: true));
+
+    await _loadWorkspaces(user.uid, user.email ?? '');
+  }
+
+  Future<void> renameWorkspace(String workspaceId, String newName) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.workspaces.doc(workspaceId).update({'name': newName});
+    
+    final user = ref.read(currentUserProvider);
+    if (user != null) {
       await _loadWorkspaces(user.uid, user.email ?? '');
     }
   }
