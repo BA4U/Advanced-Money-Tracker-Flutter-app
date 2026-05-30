@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/payment_service.dart';
-import '../../workspace/providers/workspace_provider.dart';
 import '../providers/premium_provider.dart';
 import '../models/subscription_tier.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -16,23 +15,40 @@ class PremiumScreen extends ConsumerStatefulWidget {
 }
 
 class _PremiumScreenState extends ConsumerState<PremiumScreen> {
-  String? _pendingTierId;
+  late PaymentService _paymentService;
+
+  @override
+  void initState() {
+    super.initState();
+    // Create once, reuse on every tap — prevents listener stacking
+    _paymentService = PaymentService(
+      onPaymentSuccess: _handlePaymentSuccess,
+      onPaymentError: _handlePaymentError,
+    );
+  }
+
+  @override
+  void dispose() {
+    _paymentService.dispose();
+    super.dispose();
+  }
 
   void _handlePaymentSuccess(String tierId) {
-    if (_pendingTierId != null) {
-      ref.read(premiumProvider.notifier).upgradeUserTier(_pendingTierId!);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Success! Your account has been upgraded to ${_pendingTierId!.toUpperCase()}.'),
-          backgroundColor: Colors.green,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      _pendingTierId = null;
-    }
+    ref.read(premiumProvider.notifier).upgradeUserTier(tierId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('🎉 You\'re now on the ${tierId.toUpperCase()} plan!'),
+        backgroundColor: Colors.green,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+    Navigator.pop(context);
   }
 
   void _handlePaymentError(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -46,18 +62,10 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-    _pendingTierId = tier.id;
-
-    final paymentService = PaymentService(
-      onPaymentSuccess: _handlePaymentSuccess,
-      onPaymentError: _handlePaymentError,
-    );
-
-    paymentService.startUpgrade(
+    _paymentService.startUpgrade(
       tierId: tier.id,
       amount: tier.price,
-      name: tier.name,
+      name: user.displayName ?? 'User',
       email: user.email ?? '',
       userId: user.uid,
     );
