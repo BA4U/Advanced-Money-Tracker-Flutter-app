@@ -1,0 +1,44 @@
+name: Auto-create PR for any feature branch
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - develop
+      - stable-v1.1-safe
+
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create Pull Request automatically
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          base: main
+          title: '🤖 Changes from ${{ github.ref_name }}'
+          body: |
+            ## Automatic PR
+
+            **Branch:** `${{ github.ref_name }}`
+            **Pushed at:** ${{ github.event.head_commit.timestamp }}
+            **Commit message:** ${{ github.event.head_commit.message }}
+
+            ---
+
+            ### Before merging, check:
+            - [ ] Look at Files Changed tab
+            - [ ] Run `flutter run` and test on device
+            - [ ] `dart analyze` shows no errors
+
+            ---
+            > Created automatically — you review and merge.
+          draft: false
+          labels: ai-agent
