@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-const _orderEndpoint = 'https://advanced-money-tracker-flutter.vercel.app/api/create-order';
+const _orderEndpoint = 'https://advanced-money-tracker-flutter-app.vercel.app/api/create-order';
 
 class PlatformPaymentImpl {
   final void Function(String tierId)? onPaymentSuccess;

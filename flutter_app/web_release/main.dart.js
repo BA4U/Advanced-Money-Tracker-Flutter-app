@@ -55738,7 +55738,7 @@ break}g=$.bAu()
 if(g.h(0,"Razorpay")==null){n.b.$1("Payment service failed to load. Please refresh and try again.")
 s=1
 break}p=4
-f=A.eb("https://advanced-money-tracker-flutter.vercel.app/api/create-order",0,null)
+f=A.eb("https://advanced-money-tracker-flutter-app.vercel.app/api/create-order",0,null)
 e=t.N
 d=A.W(["Content-Type","application/json"],e,e)
 c=B.n.K(a3*100)
