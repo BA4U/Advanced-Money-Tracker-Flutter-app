@@ -56209,7 +56209,7 @@ s.m()
 this.aiL()},
 D(a){var s=null,r=this.d
 r===$&&A.b()
-return A.iD(s,B.b1,A.hj(B.cw,A.a([A.cc(A.iX(r,new A.b7i(this),s),s,s),A.ra(50,A.cc(A.T("Made by Annonce",s,s,s,s,A.bR(s,s,A.y(B.n.K(127.5),156,163,175),s,s,s,s,s,s,s,s,12,s,s,B.ax,s,s,!0,s,1.2,s,s,s,s,s,s),s,s),s,s),s,s,0,0,s,s)],t.n),B.Z,B.c0,s),s,s,s)}}
+return A.iD(s,B.b1,A.hj(B.cw,A.a([A.cc(A.iX(r,new A.b7i(this),s),s,s),A.ra(50,A.cc(A.T("Made by Anuj",s,s,s,s,A.bR(s,s,A.y(B.n.K(127.5),156,163,175),s,s,s,s,s,s,s,s,12,s,s,B.ax,s,s,!0,s,1.2,s,s,s,s,s,s),s,s),s,s),s,s,0,0,s,s)],t.n),B.Z,B.c0,s),s,s,s)}}
 A.b7j.prototype={
 $0(){this.a.a.aMX(0)},
 $S:16}
