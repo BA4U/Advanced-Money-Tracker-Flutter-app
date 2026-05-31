@@ -4,7 +4,7 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 // Vercel serverless endpoint — free, no Firebase Functions needed
-const _orderEndpoint = 'https://advanced-money-tracker-flutter.vercel.app/api/create-order';
+const _orderEndpoint = 'https://advanced-money-tracker-flutter-app.vercel.app/api/create-order';
 
 class PlatformPaymentImpl {
   late Razorpay _razorpay;
