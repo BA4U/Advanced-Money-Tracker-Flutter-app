@@ -9,6 +9,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:go_router/go_router.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:flutter_tts/flutter_tts.dart';
 
 class AICoachScreen extends ConsumerStatefulWidget {
   const AICoachScreen({super.key});
@@ -22,12 +24,69 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   final _messages = <_ChatMessage>[];
   final _scrollController = ScrollController();
   bool _loading = false;
+  
+  // Voice & TTS
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  final FlutterTts _tts = FlutterTts();
+  bool _isListening = false;
+  String _lastWords = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _initTts();
+  }
+
+  void _initTts() async {
+    await _tts.setLanguage("en-US"); // Default, can be dynamic
+    await _tts.setPitch(1.0);
+  }
 
   @override
   void dispose() {
     _messageController.dispose();
     _scrollController.dispose();
+    _tts.stop();
     super.dispose();
+  }
+
+  Future<void> _speak(String text) async {
+    // Basic markdown removal for cleaner speech
+    String cleanText = text.replaceAll(RegExp(r'[#*_]'), '');
+    await _tts.speak(cleanText);
+  }
+
+  void _listen() async {
+    if (!_isListening) {
+      bool available = await _speech.initialize(
+        onStatus: (val) => print('onStatus: $val'),
+        onError: (val) => print('onError: $val'),
+      );
+      if (available) {
+        setState(() => _isListening = true);
+        
+        final user = ref.read(currentUserProvider);
+        String localeId = 'en-US';
+        if (user != null) {
+          final doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+          final lang = doc.data()?['language'] ?? 'en';
+          localeId = lang == 'hi' ? 'hi-IN' : 'en-US';
+        }
+
+        _speech.listen(
+          onResult: (val) => setState(() {
+            _messageController.text = val.recognizedWords;
+            if (val.finalResult) {
+              _isListening = false;
+            }
+          }),
+          localeId: localeId,
+        );
+      }
+    } else {
+      setState(() => _isListening = false);
+      _speech.stop();
+    }
   }
 
   Future<void> _sendMessage() async {
@@ -51,11 +110,19 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
 
       final response = await ref.read(geminiServiceProvider).getFinancialAdvice(user.uid, text, contextData);
+      
+      // Update TTS language based on user preference
+      final userDoc = await firestore.userDoc(user.uid).get();
+      final userData = userDoc.data() as Map<String, dynamic>? ?? {};
+      final lang = userData['language'] ?? 'en';
+      await _tts.setLanguage(lang == 'hi' ? 'hi-IN' : 'en-US');
+
       if (mounted) {
         setState(() {
           _messages.add(_ChatMessage(role: 'assistant', text: response));
           _loading = false;
         });
+        _speak(response); // Say the response
       }
     } catch (e) {
       if (mounted) {
@@ -89,10 +156,6 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         title: const Text('AI Coach', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           _buildUsageIndicator(),
-          IconButton(
-            icon: Icon(PhosphorIcons.trash(), color: AppColors.textMuted),
-            onPressed: () => setState(() => _messages.clear()),
-          ),
         ],
       ),
       body: Column(
@@ -292,6 +355,13 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       ),
       child: Row(
         children: [
+          _CircleActionButton(
+            icon: _isListening ? PhosphorIcons.microphoneStage(PhosphorIconsStyle.fill) : PhosphorIcons.microphone(),
+            onTap: _listen,
+            color: _isListening ? Colors.red : AppColors.surface,
+            iconColor: _isListening ? Colors.white : AppColors.primaryColor,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Container(
               decoration: BoxDecoration(
@@ -328,19 +398,27 @@ class _CircleActionButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool isEnabled;
-  const _CircleActionButton({required this.icon, required this.onTap, this.isEnabled = true});
+  final Color? color;
+  final Color? iconColor;
+  const _CircleActionButton({
+    required this.icon, 
+    required this.onTap, 
+    this.isEnabled = true,
+    this.color,
+    this.iconColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: isEnabled ? AppColors.primaryColor : AppColors.surface,
+      color: color ?? (isEnabled ? AppColors.primaryColor : AppColors.surface),
       shape: const CircleBorder(),
       child: InkWell(
         onTap: isEnabled ? onTap : null,
         customBorder: const CircleBorder(),
         child: Container(
           padding: const EdgeInsets.all(12),
-          child: Icon(icon, color: Colors.white, size: 22),
+          child: Icon(icon, color: iconColor ?? Colors.white, size: 22),
         ),
       ),
     );

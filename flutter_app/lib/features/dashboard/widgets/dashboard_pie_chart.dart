@@ -44,81 +44,75 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16), // Trimmed padding
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          // Removed the internal "Expense Breakdown" header as requested
-          Row(
-            children: [
-              Expanded(
-                flex: 4,
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      PieChart(
-                        PieChartData(
-                          pieTouchData: PieTouchData(
-                            touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                              setState(() {
-                                if (!event.isInterestedForInteractions ||
-                                    pieTouchResponse == null ||
-                                    pieTouchResponse.touchedSection == null) {
-                                  touchedIndex = -1;
-                                  return;
-                                }
-                                touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                              });
-                            },
-                          ),
-                          sectionsSpace: 6,
-                          centerSpaceRadius: 50,
-                          sections: _buildSections(sortedEntries, totalExpense),
-                        ),
+          Expanded(
+            flex: 4,
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  PieChart(
+                    PieChartData(
+                      pieTouchData: PieTouchData(
+                        touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                          setState(() {
+                            if (!event.isInterestedForInteractions ||
+                                pieTouchResponse == null ||
+                                pieTouchResponse.touchedSection == null) {
+                              touchedIndex = -1;
+                              return;
+                            }
+                            touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                          });
+                        },
                       ),
-                      // Center Text: Total Expense
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          constraints: const BoxConstraints(maxWidth: 80),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text('TOTAL SPENT', 
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                              const SizedBox(height: 4),
-                              Text(
-                                Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
-                                style: const TextStyle(
-                                  color: AppColors.textMain, 
-                                  fontSize: 16, 
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.5
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                      sectionsSpace: 4,
+                      centerSpaceRadius: 35,
+                      sections: _buildSections(sortedEntries, totalExpense),
+                    ),
                   ),
-                ),
+                  // Center Text: Total Expense
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      constraints: const BoxConstraints(maxWidth: 60),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('SPENT', 
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 7, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                          const SizedBox(height: 2),
+                          Text(
+                            Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
+                            style: const TextStyle(
+                              color: AppColors.textMain, 
+                              fontSize: 14, 
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.5
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 32),
-              Expanded(
-                flex: 5,
-                child: _buildLegend(sortedEntries, totalExpense),
-              ),
-            ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(
+            flex: 5,
+            child: _buildLegend(sortedEntries, totalExpense),
           ),
         ],
       ),
@@ -143,7 +137,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
-      final radius = isTouched ? 35.0 : 30.0;
+      final radius = isTouched ? 28.0 : 24.0;
       final color = colors[i % colors.length];
       
       sections.add(PieChartSectionData(
@@ -161,7 +155,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         color: AppColors.textMuted.withOpacity(0.2),
         value: otherValue,
         title: '',
-        radius: isTouched ? 35.0 : 30.0,
+        radius: isTouched ? 28.0 : 24.0,
         showTitle: false,
       ));
     }

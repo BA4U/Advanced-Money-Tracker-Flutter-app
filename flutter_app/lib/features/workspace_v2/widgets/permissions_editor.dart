@@ -80,9 +80,11 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
           const SizedBox(height: 12),
           _buildSection('Scheduled', _perms.scheduled, (v) => _update(_perms.copyWith(scheduled: v))),
           const SizedBox(height: 12),
-          _buildSection('Reports', _perms.reports, (v) => _update(_perms.copyWith(reports: v))),
+          _buildSection('Reports', _perms.reports, (v) => _update(_perms.copyWith(reports: v)), 
+            allowedActions: ['View']),
           const SizedBox(height: 12),
-          _buildSection('Activity Logs', _perms.activityLogs, (v) => _update(_perms.copyWith(activityLogs: v))),
+          _buildSection('Activity Logs', _perms.activityLogs, (v) => _update(_perms.copyWith(activityLogs: v)), 
+            allowedActions: ['View']),
           const SizedBox(height: 16),
           _buildGlobalToggles(),
         ],
@@ -90,7 +92,9 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
     );
   }
 
-  Widget _buildSection(String label, FeatureAccess access, ValueChanged<FeatureAccess> onChanged) {
+  Widget _buildSection(String label, FeatureAccess access, ValueChanged<FeatureAccess> onChanged, {List<String>? allowedActions}) {
+    final actions = allowedActions ?? ['View', 'Create', 'Edit', 'Delete'];
+    
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -109,33 +113,40 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
           const SizedBox(height: 8),
           Row(
             children: [
-              _ToggleChip(
-                label: 'View',
-                value: access.view,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(view: v)),
-              ),
-              const SizedBox(width: 6),
-              _ToggleChip(
-                label: 'Create',
-                value: access.create,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(create: v)),
-              ),
-              const SizedBox(width: 6),
-              _ToggleChip(
-                label: 'Edit',
-                value: access.edit,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(edit: v)),
-              ),
-              const SizedBox(width: 6),
-              _ToggleChip(
-                label: 'Delete',
-                value: access.delete,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(delete: v)),
-              ),
+              if (actions.contains('View'))
+                _ToggleChip(
+                  label: 'View',
+                  value: access.view,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(view: v)),
+                ),
+              if (actions.contains('Create')) ...[
+                const SizedBox(width: 6),
+                _ToggleChip(
+                  label: 'Create',
+                  value: access.create,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(create: v)),
+                ),
+              ],
+              if (actions.contains('Edit')) ...[
+                const SizedBox(width: 6),
+                _ToggleChip(
+                  label: 'Edit',
+                  value: access.edit,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(edit: v)),
+                ),
+              ],
+              if (actions.contains('Delete')) ...[
+                const SizedBox(width: 6),
+                _ToggleChip(
+                  label: 'Delete',
+                  value: access.delete,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(delete: v)),
+                ),
+              ],
             ],
           ),
         ],

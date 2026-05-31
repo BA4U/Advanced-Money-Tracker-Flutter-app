@@ -369,6 +369,15 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       'lastActiveWorkspace': docRef.id,
     }, SetOptions(merge: true));
 
+    await firestore.recordLog(
+      workspaceId: docRef.id,
+      userId: user.uid,
+      userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+      action: 'created',
+      entityType: 'workspace',
+      entityName: name,
+    );
+
     await _loadWorkspaces(user.uid, user.email ?? '');
   }
 
