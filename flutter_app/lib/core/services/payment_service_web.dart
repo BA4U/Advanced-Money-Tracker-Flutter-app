@@ -24,6 +24,12 @@ class PlatformPaymentImpl {
     required String email,
     String? userId,
   }) async {
+    // Free plan — no payment needed
+    if (amount <= 0) {
+      onPaymentSuccess?.call(tierId);
+      return;
+    }
+
     if (js.context['Razorpay'] == null) {
       onPaymentError?.call('Payment service failed to load. Please refresh and try again.');
       return;

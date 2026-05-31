@@ -241,9 +241,9 @@ class _PricingCard extends StatelessWidget {
                 )).toList(),
                 const SizedBox(height: 24),
                 ElevatedButton(
-                  onPressed: isCurrent ? null : onPurchase,
+                  onPressed: (isCurrent || isFree) ? null : onPurchase,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isCurrent ? AppColors.bgElevated : accentColor,
+                    backgroundColor: (isCurrent || isFree) ? AppColors.bgElevated : accentColor,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(double.infinity, 50),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
