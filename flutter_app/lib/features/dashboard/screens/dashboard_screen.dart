@@ -43,70 +43,75 @@ final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, St
       .map((doc) => doc.data() ?? {});
 });
 
-// Combined Stream for Real-time Dashboard
-final dashboardDataStreamProvider = StreamProvider.family<DashboardData, String>((ref, userId) {
+// Combined Provider for Real-time Dashboard
+final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, String>((ref, userId) {
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   final range = ref.watch(timeRangeProvider);
   
-  final txStream = ref.watch(transactionsStreamProvider(activeWorkspaceId).stream);
-  final goalsStream = ref.watch(goalsStreamProvider(activeWorkspaceId).stream);
-  final userStream = ref.watch(userProfileStreamProvider(userId).stream);
+  final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
+  final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
+  final userAsync = ref.watch(userProfileStreamProvider(userId));
 
-  return CombineLatestStream.combine3(
-    txStream,
-    goalsStream,
-    userStream,
-    (List<Transaction> transactions, List<Goal> goals, Map<String, dynamic> userData) {
-      final name = userData['displayName'] as String? ?? 'User';
-      final currency = userData['currency'] as String? ?? 'INR';
-      
-      final now = DateTime.now();
-      int startTimestamp = 0;
-      
-      if (range == TimeRange.week) {
-        final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
-        startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
-      } else if (range == TimeRange.month) {
-        startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+  if (txAsync.isLoading || goalsAsync.isLoading || userAsync.isLoading) {
+    return const AsyncValue.loading();
+  }
+
+  if (txAsync.hasError) return AsyncValue.error(txAsync.error!, txAsync.stackTrace!);
+  if (goalsAsync.hasError) return AsyncValue.error(goalsAsync.error!, goalsAsync.stackTrace!);
+  if (userAsync.hasError) return AsyncValue.error(userAsync.error!, userAsync.stackTrace!);
+
+  final transactions = txAsync.value ?? [];
+  final goals = goalsAsync.value ?? [];
+  final userData = userAsync.value ?? {};
+
+  final name = userData['displayName'] as String? ?? 'User';
+  final currency = userData['currency'] as String? ?? 'INR';
+  
+  final now = DateTime.now();
+  int startTimestamp = 0;
+  
+  if (range == TimeRange.week) {
+    final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
+    startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
+  } else if (range == TimeRange.month) {
+    startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+  }
+  
+  double totalIncome = 0;
+  double totalExpense = 0;
+  double totalBalance = 0;
+  Map<String, double> categoryBreakdown = {};
+
+  final sortedTx = [...transactions];
+  sortedTx.sort((a, b) => b.date.compareTo(a.date));
+
+  for (final tx in sortedTx) {
+    if (tx.type == 'income') {
+      totalBalance += tx.amount;
+    } else {
+      totalBalance -= tx.amount;
+    }
+
+    if (range == TimeRange.all || tx.date >= startTimestamp) {
+      if (tx.type == 'income') {
+        totalIncome += tx.amount;
+      } else {
+        totalExpense += tx.amount;
+        categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
       }
-      
-      double totalIncome = 0;
-      double totalExpense = 0;
-      double totalBalance = 0;
-      Map<String, double> categoryBreakdown = {};
+    }
+  }
 
-      final sortedTx = [...transactions];
-      sortedTx.sort((a, b) => b.date.compareTo(a.date));
-
-      for (final tx in sortedTx) {
-        if (tx.type == 'income') {
-          totalBalance += tx.amount;
-        } else {
-          totalBalance -= tx.amount;
-        }
-
-        if (range == TimeRange.all || tx.date >= startTimestamp) {
-          if (tx.type == 'income') {
-            totalIncome += tx.amount;
-          } else {
-            totalExpense += tx.amount;
-            categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
-          }
-        }
-      }
-
-      return DashboardData(
-        name: name,
-        totalIncome: totalIncome,
-        totalExpense: totalExpense,
-        transactions: sortedTx,
-        goals: goals,
-        currency: currency,
-        balance: totalBalance,
-        categoryBreakdown: categoryBreakdown,
-      );
-    },
-  );
+  return AsyncValue.data(DashboardData(
+    name: name,
+    totalIncome: totalIncome,
+    totalExpense: totalExpense,
+    transactions: sortedTx,
+    goals: goals,
+    currency: currency,
+    balance: totalBalance,
+    categoryBreakdown: categoryBreakdown,
+  ));
 });
 
 class DashboardData {
@@ -142,7 +147,6 @@ class DashboardScreen extends ConsumerWidget {
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
     return dataAsync.when(
-      skipLoadingOnReload: true,
       loading: () => const LoadingWidget(message: 'Loading dashboard...'),
       error: (e, stack) => Center(child: Text('Error: $e')),
       data: (data) => _DashboardView(data: data),
@@ -440,16 +444,20 @@ class _TotalBalanceCard extends ConsumerWidget {
           const SizedBox(height: 32),
           Row(
             children: [
-              _MiniStat(
-                label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME', 
-                amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)
+              Expanded(
+                child: _MiniStat(
+                  label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME', 
+                  amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)
+                ),
               ),
-              const SizedBox(width: 32),
+              const SizedBox(width: 16),
               Container(width: 1, height: 32, color: Colors.white.withOpacity(0.1)),
-              const SizedBox(width: 32),
-              _MiniStat(
-                label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT', 
-                amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)
+              const SizedBox(width: 16),
+              Expanded(
+                child: _MiniStat(
+                  label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT', 
+                  amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)
+                ),
               ),
             ],
           ),
@@ -552,14 +560,22 @@ class _MiniStat extends StatelessWidget {
     return Row(
       children: [
         Icon(icon, color: color, size: 16),
-        const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
-            Text(Formatters.compactCurrency(amount, currencyCode: currency),
-                style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w900)),
-          ],
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+              ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(Formatters.compactCurrency(amount, currencyCode: currency),
+                    style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w900)),
+              ),
+            ],
+          ),
         ),
       ],
     );

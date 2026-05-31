@@ -1,18 +1,18 @@
-import 'package:flutter/foundation.dart';
-import 'package:adapty_flutter/adapty_flutter.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 class PlatformPaymentImpl {
   late Razorpay _razorpay;
   final void Function(String tierId)? onPaymentSuccess;
   final void Function(String message)? onPaymentError;
+  String? _pendingTierId;
 
   PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError}) {
     _razorpay = Razorpay();
-    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handleRazorpaySuccess);
-    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handleRazorpayError);
-    _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse res) {});
+    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handleSuccess);
+    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handleError);
+    _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
   }
 
   void dispose() => _razorpay.clear();
@@ -24,31 +24,72 @@ class PlatformPaymentImpl {
     required String email,
     String? userId,
   }) async {
+    final key = dotenv.env['RAZORPAY_KEY_ID'] ?? '';
+
+    if (key.isEmpty || key == 'YOUR_RAZORPAY_KEY_ID_HERE') {
+      onPaymentError?.call('Payment is not configured. Please contact support.');
+      return;
+    }
+
+    _pendingTierId = tierId;
+    final amountInPaise = (amount * 100).round();
+
     try {
-      final paywall = await Adapty().getPaywall(placementId: 'premium_access');
-      final products = await Adapty().getPaywallProducts(paywall: paywall);
-      final product = products.firstWhere((p) => p.vendorProductId == tierId);
-      final result = await Adapty().makePurchase(product: product);
-      if (result != null) onPaymentSuccess?.call(tierId);
+      // Step 1 — Create order server-side (required for live payments)
+      final result = await FirebaseFunctions.instance
+          .httpsCallable('createRazorpayOrder')
+          .call({
+        'amount': amountInPaise,
+        'tierId': tierId,
+        'userId': userId ?? 'anonymous',
+      });
+
+      final orderId = result.data['orderId'] as String;
+
+      // Step 2 — Open checkout with the signed order_id
+      final options = {
+        'key': key,
+        'order_id': orderId,
+        'amount': amountInPaise,
+        'name': 'Advanced Money Tracker',
+        'description': '$name Plan — Monthly Subscription',
+        'currency': 'INR',
+        'prefill': {
+          'email': email,
+          'name': name,
+        },
+        'notes': {
+          'userId': userId ?? 'anonymous',
+          'tierId': tierId,
+        },
+        'theme': {'color': '#FF9800'},
+        'retry': {'enabled': true, 'max_count': 2},
+      };
+
+      _razorpay.open(options);
     } catch (e) {
-      _openRazorpay(amount, tierId, name, email, userId);
+      onPaymentError?.call('Could not start payment. Please try again.\n$e');
+      _pendingTierId = null;
     }
   }
 
-  void _openRazorpay(double amount, String tierId, String name, String email, String? userId) {
-    final options = {
-      'key': dotenv.env['RAZORPAY_KEY_ID'] ?? '',
-      'amount': (amount * 100).toInt(),
-      'name': 'Money Tracker',
-      'description': 'Upgrade to $tierId',
-      'currency': 'INR',
-      'prefill': {'contact': '9999999999', 'email': email},
-      'notes': {'userId': userId ?? 'anonymous', 'tierId': tierId},
-      'theme': {'color': '#FF9800'}
-    };
-    _razorpay.open(options);
+  void _handleSuccess(PaymentSuccessResponse response) {
+    // Webhook handles the actual upgrade — this just shows the success UI
+    onPaymentSuccess?.call(_pendingTierId ?? 'premium');
+    _pendingTierId = null;
   }
 
-  void _handleRazorpaySuccess(PaymentSuccessResponse response) => onPaymentSuccess?.call('premium');
-  void _handleRazorpayError(PaymentFailureResponse response) => onPaymentError?.call(response.message ?? 'Payment Failed');
+  void _handleError(PaymentFailureResponse response) {
+    if (response.code == 2) {
+      onPaymentError?.call('Payment was cancelled.');
+    } else {
+      onPaymentError?.call(response.message ?? 'Payment failed. Please try again.');
+    }
+    _pendingTierId = null;
+  }
+
+  void _handleExternalWallet(ExternalWalletResponse response) {
+    onPaymentSuccess?.call(_pendingTierId ?? 'premium');
+    _pendingTierId = null;
+  }
 }

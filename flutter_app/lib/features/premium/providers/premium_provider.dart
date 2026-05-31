@@ -91,7 +91,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       SubscriptionTier(
         id: 'premium',
         name: 'Premium',
-        price: 1, // TEMPORARY FOR TESTING (Was 499)
+        price: 499,
         currency: 'INR',
         billingCycle: 'month',
         badge: 'MOST POPULAR',
