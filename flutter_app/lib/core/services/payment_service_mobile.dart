@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+
+// Vercel serverless endpoint — free, no Firebase Functions needed
+const _orderEndpoint = 'https://advanced-money-tracker-flutter-app.vercel.app/api/create-order';
 
 class PlatformPaymentImpl {
   late Razorpay _razorpay;
@@ -24,7 +29,6 @@ class PlatformPaymentImpl {
     String? userId,
   }) async {
     final key = dotenv.env['RAZORPAY_KEY_ID'] ?? '';
-
     if (key.isEmpty || key == 'YOUR_RAZORPAY_KEY_ID_HERE') {
       onPaymentError?.call('Payment is not configured. Please contact support.');
       return;
@@ -32,18 +36,43 @@ class PlatformPaymentImpl {
 
     _pendingTierId = tierId;
 
-    final options = {
-      'key': key,
-      'amount': (amount * 100).round(),
-      'name': 'Advanced Money Tracker',
-      'description': '$name Plan',
-      'currency': 'INR',
-      'prefill': {'email': email, 'name': name},
-      'notes': {'userId': userId ?? '', 'tierId': tierId},
-      'theme': {'color': '#FF9800'},
-    };
+    try {
+      // Step 1: Create order server-side via Vercel function
+      final response = await http.post(
+        Uri.parse(_orderEndpoint),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'amount': (amount * 100).round(),
+          'tierId': tierId,
+          'userId': userId ?? 'anonymous',
+        }),
+      );
 
-    _razorpay.open(options);
+      if (response.statusCode != 200) {
+        onPaymentError?.call('Could not start payment. Please try again.');
+        _pendingTierId = null;
+        return;
+      }
+
+      final data = jsonDecode(response.body);
+      final orderId = data['orderId'] as String;
+
+      // Step 2: Open Razorpay checkout with the signed order_id
+      _razorpay.open({
+        'key': key,
+        'order_id': orderId,
+        'amount': (amount * 100).round(),
+        'name': 'Advanced Money Tracker',
+        'description': '$name Plan',
+        'currency': 'INR',
+        'prefill': {'email': email, 'name': name},
+        'notes': {'userId': userId ?? '', 'tierId': tierId},
+        'theme': {'color': '#FF9800'},
+      });
+    } catch (e) {
+      onPaymentError?.call('Could not start payment. Please try again.');
+      _pendingTierId = null;
+    }
   }
 
   void _handleSuccess(PaymentSuccessResponse response) {
@@ -53,11 +82,9 @@ class PlatformPaymentImpl {
 
   void _handleError(PaymentFailureResponse response) {
     final code = response.code ?? 0;
-    if (code == 2) {
-      onPaymentError?.call('Payment cancelled.');
-    } else {
-      onPaymentError?.call(response.message ?? 'Payment failed. Please try again.');
-    }
+    onPaymentError?.call(
+      code == 2 ? 'Payment cancelled.' : (response.message ?? 'Payment failed. Please try again.')
+    );
     _pendingTierId = null;
   }
 
