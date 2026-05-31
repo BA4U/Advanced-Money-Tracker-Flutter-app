@@ -106,7 +106,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             right: 0,
             child: Center(
               child: Text(
-                'Made by Annonce',
+                'Made by Anuj',
                 style: TextStyle(
                   color: AppColors.textMuted.withOpacity(0.5),
                   fontSize: 12,
