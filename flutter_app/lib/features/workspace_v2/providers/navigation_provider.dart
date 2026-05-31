@@ -19,26 +19,30 @@ class NavItemData {
 final filteredNavItemsProvider = Provider<List<NavItemData>>((ref) {
   final perms = ref.watch(workspacePermissionsProvider);
   final items = <_NavEntry>[
-    _NavEntry(PhosphorIcons.chartLine(), 'Dashboard', '/', true),
+    _NavEntry(PhosphorIcons.houseLine(), 'Dashboard', '/', true),
     _NavEntry(PhosphorIcons.arrowsLeftRight(), 'Transactions', '/transactions',
         RbacHelper.canViewTransactions(perms)),
-    _NavEntry(PhosphorIcons.clockCounterClockwise(), 'Scheduled', '/scheduled',
+    _NavEntry(PhosphorIcons.calendarCheck(), 'Scheduled', '/scheduled',
         RbacHelper.canViewScheduled(perms)),
     _NavEntry(PhosphorIcons.target(), 'Goals', '/goals',
         RbacHelper.canViewGoals(perms)),
-    _NavEntry(PhosphorIcons.chartBar(), 'Reports', '/reports',
-        RbacHelper.canViewReports(perms)),
-    _NavEntry(PhosphorIcons.currencyCircleDollar(), 'Loans & EMI', '/loans',
+    _NavEntry(PhosphorIcons.handCoins(), 'Loans & EMI', '/loans',
         RbacHelper.canViewLoans(perms)),
-    _NavEntry(PhosphorIcons.robot(), 'AI Coach', '/ai-coach', true),
+    _NavEntry(PhosphorIcons.chartPieSlice(), 'Reports', '/reports',
+        RbacHelper.canViewReports(perms)),
     _NavEntry(PhosphorIcons.clockCounterClockwise(), 'Activity History',
         '/activity-logs', RbacHelper.canViewActivityLogs(perms)),
+    _NavEntry(PhosphorIcons.sparkle(), 'AI Coach', '/ai-coach', true),
     _NavEntry(PhosphorIcons.gear(), 'Settings', '/settings', true),
   ];
 
   return items
       .where((e) => e.visible)
-      .map((e) => NavItemData(icon: e.icon, label: e.label, route: e.route))
+      .map((e) => NavItemData(
+            icon: e.icon,
+            label: e.label,
+            route: e.route,
+          ))
       .toList();
 });
 

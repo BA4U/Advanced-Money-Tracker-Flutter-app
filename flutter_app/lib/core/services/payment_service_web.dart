@@ -1,7 +1,6 @@
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:js' as js;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 
 // Web implementation — uses Razorpay JS SDK loaded in web/index.html
 class PlatformPaymentImpl {
@@ -31,54 +30,31 @@ class PlatformPaymentImpl {
       return;
     }
 
-    final amountInPaise = (amount * 100).round();
+    final handler = js.allowInterop((js.JsObject response) {
+      onPaymentSuccess?.call(tierId);
+    });
 
-    try {
-      // Step 1 — Create order server-side (required for live payments)
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('createRazorpayOrder')
-          .call({
-        'amount': amountInPaise,
-        'tierId': tierId,
-        'userId': userId ?? 'anonymous',
-      });
+    final onDismiss = js.allowInterop(() {
+      onPaymentError?.call('Payment cancelled.');
+    });
 
-      final orderId = result.data['orderId'] as String;
+    final options = js.JsObject.jsify({
+      'key': key,
+      'amount': (amount * 100).round(),
+      'currency': 'INR',
+      'name': 'Advanced Money Tracker',
+      'description': '$name Plan',
+      'prefill': {'email': email, 'name': name},
+      'notes': {'userId': userId ?? '', 'tierId': tierId},
+      'theme': {'color': '#FF9800'},
+      'handler': handler,
+      'modal': {'ondismiss': onDismiss},
+    });
 
-      // Step 2 — Open Razorpay JS checkout with the signed order_id
-      final handler = js.allowInterop((js.JsObject response) {
-        onPaymentSuccess?.call(tierId);
-      });
-
-      final onDismiss = js.allowInterop(() {
-        onPaymentError?.call('Payment was cancelled.');
-      });
-
-      final options = js.JsObject.jsify({
-        'key': key,
-        'order_id': orderId,
-        'amount': amountInPaise,
-        'currency': 'INR',
-        'name': 'Advanced Money Tracker',
-        'description': '$name Plan — Monthly Subscription',
-        'prefill': {'email': email, 'name': name},
-        'notes': {'userId': userId ?? 'anonymous', 'tierId': tierId},
-        'theme': {'color': '#FF9800'},
-        'handler': handler,
-        'modal': {
-          'ondismiss': onDismiss,
-          'escape': false,
-          'backdropclose': false,
-        },
-      });
-
-      final razorpay = js.JsObject(
-        js.context['Razorpay'] as js.JsFunction,
-        [options],
-      );
-      razorpay.callMethod('open');
-    } catch (e) {
-      onPaymentError?.call('Could not start payment. Please try again.');
-    }
+    final razorpay = js.JsObject(
+      js.context['Razorpay'] as js.JsFunction,
+      [options],
+    );
+    razorpay.callMethod('open');
   }
 }

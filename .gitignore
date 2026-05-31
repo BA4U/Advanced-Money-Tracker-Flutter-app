@@ -63,3 +63,4 @@ ai_keys_backup.json
 *.keystore
 google-services.json
 GoogleService-Info.plist
+functions/.env

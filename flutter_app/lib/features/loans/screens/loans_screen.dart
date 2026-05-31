@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/suggestion_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
@@ -11,7 +13,9 @@ import '../widgets/loan_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../dashboard/screens/dashboard_screen.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 // Changed to StreamProvider for Real-time Syncing
 final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
@@ -97,13 +101,15 @@ class LoansScreen extends ConsumerWidget {
   }
 }
 
-class _LoanCard extends StatelessWidget {
+class _LoanCard extends ConsumerWidget {
   final Loan loan;
   final VoidCallback? onTap;
   const _LoanCard({required this.loan, this.onTap});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       child: Material(
@@ -176,6 +182,79 @@ class _LoanCard extends StatelessWidget {
                     const Spacer(),
                     _LoanInfo(label: 'Progress', value: '${(loan.progress * 100).toStringAsFixed(0)}%'),
                   ],
+                ),
+                
+                // --- LATE PAYMENT RISK SECTION ---
+                const SizedBox(height: 20),
+                StreamBuilder<Map<String, dynamic>>(
+                  stream: ref.read(suggestionServiceProvider).configStream,
+                  builder: (context, snapshot) {
+                    final config = snapshot.data ?? {};
+                    return FutureBuilder<DocumentSnapshot>(
+                      future: ref.read(firestoreServiceProvider).userDoc(user?.uid ?? '').get(),
+                      builder: (context, userSnap) {
+                        final userData = userSnap.data?.data() as Map<String, dynamic>? ?? {};
+                        final tier = userData['tier'] ?? 'free';
+                        
+                        final suggestion = ref.read(suggestionServiceProvider).getLoanSuggestion(
+                          config: config,
+                          tier: tier,
+                          impact: loan.singleMissedPaymentImpact,
+                          projectedBalance: loan.projectedBalanceAfterMiss,
+                        );
+
+                        return Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => context.push('/premium'),
+                            borderRadius: BorderRadius.circular(16),
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger.withOpacity(0.05),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppColors.danger.withOpacity(0.1)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 16),
+                                          const SizedBox(width: 8),
+                                          const Text('If you miss this payment:', 
+                                            style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                      Text('+${Formatters.compactCurrency(loan.singleMissedPaymentImpact)}',
+                                        style: const TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.w900)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          suggestion,
+                                          style: const TextStyle(color: AppColors.textMain, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(PhosphorIcons.caretRight(), color: AppColors.danger, size: 14),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                    );
+                  }
                 ),
               ],
             ),

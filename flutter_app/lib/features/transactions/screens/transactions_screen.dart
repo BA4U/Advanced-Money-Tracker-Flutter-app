@@ -107,42 +107,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 Row(
                   children: [
                     const Text('History', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (RbacHelper.canExportData(perms))
-                            _ActionBtn(
-                              icon: PhosphorIcons.fileCsv(), 
-                              onTap: () {
-                                ref.read(pdfServiceProvider).exportToCsv(transactions);
-                              },
-                              label: 'Export CSV',
-                            ),
-                          if (RbacHelper.canCreateTransactions(perms))
-                            _ActionBtn(
-                              icon: PhosphorIcons.scan(), 
-                              onTap: () => context.push('/scan'),
-                              label: 'Scan',
-                            ),
-                          if (RbacHelper.canCreateTransactions(perms))
-                            ElevatedButton.icon(
-                              onPressed: () => _showAddTransaction(context),
-                              icon: Icon(PhosphorIcons.plus(), size: 18),
-                              label: const Text('Add Entry'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primaryColor,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                            ),
-                        ],
+                    const Spacer(),
+                    if (RbacHelper.canExportData(perms))
+                      _ActionBtn(
+                        icon: PhosphorIcons.fileCsv(), 
+                        onTap: () {
+                          ref.read(pdfServiceProvider).exportToCsv(transactions);
+                        },
+                        label: 'Export CSV',
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -183,15 +156,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           );
         },
       ),
-    );
-  }
-
-  void _showAddTransaction(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => const TransactionModal(),
     );
   }
 
