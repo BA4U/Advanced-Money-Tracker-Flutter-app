@@ -88,20 +88,21 @@ class ScheduledScreen extends ConsumerWidget {
   }
 }
 
-class _RecurringCard extends StatelessWidget {
+class _RecurringCard extends ConsumerWidget {
   final RecurringTransaction item;
   final VoidCallback? onTap;
   const _RecurringCard({required this.item, this.onTap});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDue = item.isProcessingDue;
+    final isActive = item.active;
     final color = item.type == 'income' ? AppColors.income : AppColors.expense;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: AppColors.surface,
+        color: isActive ? AppColors.surface : AppColors.surface.withOpacity(0.5),
         borderRadius: BorderRadius.circular(24),
         child: InkWell(
           onTap: onTap,
@@ -123,12 +124,12 @@ class _RecurringCard extends StatelessWidget {
                     Container(
                       width: 44, height: 44,
                       decoration: BoxDecoration(
-                        color: color.withOpacity(0.1),
+                        color: (isActive ? color : AppColors.textMuted).withOpacity(0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
-                        PhosphorIcons.clockCounterClockwise(),
-                        color: color,
+                        isActive ? PhosphorIcons.clockCounterClockwise() : PhosphorIcons.pause(),
+                        color: isActive ? color : AppColors.textMuted,
                         size: 22,
                       ),
                     ),
@@ -138,7 +139,12 @@ class _RecurringCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(item.description,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain)),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800, 
+                              fontSize: 16, 
+                              color: isActive ? AppColors.textMain : AppColors.textMuted,
+                              decoration: isActive ? null : TextDecoration.lineThrough,
+                            )),
                           Text('${item.frequency.toUpperCase()} • ${item.category}',
                             style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
                         ],
@@ -148,7 +154,11 @@ class _RecurringCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(Formatters.compactCurrency(item.amount),
-                          style: TextStyle(fontWeight: FontWeight.w900, color: color, fontSize: 16)),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900, 
+                            color: isActive ? color : AppColors.textMuted, 
+                            fontSize: 16
+                          )),
                         if (isDue)
                           const Text('DUE NOW', style: TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.bold)),
                       ],
@@ -160,10 +170,16 @@ class _RecurringCard extends StatelessWidget {
                   children: [
                     Icon(PhosphorIcons.calendar(), size: 14, color: AppColors.textMuted),
                     const SizedBox(width: 6),
-                    Text('Next: ${Formatters.date(item.nextDueDate)}',
+                    Text(isActive ? 'Next: ${Formatters.date(item.nextDueDate)}' : 'Paused',
                       style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
                     const Spacer(),
-                    _StatusToggle(active: item.active),
+                    GestureDetector(
+                      onTap: () async {
+                        final firestore = ref.read(firestoreServiceProvider);
+                        await firestore.recurring.doc(item.id).update({'active': !isActive});
+                      },
+                      child: _StatusToggle(active: isActive),
+                    ),
                   ],
                 ),
               ],
