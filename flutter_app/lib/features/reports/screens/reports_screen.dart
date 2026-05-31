@@ -156,15 +156,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Reports', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-              Text('Your financial insights at a glance', style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.7))),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Reports', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                Text('Your financial insights at a glance', 
+                  style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.7)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           if (RbacHelper.canExportData(perms))
             ElevatedButton.icon(
               onPressed: () => _showExportModal(context, data),
@@ -360,11 +366,13 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
       children: items.map((item) => ChoiceChip(
         label: Text(item, style: TextStyle(color: current == item ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
         selected: current == item,
-        onSelected: (selected) if (selected) onSelected(item),
+        onSelected: (selected) {
+          if (selected) onSelected(item);
+        },
         selectedColor: AppColors.primaryColor,
         backgroundColor: AppColors.bgDeep,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        borderSide: BorderSide(color: current == item ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+        side: BorderSide(color: current == item ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
       )).toList(),
     );
   }
@@ -811,7 +819,7 @@ class _CalendarReport extends StatelessWidget {
           children: [
             Text(DateFormat('EEEE, MMM dd, yyyy').format(day), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
             const SizedBox(height: 16),
-            Flexible(child: ListView.builder(shrinkWrap: true, itemCount: txns.length, itemBuilder: (context, index) => _TransactionItem(tx: dayTxns[index]))),
+            Flexible(child: ListView.builder(shrinkWrap: true, itemCount: txns.length, itemBuilder: (context, index) => _TransactionItem(tx: txns[index]))),
           ],
         ),
       ),

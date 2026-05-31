@@ -6,7 +6,8 @@
   "dependencies": {
     "firebase-functions": "^6.0.0",
     "firebase-admin": "^12.0.0",
-    "@google/generative-ai": "^0.21.0"
+    "@google/generative-ai": "^0.21.0",
+    "razorpay": "^2.9.2"
   },
   "engines": {
     "node": "20"

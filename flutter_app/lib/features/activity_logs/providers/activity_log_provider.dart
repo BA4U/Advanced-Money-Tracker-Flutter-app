@@ -14,11 +14,10 @@ final activityLogsProvider = StreamProvider.family<List<ActivityLog>, String>((r
       .limit(100)
       .snapshots()
       .map((snapshot) {
-        // Filter in memory to bypass Firestore index requirements during development
-        // This ensures the user ALWAYS sees their data immediately.
+        // STRICT ISOLATION: Only show logs for the CURRENT active workspace.
         final logs = snapshot.docs
           .map((doc) => ActivityLog.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .where((log) => log.workspaceId == activeWorkspaceId || log.userId == userId)
+          .where((log) => log.workspaceId == activeWorkspaceId)
           .toList();
 
         logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
