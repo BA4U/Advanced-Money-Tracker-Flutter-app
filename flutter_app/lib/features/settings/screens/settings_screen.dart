@@ -12,6 +12,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
@@ -714,27 +715,45 @@ class _PreferencesTab extends ConsumerWidget {
   }
 }
 
-class _WorkspaceTab extends ConsumerWidget {
+class _WorkspaceTab extends ConsumerStatefulWidget {
   const _WorkspaceTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_WorkspaceTab> createState() => _WorkspaceTabState();
+}
+
+class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
+  final Set<String> _expandedWsIds = {};
+
+  void _toggleExpanded(String id) {
+    setState(() {
+      if (_expandedWsIds.contains(id)) {
+        _expandedWsIds.remove(id);
+      } else {
+        _expandedWsIds.add(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final workspaceState = ref.watch(workspaceProvider);
-    final activeWs = workspaceState.activeWorkspace;
+    final workspaces = workspaceState.workspaces;
+    final activeWsId = workspaceState.activeWorkspaceId;
     final user = ref.watch(currentUserProvider);
 
     if (workspaceState.loading) {
       return const Center(child: CircularProgressIndicator(color: AppColors.primaryColor));
     }
 
-    if (activeWs == null) {
+    if (workspaces.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(PhosphorIcons.warningCircle(), size: 48, color: AppColors.textMuted),
             const SizedBox(height: 16),
-            const Text('No active workspace found', style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold)),
+            const Text('No workspaces found', style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             ElevatedButton.icon(
               onPressed: () => ref.read(workspaceProvider.notifier).refresh(),
@@ -746,360 +765,366 @@ class _WorkspaceTab extends ConsumerWidget {
       );
     }
 
-    final isOwner = activeWs.ownerId == user?.uid;
-    final currentMember = user != null ? activeWs.members[user.uid] : null;
-    final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
-    final canInvite = ref.watch(canInviteMoreProvider);
-    final isAdmin = isOwner || userRole == 'admin';
-    final isWeb = MediaQuery.of(context).size.width > 900;
-    
-    // Safety check for ID
-    final workspaceId = activeWs.id;
-    if (workspaceId == null) {
-       return const Center(child: Text("Workspace error: Missing ID"));
-    }
-    
-    final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
-
     return RefreshIndicator(
       onRefresh: () => ref.read(workspaceProvider.notifier).refresh(),
       child: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          // Elegant Workspace Card
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.all(isWeb ? 32 : 24),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(32),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10)),
-              ],
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+          const Text('Your Workspaces', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+          const SizedBox(height: 16),
+          ...workspaces.map((ws) => _buildWorkspaceCard(ws, activeWsId == ws.id, user?.uid)).toList(),
+          const SizedBox(height: 32),
+          _buildCreateWorkspaceButton(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWorkspaceCard(Workspace ws, bool isActive, String? userId) {
+    final isOwner = ws.ownerId == userId;
+    final currentMember = userId != null ? ws.members[userId] : null;
+    final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
+    final isAdmin = isOwner || userRole == 'admin';
+    final isExpanded = _expandedWsIds.contains(ws.id);
+    final isWeb = MediaQuery.of(context).size.width > 900;
+    
+    return Container(
+      margin: const EdgeInsets.only(bottom: 20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(32),
+        border: Border.all(color: isActive ? AppColors.primaryColor.withOpacity(0.5) : AppColors.border.withOpacity(0.1), width: isActive ? 2 : 1),
+        boxShadow: isActive ? [BoxShadow(color: AppColors.primaryColor.withOpacity(0.1), blurRadius: 15, offset: const Offset(0, 5))] : [],
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
               children: [
-                Container(
-                  padding: EdgeInsets.all(isWeb ? 16 : 10),
-                  decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.15), borderRadius: BorderRadius.circular(16)),
-                  child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: isWeb ? 32 : 24),
-                ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      GestureDetector(
-                        onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, activeWs) : null,
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(activeWs.name,
-                                style: TextStyle(color: Colors.white, fontSize: isWeb ? 28 : 22, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-                            ),
-                            if (isAdmin) ...[
-                              const SizedBox(width: 8),
-                              Icon(PhosphorIcons.pencilSimple(), color: Colors.white.withOpacity(0.5), size: 16),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), borderRadius: BorderRadius.circular(16)),
+                      child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                            child: Text(isOwner ? 'OWNER' : userRole.toUpperCase(),
-                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(ws.name,
+                                  style: const TextStyle(color: AppColors.textMain, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.5),
+                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
+                              if (isAdmin) ...[
+                                const SizedBox(width: 4),
+                                GestureDetector(
+                                  onTap: () => _showRenameWorkspaceModal(context, ref, ws),
+                                  child: Icon(PhosphorIcons.pencilSimple(), color: AppColors.textMuted, size: 14),
+                                ),
+                              ],
+                              if (isActive)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 8),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(color: AppColors.income.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                                  child: const Text('ACTIVE', style: TextStyle(color: AppColors.income, fontSize: 9, fontWeight: FontWeight.w900)),
+                                ),
+                            ],
                           ),
-                          const SizedBox(width: 12),
-                          Text('${activeWs.members.length} members', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12, fontWeight: FontWeight.w500)),
+                          const SizedBox(height: 4),
+                          Text('${ws.members.length} members • ${isOwner ? 'Owner' : userRole.toUpperCase()}',
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                         ],
                       ),
-                    ],
-                  ),
-                ),
-                if (isAdmin)
-                  ElevatedButton.icon(
-                    onPressed: () => _showInviteModal(context, ref, workspaceId, activeWs.name),
-                    icon: Icon(PhosphorIcons.userPlus(), size: 18),
-                    label: const Text('Invite Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                  ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    if (!isActive)
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.bgDeep,
+                            foregroundColor: AppColors.textMain,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: AppColors.border.withOpacity(0.5))),
+                          ),
+                          child: const Text('Switch', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        ),
+                      )
+                    else
+                      const Expanded(child: SizedBox.shrink()),
+                    if (isAdmin) ...[
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _showInviteModal(context, ref, ws.id!, ws.name),
+                          icon: Icon(PhosphorIcons.userPlus(), size: 16),
+                          label: const Text('Invite', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryColor,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 12),
+                    IconButton(
+                      onPressed: () => _toggleExpanded(ws.id!),
+                      icon: Icon(isExpanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(), size: 20),
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.surface,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: AppColors.border.withOpacity(0.2))),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 40),
-          
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Team Management', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-              if (!isOwner)
-                TextButton.icon(
-                  onPressed: () => _leaveWorkspace(context, ref, workspaceId, activeWs.name),
-                  icon: Icon(PhosphorIcons.signOut(), size: 16),
-                  label: const Text('Leave Space', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          
-          ...activeWs.members.entries.map((entry) {
-            final member = entry.value;
-            final isTargetOwner = entry.key == activeWs.ownerId;
-            final isSelf = entry.key == user?.uid;
-            
-            String initials = 'U';
-            try {
-              if (member.displayName != null && member.displayName!.trim().isNotEmpty) {
-                initials = member.displayName!.trim()[0].toUpperCase();
-              } else if (member.email.trim().isNotEmpty) {
-                initials = member.email.trim()[0].toUpperCase();
-              }
-            } catch (_) {}
-
-            final canManageThisMember = isAdmin && !isTargetOwner && !isSelf &&
-                !(userRole == 'admin' && member.role == 'admin');
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border.withOpacity(0.2)),
-              ),
+          if (isExpanded) ...[
+            const Divider(height: 1),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: AppColors.bgDeep.withOpacity(0.5), borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32))),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      CircleAvatar(
-                        radius: 22,
-                        backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-                        child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 15)),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(member.displayName ?? member.email,
-                                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15),
-                                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                                ),
-                                if (isSelf)
-                                  Container(
-                                    margin: const EdgeInsets.only(left: 6),
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryColor.withOpacity(0.1),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text('You', style: TextStyle(fontSize: 10, color: AppColors.primaryColor, fontWeight: FontWeight.w900)),
-                                  ),
-                              ],
-                            ),
-                            if (member.displayName != null && member.email.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(member.email,
-                                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500),
-                                  maxLines: 1, overflow: TextOverflow.ellipsis),
-                              ),
-                          ],
+                      const Text('Members', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
+                      if (!isOwner && isActive)
+                        TextButton.icon(
+                          onPressed: () => _leaveWorkspace(context, ref, ws.id!, ws.name),
+                          icon: Icon(PhosphorIcons.signOut(), size: 14),
+                          label: const Text('Leave', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                          style: TextButton.styleFrom(foregroundColor: AppColors.danger, padding: EdgeInsets.zero),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      // Role badge with PopupMenu for management
-                      if (canManageThisMember)
-                        PopupMenuButton<String>(
-                          color: AppColors.surface,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          offset: const Offset(0, 40),
-                          onSelected: (value) {
-                            if (value == 'remove') {
-                              _removeMember(context, ref, workspaceId, entry.key, member.displayName ?? member.email);
-                            } else {
-                              if (member.role != value) {
-                                ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, entry.key, value);
-                              }
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            const PopupMenuItem(
-                              value: 'admin',
-                              child: Text('Make Admin', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                            const PopupMenuItem(
-                              value: 'editor',
-                              child: Text('Make Editor', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                            const PopupMenuItem(
-                              value: 'viewer',
-                              child: Text('Make Viewer', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                            const PopupMenuDivider(),
-                            const PopupMenuItem(
-                              value: 'remove',
-                              child: Text('Remove Member', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                          ],
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.3),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  isTargetOwner ? 'OWNER' : member.role.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w900,
-                                    color: _roleColor(isTargetOwner ? 'owner' : member.role),
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(PhosphorIcons.caretDown(), size: 12, color: _roleColor(member.role).withOpacity(0.8)),
-                              ],
-                            ),
-                          ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.3),
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Text(
-                            isTargetOwner ? 'OWNER' : member.role.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                              color: _roleColor(isTargetOwner ? 'owner' : member.role),
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                    ],
+                  ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
+                  _buildPendingInvites(ws.id!, isAdmin),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool currentIsAdmin, String? currentUserId, String currentUserRole) {
+    final isTargetOwner = memberId == ws.ownerId;
+    final isSelf = memberId == currentUserId;
+    final canManageThisMember = currentIsAdmin && !isTargetOwner && !isSelf &&
+        !(currentUserRole == 'admin' && member.role == 'admin');
+
+    String initials = member.displayName?.isNotEmpty == true ? member.displayName![0].toUpperCase() : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: AppColors.primaryColor.withOpacity(0.1),
+            child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 13)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(member.displayName ?? member.email,
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 14),
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    if (isSelf)
+                      Container(
+                        margin: const EdgeInsets.only(left: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), borderRadius: BorderRadius.circular(4)),
+                        child: const Text('You', style: TextStyle(fontSize: 9, color: AppColors.primaryColor, fontWeight: FontWeight.w900)),
+                      ),
+                  ],
+                ),
+                Text(member.email, style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (canManageThisMember)
+            PopupMenuButton<String>(
+              color: AppColors.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              offset: const Offset(0, 30),
+              onSelected: (value) {
+                if (value == 'remove') {
+                  _removeMember(context, ref, ws.id!, memberId, member.displayName ?? member.email);
+                } else if (member.role != value) {
+                  ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                }
+              },
+              itemBuilder: (context) => [
+                _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
+                _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
+                _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                const PopupMenuDivider(),
+                _buildPopupItem('remove', 'Remove', PhosphorIcons.userMinus()),
+              ],
+              child: _buildRoleBadge(isTargetOwner ? 'owner' : member.role, isManageable: true),
+            )
+          else
+            _buildRoleBadge(isTargetOwner ? 'owner' : member.role),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoleBadge(String role, {bool isManageable = false}) {
+    final color = _roleColor(role);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withOpacity(0.3), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(role.toUpperCase(),
+            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.5)),
+          if (isManageable) ...[
+            const SizedBox(width: 4),
+            Icon(PhosphorIcons.caretDown(), size: 10, color: color),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingInvites(String workspaceId, bool isAdmin) {
+    if (!isAdmin) return const SizedBox.shrink();
+    final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
+
+    return sentInvitesAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (invites) {
+        if (invites.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Pending Invites', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.textMuted)),
+            ),
+            ...invites.map((invite) => Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.warning.withOpacity(0.2))),
+              child: Row(
+                children: [
+                  Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 16),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(invite.role.toUpperCase(), style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(PhosphorIcons.x(), size: 16, color: AppColors.danger),
+                    onPressed: invite.id != null ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!) : null,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
                   ),
                 ],
               ),
-            );
-          }),
+            )),
+          ],
+        );
+      },
+    );
+  }
 
-          // Pending Invitations section — visible to workspace admins and owners
-          if (isAdmin)
-            sentInvitesAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (e, _) => const SizedBox.shrink(),
-              data: (invites) {
-                if (invites.isEmpty) return const SizedBox.shrink();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 32),
-                    Row(
-                      children: [
-                        const Text('Pending Invitations',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.warning.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text('${invites.length}',
-                              style: const TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.w900)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ...invites.map((invite) => Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.warning.withOpacity(0.25)),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: AppColors.warning.withOpacity(0.1),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 18),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(invite.email,
-                                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis),
-                                    Text(invite.role.toUpperCase(),
-                                        style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
-                                  ],
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: invite.id != null
-                                    ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!)
-                                    : null,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: AppColors.danger,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                ),
-                                child: const Text('Revoke', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                              ),
-                            ],
-                          ),
-                        )),
-                  ],
-                );
-              },
-            ),
+  Widget _buildCreateWorkspaceButton() {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primaryColor.withOpacity(0.3), style: BorderStyle.solid),
+      ),
+      child: InkWell(
+        onTap: () => _showCreateWorkspaceDialog(context, ref),
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(PhosphorIcons.plus(), color: AppColors.primaryColor, size: 20),
+              const SizedBox(width: 12),
+              const Text('Create New Workspace', style: TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w800, fontSize: 14)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
+  void _showCreateWorkspaceDialog(BuildContext context, WidgetRef ref) {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('New Workspace', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 25,
+          style: const TextStyle(color: AppColors.textMain),
+          decoration: InputDecoration(
+            labelText: 'Workspace Name',
+            hintText: 'e.g. Family, Business',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              if (controller.text.trim().isNotEmpty) {
+                await ref.read(workspaceProvider.notifier).createWorkspace(controller.text.trim());
+                if (context.mounted) Navigator.pop(context);
+              }
+            },
+            style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+            child: const Text('Create'),
+          ),
         ],
       ),
     );

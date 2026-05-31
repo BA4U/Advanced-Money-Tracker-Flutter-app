@@ -83,12 +83,12 @@ class _DocumentScannerScreenState extends ConsumerState<DocumentScannerScreen> {
           userId: user.uid,
           amount: amount,
           category: txData['category'] ?? 'General',
+          categoryType: type == 'income' ? 'salary' : 'need',
           type: type,
           note: txData['note'] ?? 'Scanned Transaction',
           date: txData['date'] != null 
               ? DateTime.parse(txData['date']).millisecondsSinceEpoch 
               : DateTime.now().millisecondsSinceEpoch,
-          createdAt: DateTime.now().millisecondsSinceEpoch,
         );
 
         await firestore.transactions.add(tx.toMap());
