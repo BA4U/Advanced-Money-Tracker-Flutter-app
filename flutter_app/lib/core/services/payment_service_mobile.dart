@@ -34,6 +34,12 @@ class PlatformPaymentImpl {
       return;
     }
 
+    // Free plan — no payment needed
+    if (amount <= 0) {
+      onPaymentSuccess?.call(tierId);
+      return;
+    }
+
     _pendingTierId = tierId;
 
     try {
