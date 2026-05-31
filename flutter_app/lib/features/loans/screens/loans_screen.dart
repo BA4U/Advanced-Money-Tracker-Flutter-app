@@ -49,6 +49,8 @@ class LoansScreen extends ConsumerWidget {
     final loansAsync = ref.watch(loansStreamProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
 
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: loansAsync.when(
@@ -60,19 +62,39 @@ class LoansScreen extends ConsumerWidget {
                 actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null, 
                 onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
               )
-            : ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: loans.length,
-                itemBuilder: (context, index) {
-                  final loan = loans[index];
-                  return _LoanCard(
-                    loan: loan,
-                    onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
-                  );
-                },
+            : Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: isWeb
+                      ? GridView.builder(
+                          padding: const EdgeInsets.all(24),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 24,
+                            mainAxisSpacing: 24,
+                            childAspectRatio: 1.5,
+                          ),
+                          itemCount: loans.length,
+                          itemBuilder: (context, index) => _LoanCard(
+                            loan: loans[index],
+                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: loans.length,
+                          itemBuilder: (context, index) {
+                            final loan = loans[index];
+                            return _LoanCard(
+                              loan: loan,
+                              onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
+                            );
+                          },
+                        ),
+                ),
               ),
       ),
-      floatingActionButton: RbacHelper.canCreateLoans(perms)
+      floatingActionButton: (!isWeb && RbacHelper.canCreateLoans(perms))
           ? FloatingActionButton(
               onPressed: () => _showAddLoan(context),
               backgroundColor: AppColors.primaryColor,
