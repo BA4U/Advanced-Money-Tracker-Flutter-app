@@ -7,6 +7,7 @@ import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../models/loan.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/services/local_notification_service.dart';
 
 class LoanModal extends ConsumerStatefulWidget {
   final Loan? loan;
@@ -23,6 +24,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
   late TextEditingController _remainingAmountController;
   late TextEditingController _emiAmountController;
   late TextEditingController _interestRateController;
+  late int _nextPaymentDay;
   late String _category;
   bool _loading = false;
 
@@ -36,6 +38,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
     _remainingAmountController = TextEditingController(text: widget.loan?.remainingAmount.toString() ?? '');
     _emiAmountController = TextEditingController(text: widget.loan?.emiAmount.toString() ?? '');
     _interestRateController = TextEditingController(text: widget.loan?.interestRate.toString() ?? '');
+    _nextPaymentDay = widget.loan?.nextPaymentDay ?? 1;
     _category = widget.loan?.category ?? 'Other';
   }
 
@@ -66,6 +69,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
       remainingAmount: double.parse(_remainingAmountController.text),
       emiAmount: double.parse(_emiAmountController.text),
       interestRate: double.parse(_interestRateController.text),
+      nextPaymentDay: _nextPaymentDay,
       category: _category,
       startDate: widget.loan?.startDate ?? DateTime.now().millisecondsSinceEpoch,
       endDate: widget.loan?.endDate ?? DateTime.now().add(const Duration(days: 365)).millisecondsSinceEpoch,
@@ -75,7 +79,16 @@ class _LoanModalState extends ConsumerState<LoanModal> {
     try {
       final firestore = ref.read(firestoreServiceProvider);
       if (widget.loan == null) {
-        await firestore.loans.add(loan.toMap());
+        final docRef = await firestore.loans.add(loan.toMap());
+        
+        // Schedule Notification
+        await ref.read(localNotificationServiceProvider).scheduleLoanReminder(
+          loanId: docRef.id,
+          loanName: loan.name,
+          amount: loan.emiAmount,
+          dayOfMonth: loan.nextPaymentDay,
+        );
+
         await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
@@ -87,6 +100,15 @@ class _LoanModalState extends ConsumerState<LoanModal> {
         );
       } else {
         await firestore.loans.doc(loan.id).update(loan.toMap());
+        
+        // Re-schedule Notification
+        await ref.read(localNotificationServiceProvider).scheduleLoanReminder(
+          loanId: loan.id!,
+          loanName: loan.name,
+          amount: loan.emiAmount,
+          dayOfMonth: loan.nextPaymentDay,
+        );
+
         await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
@@ -247,14 +269,32 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                 ],
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _category,
-                items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                onChanged: (v) => setState(() => _category = v!),
-                decoration: InputDecoration(
-                  labelText: 'Loan Category',
-                  prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _category,
+                      items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                      onChanged: (v) => setState(() => _category = v!),
+                      decoration: InputDecoration(
+                        labelText: 'Category',
+                        prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: _nextPaymentDay,
+                      items: List.generate(28, (index) => index + 1).map((d) => DropdownMenuItem(value: d, child: Text('Day $d'))).toList(),
+                      onChanged: (v) => setState(() => _nextPaymentDay = v!),
+                      decoration: InputDecoration(
+                        labelText: 'Payment Day',
+                        prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 32),
               ElevatedButton(

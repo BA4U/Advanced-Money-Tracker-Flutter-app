@@ -1,6 +1,5 @@
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 
 class PlatformPaymentImpl {
   late Razorpay _razorpay;
@@ -32,56 +31,30 @@ class PlatformPaymentImpl {
     }
 
     _pendingTierId = tierId;
-    final amountInPaise = (amount * 100).round();
 
-    try {
-      // Step 1 — Create order server-side (required for live payments)
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('createRazorpayOrder')
-          .call({
-        'amount': amountInPaise,
-        'tierId': tierId,
-        'userId': userId ?? 'anonymous',
-      });
+    final options = {
+      'key': key,
+      'amount': (amount * 100).round(),
+      'name': 'Advanced Money Tracker',
+      'description': '$name Plan',
+      'currency': 'INR',
+      'prefill': {'email': email, 'name': name},
+      'notes': {'userId': userId ?? '', 'tierId': tierId},
+      'theme': {'color': '#FF9800'},
+    };
 
-      final orderId = result.data['orderId'] as String;
-
-      // Step 2 — Open checkout with the signed order_id
-      final options = {
-        'key': key,
-        'order_id': orderId,
-        'amount': amountInPaise,
-        'name': 'Advanced Money Tracker',
-        'description': '$name Plan — Monthly Subscription',
-        'currency': 'INR',
-        'prefill': {
-          'email': email,
-          'name': name,
-        },
-        'notes': {
-          'userId': userId ?? 'anonymous',
-          'tierId': tierId,
-        },
-        'theme': {'color': '#FF9800'},
-        'retry': {'enabled': true, 'max_count': 2},
-      };
-
-      _razorpay.open(options);
-    } catch (e) {
-      onPaymentError?.call('Could not start payment. Please try again.\n$e');
-      _pendingTierId = null;
-    }
+    _razorpay.open(options);
   }
 
   void _handleSuccess(PaymentSuccessResponse response) {
-    // Webhook handles the actual upgrade — this just shows the success UI
     onPaymentSuccess?.call(_pendingTierId ?? 'premium');
     _pendingTierId = null;
   }
 
   void _handleError(PaymentFailureResponse response) {
-    if (response.code == 2) {
-      onPaymentError?.call('Payment was cancelled.');
+    final code = response.code ?? 0;
+    if (code == 2) {
+      onPaymentError?.call('Payment cancelled.');
     } else {
       onPaymentError?.call(response.message ?? 'Payment failed. Please try again.');
     }

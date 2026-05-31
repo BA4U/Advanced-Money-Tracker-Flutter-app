@@ -128,7 +128,13 @@ class GeminiService {
         return response.text ?? 'Error';
       }, userId);
     } on _MockAIException {
-      return "I'm your AI Coach. I see you're asking about your finances. \n\nSince this is a preview or credits are low, here's a general tip: Always try to save at least 20% of your income and track every small expense!";
+      String response = "I'm your AI Coach. I see you're asking about: \"$query\". \n\nSince this is a preview or credits are low, here's a general tip: Always try to save at least 20% of your income and track every small expense!";
+      if (query.toLowerCase().contains('spending')) {
+        response = "Analyzing your spending patterns... Based on your history, I recommend setting stricter budgets for miscellaneous categories. Try to limit non-essential spending by 10% this month!";
+      } else if (query.toLowerCase().contains('goal')) {
+        response = "Your goals look ambitious! To reach them faster, consider automating your savings directly from your paycheck. Even small daily amounts add up over time.";
+      }
+      return response;
     } catch (e) {
       return e.toString();
     }

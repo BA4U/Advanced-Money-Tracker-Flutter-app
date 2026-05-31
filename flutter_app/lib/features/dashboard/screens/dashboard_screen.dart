@@ -43,6 +43,23 @@ final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, St
       .map((doc) => doc.data() ?? {});
 });
 
+final netBalanceProvider = Provider.family<double, String>((ref, userId) {
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
+  
+  if (!txAsync.hasValue) return 0.0;
+  
+  double total = 0;
+  for (final tx in txAsync.value!) {
+    if (tx.type == 'income') {
+      total += tx.amount;
+    } else {
+      total -= tx.amount;
+    }
+  }
+  return total;
+});
+
 // Combined Provider for Real-time Dashboard
 final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, String>((ref, userId) {
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -168,7 +185,7 @@ class _DashboardView extends ConsumerWidget {
       },
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -177,7 +194,7 @@ class _DashboardView extends ConsumerWidget {
               children: [
                 RichText(
                   text: TextSpan(
-                    style: const TextStyle(fontSize: 26, letterSpacing: -0.5),
+                    style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
                     children: [
                       const TextSpan(
                         text: 'Hello, ',
@@ -193,10 +210,10 @@ class _DashboardView extends ConsumerWidget {
                 if (isWeb) _TimeRangeSelector(),
               ],
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
             
             _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
 
             if (isWeb)
               Row(
@@ -208,9 +225,9 @@ class _DashboardView extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         SmartAiInput(currency: data.currency),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 32),
                         _RecentActivitySection(data: data),
                       ],
                     ),
@@ -222,9 +239,9 @@ class _DashboardView extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 32),
                         _GoalsSection(data: data),
                       ],
                     ),
@@ -236,15 +253,15 @@ class _DashboardView extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   SmartAiInput(currency: data.currency),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 32),
                   const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 32),
                   _RecentActivitySection(data: data),
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 32),
                   _GoalsSection(data: data),
                 ],
               ),
@@ -349,11 +366,12 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textMain)),
         if (onAction != null && actionLabel.isNotEmpty)
           TextButton(
             onPressed: onAction,
-            child: Text(actionLabel, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold, fontSize: 13)),
+            style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(50, 30), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            child: Text(actionLabel, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold, fontSize: 12)),
           ),
       ],
     );

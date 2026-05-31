@@ -9,6 +9,7 @@ import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/services/local_notification_service.dart';
 
 import 'package:intl/intl.dart';
 
@@ -92,8 +93,15 @@ class _GoalModalState extends ConsumerState<GoalModal> {
 
     try {
       if (widget.goal == null) {
-        await ref.read(firestoreServiceProvider).goals.add(goal.toMap());
+        final docRef = await ref.read(firestoreServiceProvider).goals.add(goal.toMap());
         
+        // Schedule Notification
+        await ref.read(localNotificationServiceProvider).scheduleGoalReminder(
+          goalId: docRef.id,
+          goalName: goal.name,
+          monthlyTarget: goal.monthlyRequired,
+        );
+
         // Log activity
         await ref.read(firestoreServiceProvider).recordLog(
           workspaceId: workspaceId,
@@ -107,6 +115,13 @@ class _GoalModalState extends ConsumerState<GoalModal> {
       } else {
         await ref.read(firestoreServiceProvider).goals.doc(goal.id).update(goal.toMap());
         
+        // Re-schedule Notification
+        await ref.read(localNotificationServiceProvider).scheduleGoalReminder(
+          goalId: goal.id!,
+          goalName: goal.name,
+          monthlyTarget: goal.monthlyRequired,
+        );
+
         // Log activity
         await ref.read(firestoreServiceProvider).recordLog(
           workspaceId: workspaceId,
