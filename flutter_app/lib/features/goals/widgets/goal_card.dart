@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/suggestion_service.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../dashboard/screens/dashboard_screen.dart';
 import '../models/goal.dart';
 
 class GoalCard extends ConsumerWidget {
@@ -124,7 +127,89 @@ class GoalCard extends ConsumerWidget {
           if (!compact)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              child: _GoalSmartTip(goal: goal, isExpired: isExpired),
+              child: Column(
+                children: [
+                  // --- SAVING DISCIPLINE RISK ---
+                  if (goal.progress < 1.0 && !isExpired) ...[
+                    StreamBuilder<Map<String, dynamic>>(
+                      stream: ref.read(suggestionServiceProvider).configStream,
+                      builder: (context, snapshot) {
+                        final config = snapshot.data ?? {};
+                        final user = ref.read(currentUserProvider);
+                        final balance = ref.watch(netBalanceProvider(user?.uid ?? ''));
+
+                        return FutureBuilder<DocumentSnapshot>(
+                          future: ref.read(firestoreServiceProvider).userDoc(user?.uid ?? '').get(),
+                          builder: (context, userSnap) {
+                            final userData = userSnap.data?.data() as Map<String, dynamic>? ?? {};
+                            final tier = userData['tier'] ?? 'free';
+                            
+                            final suggestion = ref.read(suggestionServiceProvider).getGoalSuggestion(
+                              config: config,
+                              tier: tier,
+                              monthlyRequired: goal.monthlyRequired,
+                              impact: goal.missImpact,
+                              goalName: goal.name,
+                              userBalance: balance,
+                            );
+
+                            return Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () => context.push('/premium'),
+                                borderRadius: BorderRadius.circular(16),
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warning.withOpacity(0.05),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: AppColors.warning.withOpacity(0.1)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Icon(PhosphorIcons.trendUp(PhosphorIconsStyle.fill), color: AppColors.warning, size: 16),
+                                              const SizedBox(width: 8),
+                                              const Text('Monthly Saving Needed:', 
+                                                style: TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.bold)),
+                                            ],
+                                          ),
+                                          Text(Formatters.compactCurrency(goal.monthlyRequired, currencyCode: currency ?? 'INR'),
+                                            style: const TextStyle(color: AppColors.warning, fontSize: 12, fontWeight: FontWeight.w900)),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        crossAxisAlignment: CrossAxisAlignment.end,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              suggestion,
+                                              style: const TextStyle(color: AppColors.textMain, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Icon(PhosphorIcons.caretRight(), color: AppColors.warning, size: 14),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+                        );
+                      }
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ],
+              ),
             ),
         ],
       ),
@@ -147,71 +232,6 @@ class _GoalMeta extends StatelessWidget {
         const SizedBox(width: 6),
         Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textMain)),
       ],
-    );
-  }
-}
-
-class _GoalSmartTip extends ConsumerWidget {
-  final Goal goal;
-  final bool isExpired;
-  const _GoalSmartTip({required this.goal, required this.isExpired});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return FutureBuilder<DocumentSnapshot>(
-      future: FirebaseFirestore.instance.collection('users').doc(ref.read(currentUserProvider)?.uid).get(),
-      builder: (context, snapshot) {
-        final userData = snapshot.data?.data() as Map<String, dynamic>? ?? {};
-        final tier = userData['tier'] ?? 'free';
-        final isPremium = tier == 'premium' || tier == 'pro';
-        
-        String tipText;
-        if (isExpired && goal.progress < 1.0) {
-          tipText = "Target date passed. Let AI help you re-plan this!";
-        } else if (goal.progress >= 1.0) {
-          tipText = "Goal achieved! Get ideas for your next milestone.";
-        } else {
-          tipText = isPremium 
-            ? "Want to achieve this sooner? See your personalized AI strategy."
-            : "Want to hit this target faster? Unlock AI Smart Strategies.";
-        }
-
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              if (isPremium) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Analyzing your finances for the best strategy...'), backgroundColor: AppColors.primaryColor),
-                );
-              } else {
-                context.push('/premium');
-              }
-            },
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: AppColors.primaryColor.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.primaryColor.withOpacity(0.15)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      tipText,
-                      style: const TextStyle(color: AppColors.primaryColor, fontSize: 13, fontWeight: FontWeight.w700, height: 1.4),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Icon(PhosphorIcons.caretRight(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 16),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

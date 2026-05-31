@@ -154,16 +154,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   Widget _buildHeader(BuildContext context, ReportsData data, perms) {
     return Padding(
-      padding: const EdgeInsets.all(24.0),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Reports', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                const Text('Reports', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
                 Text('Your financial insights at a glance', 
-                  style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.7)),
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted.withOpacity(0.7)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -174,13 +174,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           if (RbacHelper.canExportData(perms))
             ElevatedButton.icon(
               onPressed: () => _showExportModal(context, data),
-              icon: Icon(PhosphorIcons.downloadSimple(), size: 18),
-              label: const Text('Export Report'),
+              icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
+              label: const Text('Export', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFFFD60A),
                 foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
         ],
@@ -201,18 +201,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border.withOpacity(0.1)),
         ),
         child: Row(
           children: [
             Expanded(child: _buildFilterDropdown('Time Range', _timeRange, ['This Week', 'This Month', 'This Year'])),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(child: _buildFilterDropdown('Type', _txType, ['All Transactions', 'Income', 'Expense'])),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(child: _buildFilterDropdown('Category', _categoryFilter, ['General', 'Food', 'Salary', 'Rent'])),
           ],
         ),
@@ -247,13 +247,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   Widget _buildViewToggle() {
     return Container(
-      width: 200,
-      margin: const EdgeInsets.symmetric(vertical: 16),
-      padding: const EdgeInsets.all(4),
+      width: 180,
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withOpacity(0.5)),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
       child: Row(
         children: [
@@ -404,19 +404,19 @@ class _ToggleBtn extends StatelessWidget {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
             color: isSelected ? const Color(0xFF00A3FF) : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Center(
             child: Text(label, style: TextStyle(
               color: isSelected ? Colors.white : AppColors.textMuted,
               fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-              fontSize: 13,
+              fontSize: 12,
             )),
           ),
         ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
@@ -220,6 +221,11 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
                   icon: Icon(PhosphorIcons.paperPlaneRight(), color: AppColors.primaryColor, size: 20),
                   onPressed: () => _processInput(_controller.text),
                 ),
+              _ActionButton(
+                icon: PhosphorIcons.scan(),
+                onTap: () => context.push('/scan'),
+                color: AppColors.primaryColor,
+              ),
               _ActionButton(
                 icon: _isListening ? PhosphorIcons.stop() : PhosphorIcons.microphone(),
                 onTap: _toggleListening,

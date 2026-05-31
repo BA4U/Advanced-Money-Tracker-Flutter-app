@@ -74,14 +74,14 @@ class GoalsScreen extends ConsumerWidget {
           final overallPercent = totalTarget > 0 ? (totalSaved / totalTarget) : 0.0;
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
-                const SizedBox(height: 40),
+                const SizedBox(height: 32),
                 _buildSortToolbar(ref),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 if (isWeb)
                   GridView.builder(
                     shrinkWrap: true,
@@ -157,21 +157,21 @@ class GoalsScreen extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(child: _MiniSummaryCard(label: 'TOTAL TARGET', value: target, color: AppColors.textMain)),
-            const SizedBox(width: 16),
-            Expanded(child: _MiniSummaryCard(label: 'TOTAL SAVED', value: saved, color: AppColors.success)),
+            Expanded(child: _MiniSummaryCard(label: 'TARGET', value: target, color: AppColors.textMain)),
+            const SizedBox(width: 12),
+            Expanded(child: _MiniSummaryCard(label: 'SAVED', value: saved, color: AppColors.success)),
             if (isWeb) ...[
-              const SizedBox(width: 16),
-              Expanded(child: _MiniSummaryCard(label: 'REMAINING', value: remaining, color: AppColors.textMuted)),
+              const SizedBox(width: 12),
+              Expanded(child: _MiniSummaryCard(label: 'LEFT', value: remaining, color: AppColors.textMuted)),
             ]
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: AppColors.border.withOpacity(0.3)),
           ),
           child: Column(
@@ -179,27 +179,27 @@ class GoalsScreen extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('OVERALL PROGRESS', style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1)),
-                  Text('${(percent * 100).toInt()}%', style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 18)),
+                  const Text('PROGRESS', style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                  Text('${(percent * 100).toInt()}%', style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 16)),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(8),
                 child: LinearProgressIndicator(
                   value: percent,
-                  minHeight: 12,
+                  minHeight: 10,
                   backgroundColor: AppColors.bgDeep,
                   valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
                 ),
               ),
               if (!isWeb) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Remaining: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
-                    const Text('Keep pushing!', style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w900)),
+                    Text('Left: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+                    const Text('Keep pushing!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900)),
                   ],
                 ),
               ],
@@ -238,18 +238,21 @@ class _MiniSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
-          const SizedBox(height: 8),
-          Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w900)),
+          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1)),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w900)),
+          ),
         ],
       ),
     );

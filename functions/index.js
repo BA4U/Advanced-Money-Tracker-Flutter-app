@@ -4,59 +4,48 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
-const { defineSecret } = require('firebase-functions/params');
 
 admin.initializeApp();
 const db = admin.firestore();
 
-// Credentials stored in Firebase Secret Manager — never hardcoded
-const razorpayKeyId = defineSecret('RAZORPAY_KEY_ID');
-const razorpayKeySecret = defineSecret('RAZORPAY_KEY_SECRET');
-
 /**
  * createRazorpayOrder — Called by Flutter BEFORE opening checkout.
- * Returns a signed order_id required for live Razorpay payments.
- * Set secrets with: firebase functions:secrets:set RAZORPAY_KEY_ID
- *                   firebase functions:secrets:set RAZORPAY_KEY_SECRET
+ * Creates a signed Razorpay order server-side (required for live payments).
+ * Credentials are loaded from functions/.env — never hardcoded.
  */
-exports.createRazorpayOrder = onCall(
-  { region: "us-central1", secrets: [razorpayKeyId, razorpayKeySecret] },
-  async (request) => {
-    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+exports.createRazorpayOrder = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
 
-    const { amount, tierId, userId } = request.data;
-    if (!amount || amount <= 0) throw new HttpsError("invalid-argument", "Invalid amount.");
+  const { amount, tierId, userId } = request.data;
+  if (!amount || amount <= 0) throw new HttpsError("invalid-argument", "Invalid amount.");
 
-    const rzp = new Razorpay({
-      key_id: razorpayKeyId.value(),
-      key_secret: razorpayKeySecret.value(),
+  const rzp = new Razorpay({
+    key_id: process.env.RAZORPAY_KEY_ID,
+    key_secret: process.env.RAZORPAY_KEY_SECRET,
+  });
+
+  try {
+    const order = await rzp.orders.create({
+      amount: Math.round(amount),
+      currency: 'INR',
+      receipt: `rcpt_${userId}_${Date.now()}`,
+      notes: { userId: userId || 'anonymous', tierId: tierId || 'premium' },
     });
 
-    try {
-      const order = await rzp.orders.create({
-        amount: Math.round(amount),
-        currency: 'INR',
-        receipt: `rcpt_${userId}_${Date.now()}`,
-        notes: { userId: userId || 'anonymous', tierId: tierId || 'premium' },
-      });
-
-      console.log(`[Razorpay] Order created: ${order.id} for user ${userId}`);
-      return { orderId: order.id, amount: order.amount, currency: order.currency };
-    } catch (err) {
-      console.error('[Razorpay] Order creation failed:', err);
-      throw new HttpsError("internal", "Could not create payment order. Please try again.");
-    }
+    console.log(`[Razorpay] Order created: ${order.id} for user ${userId}`);
+    return { orderId: order.id, amount: order.amount, currency: order.currency };
+  } catch (err) {
+    console.error('[Razorpay] Order creation failed:', err);
+    throw new HttpsError("internal", "Could not create payment order. Please try again.");
   }
-);
+});
 
 /**
  * Razorpay Webhook - Robust Background Processing
  * This ensures users get upgraded even if their app crashes after payment.
  */
-exports.razorpayWebhook = onRequest(
-  { secrets: [razorpayKeySecret] },
-  async (req, res) => {
-  const secret = razorpayKeySecret.value();
+exports.razorpayWebhook = onRequest(async (req, res) => {
+  const secret = process.env.RAZORPAY_KEY_SECRET;
   const signature = req.headers['x-razorpay-signature'];
 
   // 1. Verify Signature
@@ -112,8 +101,7 @@ exports.razorpayWebhook = onRequest(
   }
 
   res.status(200).send('ok');
-  }
-);
+});
 
 /**
  * Automatically send invitation email when a new invite document is created
