@@ -2,9 +2,12 @@
 import 'dart:js' as js;
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 const _orderEndpoint = 'https://advanced-money-tracker-flutter-app.vercel.app/api/create-order';
+
+// Razorpay key_id is a PUBLIC key — safe in client code (like Stripe publishable key)
+// The key_secret stays server-side only (in Vercel environment variables)
+const _razorpayKeyId = 'rzp_live_SuOxmWZ133EK2a';
 
 class PlatformPaymentImpl {
   final void Function(String tierId)? onPaymentSuccess;
@@ -21,19 +24,12 @@ class PlatformPaymentImpl {
     required String email,
     String? userId,
   }) async {
-    final key = dotenv.env['RAZORPAY_KEY_ID'] ?? '';
-    if (key.isEmpty || key == 'YOUR_RAZORPAY_KEY_ID_HERE') {
-      onPaymentError?.call('Payment is not configured. Please contact support.');
-      return;
-    }
-
     if (js.context['Razorpay'] == null) {
       onPaymentError?.call('Payment service failed to load. Please refresh and try again.');
       return;
     }
 
     try {
-      // Step 1: Create order server-side via Vercel function
       final response = await http.post(
         Uri.parse(_orderEndpoint),
         headers: {'Content-Type': 'application/json'},
@@ -52,16 +48,16 @@ class PlatformPaymentImpl {
       final data = jsonDecode(response.body);
       final orderId = data['orderId'] as String;
 
-      // Step 2: Open Razorpay JS checkout with the signed order_id
       final handler = js.allowInterop((js.JsObject res) {
         onPaymentSuccess?.call(tierId);
       });
+
       final onDismiss = js.allowInterop(() {
         onPaymentError?.call('Payment cancelled.');
       });
 
       final options = js.JsObject.jsify({
-        'key': key,
+        'key': _razorpayKeyId,
         'order_id': orderId,
         'amount': (amount * 100).round(),
         'currency': 'INR',
