@@ -25,6 +25,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
   late String _type;
   late String _frequency;
   late DateTime _startDate;
+  late bool _active;
   bool _loading = false;
 
   final List<String> _categories = [
@@ -41,6 +42,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
     _category = widget.item?.category ?? 'General';
     _type = widget.item?.type ?? 'expense';
     _frequency = widget.item?.frequency ?? 'monthly';
+    _active = widget.item?.active ?? true;
     _startDate = widget.item != null
         ? DateTime.fromMillisecondsSinceEpoch(widget.item!.nextDueDate)
         : DateTime.now();
@@ -72,7 +74,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
       type: _type,
       startDate: widget.item?.startDate ?? _startDate.millisecondsSinceEpoch,
       nextDueDate: _startDate.millisecondsSinceEpoch,
-      active: widget.item?.active ?? true,
+      active: _active,
       lastProcessed: widget.item?.lastProcessed ?? 0,
     );
 
@@ -222,6 +224,51 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
                   ),
                   child: Text(DateFormat('MMM dd, yyyy').format(_startDate)),
+                ),
+              ),
+              const SizedBox(height: 24),
+              // --- PAUSE / ACTIVATE TOGGLE ---
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.bgDeep.withOpacity(0.5),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: (_active ? AppColors.success : AppColors.textMuted).withOpacity(0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        _active ? PhosphorIcons.play(PhosphorIconsStyle.fill) : PhosphorIcons.pause(PhosphorIconsStyle.fill),
+                        color: _active ? AppColors.success : AppColors.textMuted,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_active ? 'Active' : 'Paused',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
+                          Text(_active 
+                            ? 'Will be processed on next due date' 
+                            : 'On hold. No transactions will be created.',
+                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                        ],
+                      ),
+                    ),
+                    Switch.adaptive(
+                      value: _active,
+                      activeColor: AppColors.success,
+                      onChanged: (v) => setState(() => _active = v),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 32),
