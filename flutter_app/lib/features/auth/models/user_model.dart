@@ -9,6 +9,7 @@ class UserProfile {
   final double? monthlySavingsGoal;
   final double? monthlyEarningGoal;
   final String language;
+  final String? aboutMe;
   final int createdAt;
   final int? streakCount;
   final int? lastStreakUpdate;
@@ -19,6 +20,7 @@ class UserProfile {
     this.email,
     this.displayName,
     this.photoURL,
+    this.aboutMe,
     this.currency = 'USD',
     this.notificationsEnabled = true,
     this.budgetAlerts = true,
@@ -37,6 +39,7 @@ class UserProfile {
       email: map['email'] as String?,
       displayName: map['displayName'] as String?,
       photoURL: map['photoURL'] as String?,
+      aboutMe: map['aboutMe'] as String?,
       currency: map['currency'] as String? ?? 'USD',
       notificationsEnabled: map['notificationsEnabled'] as bool? ?? true,
       budgetAlerts: map['budgetAlerts'] as bool? ?? true,
@@ -58,6 +61,7 @@ class UserProfile {
       'email': email,
       'displayName': displayName,
       'photoURL': photoURL,
+      'aboutMe': aboutMe,
       'currency': currency,
       'notificationsEnabled': notificationsEnabled,
       'budgetAlerts': budgetAlerts,
