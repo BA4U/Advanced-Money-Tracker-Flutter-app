@@ -73,40 +73,45 @@ class GoalsScreen extends ConsumerWidget {
           final remaining = totalTarget - totalSaved;
           final overallPercent = totalTarget > 0 ? (totalSaved / totalTarget) : 0.0;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
-                const SizedBox(height: 32),
-                _buildSortToolbar(ref),
-                const SizedBox(height: 20),
-                if (isWeb)
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 20,
-                      mainAxisSpacing: 20,
-                      mainAxisExtent: 320,
-                    ),
-                    itemCount: goals.length,
-                    itemBuilder: (context, index) => GoalCard(
-                      goal: goals[index],
-                      compact: false,
-                      onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[index]) : null,
-                    ),
-                  )
-                else
-                  ...goals.map((goal) => GoalCard(
-                    goal: goal,
-                    compact: false,
-                    onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
-                  )),
-                const SizedBox(height: 100),
-              ],
+          return Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
+                    const SizedBox(height: 32),
+                    _buildSortToolbar(ref),
+                    const SizedBox(height: 20),
+                    if (isWeb)
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 24,
+                          mainAxisSpacing: 24,
+                          childAspectRatio: 1.4, // Control the proportional look
+                        ),
+                        itemCount: goals.length,
+                        itemBuilder: (context, index) => GoalCard(
+                          goal: goals[index],
+                          compact: false,
+                          onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[index]) : null,
+                        ),
+                      )
+                    else
+                      ...goals.map((goal) => GoalCard(
+                        goal: goal,
+                        compact: false,
+                        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
+                      )),
+                    const SizedBox(height: 100),
+                  ],
+                ),
+              ),
             ),
           );
         },

@@ -150,6 +150,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
@@ -158,26 +160,30 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _buildUsageIndicator(),
         ],
       ),
-      body: Column(
-// ...
-        children: [
-          Expanded(
-            child: _messages.isEmpty
-                ? _buildWelcomeState()
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(20),
-                    itemCount: _messages.length + (_loading ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == _messages.length) {
-                        return _buildTypingIndicator();
-                      }
-                      return _buildMessageBubble(_messages[index]);
-                    },
-                  ),
+      body: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: Column(
+            children: [
+              Expanded(
+                child: _messages.isEmpty
+                    ? _buildWelcomeState()
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.all(20),
+                        itemCount: _messages.length + (_loading ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (index == _messages.length) {
+                            return _buildTypingIndicator();
+                          }
+                          return _buildMessageBubble(_messages[index]);
+                        },
+                      ),
+              ),
+              _buildInputArea(isWeb),
+            ],
           ),
-          _buildInputArea(),
-        ],
+        ),
       ),
     );
   }
@@ -303,12 +309,14 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
   Widget _buildMessageBubble(_ChatMessage msg) {
     final isUser = msg.role == 'user';
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 8),
         padding: const EdgeInsets.all(16),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
+        constraints: BoxConstraints(maxWidth: isWeb ? 700 : MediaQuery.of(context).size.width * 0.85),
         decoration: BoxDecoration(
           color: isUser ? AppColors.primaryColor : AppColors.surface,
           borderRadius: BorderRadius.circular(20).copyWith(
@@ -346,9 +354,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     );
   }
 
-  Widget _buildInputArea() {
+  Widget _buildInputArea(bool isWeb) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, isWeb ? 24 : 32),
       decoration: BoxDecoration(
         color: AppColors.bgDeep,
         border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.5))),

@@ -99,59 +99,62 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             groupedTransactions[dateKey]!.add(tx);
           }
 
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Text('History', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                    const Spacer(),
-                    if (RbacHelper.canExportData(perms))
-                      _ActionBtn(
-                        icon: PhosphorIcons.fileCsv(), 
-                        onTap: () {
-                          ref.read(pdfServiceProvider).exportToCsv(transactions);
-                        },
-                        label: 'Export CSV',
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                _buildFilterBar(isWeb),
-                const SizedBox(height: 24),
-                Expanded(
-                  child: filtered.isEmpty
-                      ? const EmptyState(message: 'No transactions found')
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 100),
-                          itemCount: sortedDates.length,
-                          itemBuilder: (context, dateIndex) {
-                            final dateKey = sortedDates[dateIndex];
-                            final dayTransactions = groupedTransactions[dateKey]!;
-                            
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _DateHeader(
-                                  dateKey: dateKey, 
-                                  count: dayTransactions.length,
-                                ),
-                                const SizedBox(height: 12),
-                                ...dayTransactions.map((tx) => _TransactionCard(
-                                  tx: tx, 
-                                  currency: currency,
-                                  isWeb: isWeb,
-                                  onTap: RbacHelper.canEditTransactions(perms) ? () => _showEditTransaction(context, tx) : null,
-                                )),
-                                const SizedBox(height: 24),
-                              ],
-                            );
+          return Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text('History', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                      const Spacer(),
+                      if (RbacHelper.canExportData(perms))
+                        _ActionBtn(
+                          icon: PhosphorIcons.fileCsv(), 
+                          onTap: () {
+                            ref.read(pdfServiceProvider).exportToCsv(transactions);
                           },
+                          label: 'Export CSV',
                         ),
-                ),
-              ],
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  _buildFilterBar(isWeb),
+                  const SizedBox(height: 24),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? const EmptyState(message: 'No transactions found')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(bottom: 100),
+                            itemCount: sortedDates.length,
+                            itemBuilder: (context, dateIndex) {
+                              final dateKey = sortedDates[dateIndex];
+                              final dayTransactions = groupedTransactions[dateKey]!;
+                              
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _DateHeader(
+                                    dateKey: dateKey, 
+                                    count: dayTransactions.length,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ...dayTransactions.map((tx) => _TransactionCard(
+                                    tx: tx, 
+                                    currency: currency,
+                                    isWeb: isWeb,
+                                    onTap: RbacHelper.canEditTransactions(perms) ? () => _showEditTransaction(context, tx) : null,
+                                  )),
+                                  const SizedBox(height: 24),
+                                ],
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
           );
         },
