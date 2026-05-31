@@ -36,6 +36,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _nameController = TextEditingController();
+  final _aboutMeController = TextEditingController();
   final _apiKeyController = TextEditingController();
   
   String _currency = 'INR';
@@ -69,6 +70,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
 
       setState(() {
         _nameController.text = data['displayName'] as String? ?? user.displayName ?? '';
+        _aboutMeController.text = data['aboutMe'] as String? ?? '';
         _apiKeyController.text = apiKey;
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
@@ -257,6 +259,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'smartAdvisor': _smartAdvisor,
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
+        'aboutMe': _aboutMeController.text.trim(),
       });
 
       final secureStorage = ref.read(secureStorageServiceProvider);
@@ -282,6 +285,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   void dispose() {
     _tabController.dispose();
     _nameController.dispose();
+    _aboutMeController.dispose();
     _apiKeyController.dispose();
     super.dispose();
   }
@@ -318,9 +322,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         children: [
           _ProfileTab(
             nameController: _nameController,
+            aboutMeController: _aboutMeController,
             photoURL: _photoURL,
             onPickImage: _pickImage,
-            onSave: () => _saveProfileUpdate({'displayName': _nameController.text.trim()}),
+            onSave: () => _saveProfileUpdate({
+              'displayName': _nameController.text.trim(),
+              'aboutMe': _aboutMeController.text.trim(),
+            }),
           ),
           _PreferencesTab(
             currency: _currency,
@@ -345,84 +353,97 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
 
 class _ProfileTab extends StatelessWidget {
   final TextEditingController nameController;
+  final TextEditingController aboutMeController;
   final String? photoURL;
   final VoidCallback onPickImage;
   final VoidCallback onSave;
 
   const _ProfileTab({
     required this.nameController,
+    required this.aboutMeController,
     this.photoURL,
     required this.onPickImage,
     required this.onSave,
   });
+
+  String _maskEmail(String? email) {
+    if (email == null || !email.contains('@')) return '';
+    final parts = email.split('@');
+    final name = parts[0];
+    if (name.length <= 2) return '${name[0]}***@${parts[1]}';
+    return '${name.substring(0, 2)}***@${parts[1]}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = auth_api.FirebaseAuth.instance.currentUser;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: Column(
         children: [
-          // Avatar Section
+          // Compact Header Section
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.1)),
             ),
-            child: Column(
+            child: Row(
               children: [
                 Stack(
                   alignment: Alignment.bottomRight,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.primaryColor.withOpacity(0.2), width: 2),
-                      ),
-                      child: CircleAvatar(
-                        radius: 48, // Smaller avatar
-                        backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-                        backgroundImage: photoURL != null 
-                          ? (photoURL!.startsWith('data') 
-                              ? MemoryImage(base64Decode(photoURL!.split(',').last)) 
-                              : NetworkImage(photoURL!) as ImageProvider)
-                          : null,
-                        child: photoURL == null
-                          ? Text(nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'U',
-                              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppColors.primaryColor))
-                          : null,
-                      ),
+                    CircleAvatar(
+                      radius: 36,
+                      backgroundColor: AppColors.primaryColor.withOpacity(0.1),
+                      backgroundImage: photoURL != null 
+                        ? (photoURL!.startsWith('data') 
+                            ? MemoryImage(base64Decode(photoURL!.split(',').last)) 
+                            : NetworkImage(photoURL!) as ImageProvider)
+                        : null,
+                      child: photoURL == null
+                        ? Text(nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'U',
+                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primaryColor))
+                        : null,
                     ),
                     GestureDetector(
                       onTap: onPickImage,
                       child: Container(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
                           color: AppColors.primaryColor,
                           shape: BoxShape.circle,
                           border: Border.all(color: AppColors.surface, width: 2),
-                          boxShadow: [
-                            BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 8, offset: const Offset(0, 3)),
-                          ],
                         ),
-                        child: Icon(PhosphorIcons.camera(PhosphorIconsStyle.fill), color: Colors.white, size: 14),
+                        child: Icon(PhosphorIcons.camera(PhosphorIconsStyle.fill), color: Colors.white, size: 12),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                _buildPlanBadge(user?.uid),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nameController.text.isNotEmpty ? nameController.text : 'Your Name',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                      const SizedBox(height: 4),
+                      Text(_maskEmail(user?.email),
+                        style: TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 8),
+                      _buildPlanBadge(user?.uid),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
           
           const SizedBox(height: 16),
           
-          // Form Section
+          // Details Section
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -442,14 +463,31 @@ class _ProfileTab extends StatelessWidget {
                   icon: PhosphorIcons.user(),
                 ),
                 const SizedBox(height: 16),
-                _buildEmailField(user?.email ?? ''),
+                TextFormField(
+                  controller: aboutMeController,
+                  maxLines: 3,
+                  maxLength: 150,
+                  style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+                  decoration: InputDecoration(
+                    labelText: 'More about you',
+                    hintText: 'e.g. Entrepreneur seeking to build wealth and manage business expenses efficiently.',
+                    hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 12),
+                    alignLabelWithHint: true,
+                    prefixIcon: Padding(
+                      padding: const EdgeInsets.only(bottom: 40),
+                      child: Icon(PhosphorIcons.info(), color: AppColors.textMuted, size: 20),
+                    ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                    filled: true,
+                    fillColor: AppColors.bgDeep.withOpacity(0.5),
+                  ),
+                ),
               ],
             ),
           ),
           
           const SizedBox(height: 24),
           
-          // Action Buttons
           ElevatedButton(
             onPressed: onSave,
             style: ElevatedButton.styleFrom(
@@ -460,47 +498,16 @@ class _ProfileTab extends StatelessWidget {
             ),
             child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           ),
-          const SizedBox(height: 12),
-          TextButton.icon(
+          const SizedBox(height: 8),
+          TextButton(
             onPressed: () async {
               if (user?.email != null) {
                 await auth_api.FirebaseAuth.instance.sendPasswordResetEmail(email: user!.email!);
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password reset email sent!')));
               }
             },
-            icon: Icon(PhosphorIcons.lockKey(), size: 16),
-            label: const Text('Reset Password', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.textMuted,
-              minimumSize: const Size(double.infinity, 44),
-            ),
+            child: const Text('Reset Password', style: TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold, fontSize: 13)),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmailField(String email) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.bgDeep.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Icon(PhosphorIcons.envelope(), color: AppColors.textMuted, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Email Address', style: TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.bold)),
-                Text(email, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMain)),
-              ],
-            ),
-          ),
-          Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.success.withOpacity(0.5), size: 18),
         ],
       ),
     );

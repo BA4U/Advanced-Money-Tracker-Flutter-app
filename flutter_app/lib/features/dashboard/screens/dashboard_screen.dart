@@ -69,17 +69,15 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
   final userAsync = ref.watch(userProfileStreamProvider(userId));
 
-  if (txAsync.isLoading || goalsAsync.isLoading || userAsync.isLoading) {
-    return const AsyncValue.loading();
-  }
+  // COMPACT WEB OPTIMIZATION: Provide immediate empty state if first-load is slow
+  // This prevents the screen from hanging on a white/loading page.
+  final transactions = txAsync.value ?? [];
+  final goals = goalsAsync.value ?? [];
+  final userData = userAsync.value ?? {};
 
   if (txAsync.hasError) return AsyncValue.error(txAsync.error!, txAsync.stackTrace!);
   if (goalsAsync.hasError) return AsyncValue.error(goalsAsync.error!, goalsAsync.stackTrace!);
   if (userAsync.hasError) return AsyncValue.error(userAsync.error!, userAsync.stackTrace!);
-
-  final transactions = txAsync.value ?? [];
-  final goals = goalsAsync.value ?? [];
-  final userData = userAsync.value ?? {};
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
@@ -163,10 +161,19 @@ class DashboardScreen extends ConsumerWidget {
 
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
-    return dataAsync.when(
-      loading: () => const LoadingWidget(message: 'Loading dashboard...'),
-      error: (e, stack) => Center(child: Text('Error: $e')),
+    return dataAsync.maybeWhen(
       data: (data) => _DashboardView(data: data),
+      error: (e, stack) => Center(child: Text('Error: $e')),
+      orElse: () => _DashboardView(data: DashboardData(
+        name: user.displayName ?? 'User',
+        totalIncome: 0,
+        totalExpense: 0,
+        transactions: [],
+        goals: [],
+        currency: 'INR',
+        balance: 0,
+        categoryBreakdown: {},
+      )),
     );
   }
 }
