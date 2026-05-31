@@ -1,0 +1,14 @@
+build/
+android/
+ios/
+linux/
+macos/
+windows/
+test/
+.dart_tool/
+.pub-cache/
+.pub/
+**.dart
+.git/
+.github/
+*.iml

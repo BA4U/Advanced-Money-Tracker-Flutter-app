@@ -6,8 +6,8 @@ import 'payment_service_mobile.dart'
 class PaymentService {
   final PlatformPaymentImpl _impl;
   
-  PaymentService({void Function(String)? onPaymentSuccess, void Function(String)? onPaymentError})
-      : _impl = PlatformPaymentImpl(onPaymentSuccess: onPaymentSuccess, onPaymentError: onPaymentError);
+  PaymentService({void Function(String)? onPaymentSuccess, void Function(String)? onPaymentError, void Function()? onVerificationStarted})
+      : _impl = PlatformPaymentImpl(onPaymentSuccess: onPaymentSuccess, onPaymentError: onPaymentError, onVerificationStarted: onVerificationStarted);
 
   void dispose() => _impl.dispose();
 

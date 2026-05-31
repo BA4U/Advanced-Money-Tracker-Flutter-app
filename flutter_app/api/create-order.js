@@ -54,8 +54,16 @@ module.exports = async (req, res) => {
         try {
           const data = JSON.parse(body);
           if (rzpRes.statusCode === 200) {
-            res.status(200).json({ orderId: data.id, amount: data.amount, currency: data.currency });
+            const { userId, tierId } = req.body;
+            res.status(200).json({
+              orderId: data.id,
+              amount: data.amount,
+              currency: data.currency,
+              userId: userId || 'anonymous',
+              tierId: tierId || 'premium',
+            });
           } else {
+            console.error('[CreateOrder] Razorpay error:', rzpRes.statusCode, body);
             res.status(rzpRes.statusCode).json({ error: data.error?.description || 'Order creation failed' });
           }
         } catch {
