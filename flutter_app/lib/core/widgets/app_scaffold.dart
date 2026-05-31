@@ -167,39 +167,36 @@ class _Sidebar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 300,
+      width: isDrawer ? null : 260, // Slightly narrower sidebar
       decoration: BoxDecoration(
         color: AppColors.surface,
-        border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border)),
+        border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border, width: 0.5)),
       ),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+            padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
             child: Column(
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 48, height: 48,
+                      width: 36, height: 36,
                       decoration: BoxDecoration(
                         color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(color: AppColors.primaryColor.withOpacity(0.3), blurRadius: 16, offset: const Offset(0, 4)),
-                        ],
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 28),
+                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 20),
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 10),
                     const Expanded(
-                      child: Text('Advanced\nMoney Tracker',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, height: 1.1, letterSpacing: -0.5)),
+                      child: Text('Money Tracker',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
                     ),
                   ],
                 ),
                 if (user != null) ...[
-                  const SizedBox(height: 40),
+                  const SizedBox(height: 20),
                   const WorkspaceSwitcher(),
                 ],
               ],
@@ -207,29 +204,32 @@ class _Sidebar extends ConsumerWidget {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
                 ...navItems.map((item) {
                   final route = item.route;
-                  final isActive = location == route || (route != null && route != '/' && location.startsWith(route));
+                  final isActive = location == route || (route != '/' && location.startsWith(route));
                   return _NavItem(
                     icon: item.icon,
                     label: item.label,
                     isActive: isActive,
                     onTap: () {
                       if (isDrawer) Navigator.pop(context);
-                      if (route != null) context.go(route);
+                      context.go(route);
                     },
                   );
                 }),
-                const SizedBox(height: 32),
-                const GlowingPremiumButton(),
+                const SizedBox(height: 24),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: GlowingPremiumButton(),
+                ),
                 const SizedBox(height: 40),
               ],
             ),
           ),
           Container(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: AppColors.border, width: 0.5)),
             ),
@@ -239,23 +239,23 @@ class _Sidebar extends ConsumerWidget {
                   onTap: () async => await ref.read(authServiceProvider).signOut(),
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
                       color: AppColors.danger.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(PhosphorIcons.signOut(), size: 18, color: AppColors.danger),
-                        const SizedBox(width: 8),
-                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold)),
+                        Icon(PhosphorIcons.signOut(), size: 14, color: AppColors.danger),
+                        const SizedBox(width: 6),
+                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 12)),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Text('v${AppConstants.appVersion}', style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                const SizedBox(height: 8),
+                Text('v${AppConstants.appVersion}', style: const TextStyle(color: AppColors.textMuted, fontSize: 9)),
               ],
             ),
           ),
@@ -475,22 +475,22 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Material(
         color: isActive ? AppColors.primaryColor : Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Icon(icon, size: 22, color: isActive ? Colors.white : AppColors.textMuted),
-                const SizedBox(width: 16),
+                Icon(icon, size: 20, color: isActive ? Colors.white : AppColors.textMuted),
+                const SizedBox(width: 12),
                 Text(label,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 13,
                       color: isActive ? Colors.white : AppColors.textMuted,
                       fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
                     )),

@@ -55,4 +55,21 @@ class Goal {
     final target = DateTime.fromMillisecondsSinceEpoch(targetDate);
     return target.difference(now).inDays;
   }
+
+  // --- GOAL TARGET LOGIC ---
+
+  /// Calculates how much needs to be saved monthly to reach the target by the target date.
+  double get monthlyRequired {
+    final months = (daysRemaining / 30).clamp(1, 1200); // Minimum 1 month
+    return (targetAmount - currentSaved).clamp(0, double.infinity) / months;
+  }
+
+  /// Calculates how much the monthly requirement INCREASES if you miss saving this month.
+  double get missImpact {
+    if (daysRemaining <= 30) return 0; // Too close to end
+    final currentReq = monthlyRequired;
+    final monthsNext = ((daysRemaining - 30) / 30).clamp(1, 1200);
+    final nextReq = (targetAmount - currentSaved).clamp(0, double.infinity) / monthsNext;
+    return nextReq - currentReq;
+  }
 }
