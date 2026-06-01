@@ -63,9 +63,19 @@ exports.razorpayWebhook = onRequest(async (req, res) => {
 
   console.log(`[Razorpay] Received event: ${event}`);
 
-  if (event === 'payment.captured' || event === 'order.paid') {
-    const payment = payload.payment ? payload.payment.entity : payload.order.entity;
-    const notes = payment.notes || {};
+  const isSubscriptionEvent = event === 'subscription.activated' || event === 'subscription.charged';
+  const isPaymentEvent = event === 'payment.captured' || event === 'order.paid';
+
+  if (isPaymentEvent || isSubscriptionEvent) {
+    let payment, notes;
+    if (isSubscriptionEvent) {
+      const sub = payload.subscription?.entity || {};
+      notes = sub.notes || {};
+      payment = { id: sub.id };
+    } else {
+      payment = payload.payment ? payload.payment.entity : payload.order.entity;
+      notes = payment.notes || {};
+    }
     const userId = notes.userId;
     const tierId = notes.tierId;
 
@@ -239,3 +249,145 @@ exports.scanReceipt = onCall({ region: "us-central1" }, async (request) => {
     return JSON.parse(text);
   });
 });
+
+/**
+ * UNIVERSAL RULE-BASED NOTIFICATION TRIGGER
+ */
+exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}", async (event) => {
+  const snapshot = event.data;
+  if (!snapshot) return;
+
+  const txData = snapshot.data();
+  const userId = txData.userId;
+  const category = txData.category;
+  const amount = txData.amount;
+
+  // 1. AUTO-SETUP: Create default configs if they don't exist
+  await initializeNotificationConfigs();
+
+  // 2. Get User Profile for Personalization
+  const userDoc = await db.collection('users').doc(userId).get();
+  const userData = userDoc.data() || {};
+  const userName = userData.displayName || "there";
+
+  // 3. Fetch active rules
+  const configsSnapshot = await db.collection('notification_configs')
+    .where('isActive', '==', true)
+    .get();
+
+  if (configsSnapshot.empty) return;
+
+  for (const doc of configsSnapshot.docs) {
+    const config = doc.data();
+
+    try {
+      // RULE: Overspending Alert
+      if (doc.id === 'budget_alert' && txData.type === 'expense') {
+        const budgetSnap = await db.collection('categories')
+          .where('userId', '==', userId)
+          .where('name', '==', category)
+          .limit(1)
+          .get();
+
+        if (!budgetSnap.empty) {
+          const budget = budgetSnap.docs[0].data();
+          const limit = budget.budgetLimit;
+
+          if (amount > (limit * 0.5)) {
+            await sendPersonalizedNotification(userId, config.message, {
+              '{{name}}': userName,
+              '{{category}}': category,
+              '{{limit}}': limit.toString()
+            });
+          }
+        }
+      }
+
+      // RULE: Savings Milestone
+      if (doc.id === 'savings_milestone' && txData.type === 'income') {
+        const allTx = await db.collection('transactions')
+          .where('userId', '==', userId)
+          .get();
+
+        let totalBalance = 0;
+        allTx.forEach(t => {
+          const d = t.data();
+          totalBalance += (d.type === 'income' ? d.amount : -d.amount);
+        });
+
+        if (totalBalance >= (config.threshold || 50000)) {
+          await sendPersonalizedNotification(userId, config.message, {
+            '{{name}}': userName,
+            '{{amount}}': totalBalance.toLocaleString('en-IN')
+          });
+        }
+      }
+    } catch (err) {
+      console.error(`Rule ${doc.id} failed:`, err);
+    }
+  }
+});
+
+/**
+ * Bootstraps the notification_configs collection with default values
+ */
+async function initializeNotificationConfigs() {
+  const configRef = db.collection('notification_configs');
+  const budgetAlert = await configRef.doc('budget_alert').get();
+
+  if (!budgetAlert.exists) {
+    console.log("Initializing notification configurations...");
+    await configRef.doc('budget_alert').set({
+      isActive: true,
+      message: "Hey {{name}}, you are about to overspend in {{category}}. Please purchase our plan so that you can stay on track!",
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+
+    await configRef.doc('savings_milestone').set({
+      isActive: true,
+      threshold: 50000,
+      message: "Hey {{name}}, you achieved a great total balance of ₹{{amount}}! Now, for next month, would you actually want to achieve your goals? Purchase this plan.",
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+  }
+}
+
+/**
+ * Helper to replace placeholders and send the FCM
+ */
+async function sendPersonalizedNotification(userId, template, placeholders) {
+  let messageBody = template;
+  Object.keys(placeholders).forEach(key => {
+    // Global replacement for placeholders
+    messageBody = messageBody.split(key).join(placeholders[key]);
+  });
+
+  await sendFCMNotification(userId, {
+    title: "Financial Insight 💡",
+    body: messageBody,
+    data: { type: "promotion", screen: "premium_upgrade" }
+  });
+}
+
+async function sendFCMNotification(userId, notification) {
+  const userDoc = await db.collection('users').doc(userId).get();
+  const tokens = userDoc.data()?.fcmTokens || [];
+
+  if (tokens.length === 0) return;
+
+  const message = {
+    notification: {
+      title: notification.title,
+      body: notification.body,
+    },
+    data: notification.data || {},
+    tokens: tokens,
+  };
+
+  try {
+    const response = await admin.messaging().sendEachForMulticast(message);
+    console.log(`[FCM] Successfully sent ${response.successCount} messages; ${response.failureCount} errors.`);
+  } catch (error) {
+    console.error("[FCM] Error sending messages:", error);
+  }
+}

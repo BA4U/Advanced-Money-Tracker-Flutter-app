@@ -8,6 +8,7 @@ import '../../../core/services/vision_service.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/local_notification_service.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../models/transaction.dart';
 import '../models/category_type.dart';
@@ -92,6 +93,17 @@ class _DocumentScannerScreenState extends ConsumerState<DocumentScannerScreen> {
         );
 
         await firestore.transactions.add(tx.toMap());
+        
+        // Trigger Free Marketing Rules Logic
+        firestore.processMarketingRules(
+          user.uid, 
+          tx.toMap(), 
+          (title, body) => ref.read(localNotificationServiceProvider).showNotification(
+            id: DateTime.now().millisecondsSinceEpoch.hashCode + tx.hashCode,
+            title: title,
+            body: body,
+          )
+        );
       }
 
       setState(() => _isProcessing = false);
