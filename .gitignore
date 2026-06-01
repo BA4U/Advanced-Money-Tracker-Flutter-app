@@ -64,3 +64,4 @@ ai_keys_backup.json
 google-services.json
 GoogleService-Info.plist
 functions/.env
+*-firebase-adminsdk-*.json

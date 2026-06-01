@@ -3,16 +3,23 @@ import 'package:http/http.dart' as http;
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-// Vercel serverless endpoint — free, no Firebase Functions needed
 const _orderEndpoint = 'https://advanced-money-tracker-flutter-app.vercel.app/api/create-order';
+const _verifyEndpoint = 'https://advanced-money-tracker-flutter-app.vercel.app/api/verify-payment';
 
 class PlatformPaymentImpl {
   late Razorpay _razorpay;
   final void Function(String tierId)? onPaymentSuccess;
   final void Function(String message)? onPaymentError;
+  final void Function()? onVerificationStarted;
   String? _pendingTierId;
+  String? _pendingUserId;
+  String? _pendingUserName;
 
-  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError}) {
+  PlatformPaymentImpl({
+    this.onPaymentSuccess,
+    this.onPaymentError,
+    this.onVerificationStarted,
+  }) {
     _razorpay = Razorpay();
     _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handleSuccess);
     _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handleError);
@@ -34,10 +41,16 @@ class PlatformPaymentImpl {
       return;
     }
 
+    if (amount <= 0) {
+      onPaymentSuccess?.call(tierId);
+      return;
+    }
+
     _pendingTierId = tierId;
+    _pendingUserId = userId;
+    _pendingUserName = name;
 
     try {
-      // Step 1: Create order server-side via Vercel function
       final response = await http.post(
         Uri.parse(_orderEndpoint),
         headers: {'Content-Type': 'application/json'},
@@ -50,18 +63,16 @@ class PlatformPaymentImpl {
 
       if (response.statusCode != 200) {
         onPaymentError?.call('Could not start payment. Please try again.');
-        _pendingTierId = null;
+        _clearPending();
         return;
       }
 
       final data = jsonDecode(response.body);
       final orderId = data['orderId'] as String;
 
-      // Step 2: Open Razorpay checkout with the signed order_id
       _razorpay.open({
         'key': key,
         'order_id': orderId,
-        'amount': (amount * 100).round(),
         'name': 'Advanced Money Tracker',
         'description': '$name Plan',
         'currency': 'INR',
@@ -71,13 +82,41 @@ class PlatformPaymentImpl {
       });
     } catch (e) {
       onPaymentError?.call('Could not start payment. Please try again.');
-      _pendingTierId = null;
+      _clearPending();
     }
   }
 
-  void _handleSuccess(PaymentSuccessResponse response) {
-    onPaymentSuccess?.call(_pendingTierId ?? 'premium');
-    _pendingTierId = null;
+  Future<void> _handleSuccess(PaymentSuccessResponse response) async {
+    final tierId = _pendingTierId ?? 'premium';
+    final userId = _pendingUserId ?? '';
+    final userName = _pendingUserName ?? 'User';
+
+    onVerificationStarted?.call();
+
+    try {
+      final verifyResponse = await http.post(
+        Uri.parse(_verifyEndpoint),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'paymentId': response.paymentId ?? '',
+          'orderId': response.orderId ?? '',
+          'signature': response.signature ?? '',
+          'userId': userId,
+          'tierId': tierId,
+          'userName': userName,
+        }),
+      );
+
+      if (verifyResponse.statusCode == 200) {
+        onPaymentSuccess?.call(tierId);
+      } else {
+        onPaymentError?.call('Payment received! Your upgrade will be applied within a few minutes.');
+      }
+    } catch (_) {
+      onPaymentError?.call('Payment received! Your upgrade will be applied within a few minutes.');
+    }
+
+    _clearPending();
   }
 
   void _handleError(PaymentFailureResponse response) {
@@ -85,11 +124,17 @@ class PlatformPaymentImpl {
     onPaymentError?.call(
       code == 2 ? 'Payment cancelled.' : (response.message ?? 'Payment failed. Please try again.')
     );
-    _pendingTierId = null;
+    _clearPending();
   }
 
   void _handleExternalWallet(ExternalWalletResponse response) {
     onPaymentSuccess?.call(_pendingTierId ?? 'premium');
+    _clearPending();
+  }
+
+  void _clearPending() {
     _pendingTierId = null;
+    _pendingUserId = null;
+    _pendingUserName = null;
   }
 }
