@@ -233,4 +233,135 @@ class FirestoreService {
 
     await userDoc(uid).update(updates);
   }
+
+  // --- MARKETING NOTIFICATION LOGIC (SPARK PLAN FRIENDLY) ---
+
+  Future<void> initializeNotificationConfigs() async {
+    final configRef = _db.collection('notification_configs');
+    
+    // Use a batch to initialize all if they don't exist
+    final batch = _db.batch();
+    
+    final configs = {
+      'budget_alert': {
+        'isActive': true,
+        'message': "Hey {{name}}, you are about to overspend in {{category}}. Please purchase our plan so that you can stay on track!",
+      },
+      'savings_milestone': {
+        'isActive': true,
+        'threshold': 50000,
+        'message': "Hey {{name}}, you achieved a great total balance of ₹{{amount}}! Now, for next month, would you actually want to achieve your goals? Purchase this plan.",
+      },
+      'conversion_pitch': {
+        'isActive': true,
+        'threshold': 5,
+        'message': "Hey {{name}}, you've logged {{count}} transactions! 🚀 Our Premium users save 20% more on average by using AI insights. Ready to level up?",
+      },
+      'engagement_config': {
+        'isActive': true,
+        'message': "Master control for all background background activities.",
+      },
+      'daily_motivation': {
+        'isActive': true,
+        'message': "Good morning {{name}}! Ready to take one step closer to your financial freedom today? ☀️",
+      },
+      'report_reminder': {
+        'isActive': true,
+        'message': "Happy Sunday {{name}}! 📊 Your weekly financial summary is ready. Check your trends to plan a better week ahead!",
+      }
+    };
+
+    for (var entry in configs.entries) {
+      final doc = await configRef.doc(entry.key).get();
+      if (!doc.exists) {
+        batch.set(configRef.doc(entry.key), {
+          ...entry.value,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    }
+    
+    await batch.commit();
+  }
+
+  Future<void> processMarketingRules(String userId, Map<String, dynamic> txData, Function(String title, String body) showNotification) async {
+    try {
+      debugPrint('[Marketing] Processing rules for user: $userId');
+      // 1. Ensure configs exist (Auto-Setup)
+      await initializeNotificationConfigs();
+
+      // 2. Get User Info for Name
+      final userSnapshot = await userDoc(userId).get();
+      final userData = userSnapshot.data();
+      final userName = userData?['displayName'] ?? 'there';
+      final isPremium = userData?['tier'] != 'free';
+
+      if (isPremium) {
+        debugPrint('[Marketing] User is already premium. Skipping marketing rules.');
+        return;
+      }
+
+      // 3. Get Rules
+      final configs = await _db.collection('notification_configs').get();
+      
+      for (var doc in configs.docs) {
+        final data = doc.data();
+        if (data['isActive'] != true) continue;
+
+        String message = data['message'] ?? '';
+        message = message.replaceAll('{{name}}', userName);
+
+        // ... (keep budget_alert and savings_milestone logic)
+        
+        // RULE: Conversion Pitch (Usage-based)
+        if (doc.id == 'conversion_pitch') {
+          final allTx = await userTransactions(userId).get();
+          final count = allTx.docs.length;
+          final threshold = data['threshold'] ?? 5;
+
+          if (count == threshold) {
+            message = message.replaceAll('{{count}}', count.toString());
+            showNotification("Upgrade Unlock 🔓", message);
+          }
+        }
+
+        // RULE: Budget Overspend
+        if (doc.id == 'budget_alert' && txData['type'] == 'expense') {
+          final category = txData['category'];
+          final amount = (txData['amount'] as num?)?.toDouble() ?? 0.0;
+          
+          final catSnap = await categories.where('userId', isEqualTo: userId).where('name', isEqualTo: category).limit(1).get();
+          if (catSnap.docs.isNotEmpty) {
+            final catData = catSnap.docs.first.data() as Map<String, dynamic>;
+            final limit = (catData['budgetLimit'] as num?)?.toDouble() ?? 0.0;
+            
+            if (limit > 0 && amount > (limit * 0.5)) {
+              message = message.replaceAll('{{category}}', category);
+              showNotification("Financial Insight 💡", message);
+            }
+          }
+        }
+
+        // RULE: Savings Milestone
+        if (doc.id == 'savings_milestone' && txData['type'] == 'income') {
+          final threshold = (data['threshold'] as num?)?.toDouble() ?? 50000.0;
+          
+          final allTx = await userTransactions(userId).get();
+          double totalBalance = 0;
+          for (var t in allTx.docs) {
+            final d = t.data() as Map<String, dynamic>;
+            final amt = (d['amount'] as num?)?.toDouble() ?? 0.0;
+            totalBalance += (d['type'] == 'income' ? amt : -amt);
+          }
+
+          if (totalBalance >= threshold) {
+            message = message.replaceAll('{{amount}}', totalBalance.toStringAsFixed(0));
+            showNotification("Goal Achieved! 🏆", message);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[Marketing] Error: $e');
+    }
+  }
 }

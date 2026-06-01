@@ -221,97 +221,102 @@ class _DashboardView extends ConsumerWidget {
       onRefresh: () async {
         ref.invalidate(dashboardDataStreamProvider(ref.read(authServiceProvider).currentUser!.uid));
       },
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                RichText(
-                  text: TextSpan(
-                    style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
-                    children: [
-                      const TextSpan(
-                        text: 'Hello, ',
-                        style: TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    RichText(
+                      text: TextSpan(
+                        style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
+                        children: [
+                          const TextSpan(
+                            text: 'Hello, ',
+                            style: TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                          ),
+                          TextSpan(
+                            text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
+                            style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
+                          ),
+                        ],
                       ),
-                      TextSpan(
-                        text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                        style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
+                    ),
+                    if (isWeb) _TimeRangeSelector(),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                
+                _TotalBalanceCard(
+                  balance: data.balance, 
+                  projected: data.projectedBalance,
+                  currency: data.currency, 
+                  income: data.totalIncome, 
+                  expense: data.totalExpense
+                ),
+                const SizedBox(height: 24),
+
+                if (isWeb)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
+                            const SizedBox(height: 12),
+                            SmartAiInput(currency: data.currency),
+                            const SizedBox(height: 32),
+                            _RecentActivitySection(data: data),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 32),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
+                            const SizedBox(height: 12),
+                            DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+                            const SizedBox(height: 32),
+                            _GoalsSection(data: data),
+                          ],
+                        ),
                       ),
                     ],
+                  )
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
+                      const SizedBox(height: 12),
+                      SmartAiInput(currency: data.currency),
+                      const SizedBox(height: 32),
+                      const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
+                      const SizedBox(height: 12),
+                      DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+                      const SizedBox(height: 32),
+                      _RecentActivitySection(data: data),
+                      const SizedBox(height: 32),
+                      _GoalsSection(data: data),
+                    ],
                   ),
-                ),
-                if (isWeb) _TimeRangeSelector(),
+                
+                const SizedBox(height: 100),
               ],
             ),
-            const SizedBox(height: 24),
-            
-            _TotalBalanceCard(
-              balance: data.balance, 
-              projected: data.projectedBalance,
-              currency: data.currency, 
-              income: data.totalIncome, 
-              expense: data.totalExpense
-            ),
-            const SizedBox(height: 24),
-
-            if (isWeb)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
-                        const SizedBox(height: 12),
-                        SmartAiInput(currency: data.currency),
-                        const SizedBox(height: 32),
-                        _RecentActivitySection(data: data),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 32),
-                  Expanded(
-                    flex: 2,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
-                        const SizedBox(height: 12),
-                        DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
-                        const SizedBox(height: 32),
-                        _GoalsSection(data: data),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            else
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
-                  const SizedBox(height: 12),
-                  SmartAiInput(currency: data.currency),
-                  const SizedBox(height: 32),
-                  const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
-                  const SizedBox(height: 12),
-                  DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
-                  const SizedBox(height: 32),
-                  _RecentActivitySection(data: data),
-                  const SizedBox(height: 32),
-                  _GoalsSection(data: data),
-                ],
-              ),
-            
-            const SizedBox(height: 100),
-          ],
+          ),
         ),
       ),
     );
