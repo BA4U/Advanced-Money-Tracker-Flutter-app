@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/local_notification_service.dart';
 
 final fcmServiceProvider = Provider<FcmService>((ref) => FcmService(ref));
 
@@ -16,14 +17,11 @@ class FcmService {
   }
 
   Future<void> initialize() async {
+    // ... (keep permission request)
     NotificationSettings settings = await _messaging.requestPermission(
       alert: true,
       badge: true,
       sound: true,
-      announcement: false,
-      carPlay: false,
-      criticalAlert: false,
-      provisional: false,
     );
 
     if (settings.authorizationStatus == AuthorizationStatus.denied) {
@@ -35,13 +33,29 @@ class FcmService {
 
     _messaging.onTokenRefresh.listen(_onTokenRefresh);
 
-    FirebaseMessaging.onMessage.listen(_onForegroundMessage);
+    // Show heads-up notification in foreground
+    FirebaseMessaging.onMessage.listen((message) {
+      _showLocalNotification(message);
+      _onForegroundMessage(message);
+    });
 
     FirebaseMessaging.onMessageOpenedApp.listen(_onNotificationTap);
 
     final remoteMessage = await _messaging.getInitialMessage();
     if (remoteMessage != null) {
       _onNotificationTap(remoteMessage);
+    }
+  }
+
+  void _showLocalNotification(RemoteMessage message) {
+    final notification = message.notification;
+    if (notification != null) {
+      _ref.read(localNotificationServiceProvider).showNotification(
+        id: message.messageId.hashCode,
+        title: notification.title ?? 'New Update',
+        body: notification.body ?? '',
+        payload: message.data.toString(),
+      );
     }
   }
 
