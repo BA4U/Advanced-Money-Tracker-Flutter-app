@@ -16,14 +16,15 @@ class PremiumScreen extends ConsumerStatefulWidget {
 
 class _PremiumScreenState extends ConsumerState<PremiumScreen> {
   late PaymentService _paymentService;
+  bool _isVerifying = false;
 
   @override
   void initState() {
     super.initState();
-    // Create once, reuse on every tap — prevents listener stacking
     _paymentService = PaymentService(
       onPaymentSuccess: _handlePaymentSuccess,
       onPaymentError: _handlePaymentError,
+      onVerificationStarted: _handleVerificationStarted,
     );
   }
 
@@ -33,7 +34,12 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     super.dispose();
   }
 
+  void _handleVerificationStarted() {
+    setState(() => _isVerifying = true);
+  }
+
   void _handlePaymentSuccess(String tierId) {
+    setState(() => _isVerifying = false);
     ref.read(premiumProvider.notifier).upgradeUserTier(tierId);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -48,6 +54,7 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
   }
 
   void _handlePaymentError(String message) {
+    setState(() => _isVerifying = false);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -76,7 +83,9 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     final state = ref.watch(premiumProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
-    return Scaffold(
+    return Stack(
+      children: [
+        Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -157,6 +166,25 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
               ],
             ),
           ),
+        ),
+        if (_isVerifying)
+          Container(
+            color: Colors.black54,
+            child: const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: AppColors.primaryColor),
+                  SizedBox(height: 16),
+                  Text(
+                    'Verifying payment...',
+                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -241,9 +269,9 @@ class _PricingCard extends StatelessWidget {
                 )).toList(),
                 const SizedBox(height: 24),
                 ElevatedButton(
-                  onPressed: isCurrent ? null : onPurchase,
+                  onPressed: (isCurrent || isFree) ? null : onPurchase,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isCurrent ? AppColors.bgElevated : accentColor,
+                    backgroundColor: (isCurrent || isFree) ? AppColors.bgElevated : accentColor,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(double.infinity, 50),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

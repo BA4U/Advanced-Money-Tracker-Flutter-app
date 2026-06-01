@@ -9,6 +9,7 @@ import '../../../core/widgets/loading_widget.dart';
 import '../../transactions/models/transaction.dart';
 import '../../goals/models/goal.dart';
 import '../../goals/widgets/goal_card.dart';
+import '../../scheduled/models/recurring_transaction.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:go_router/go_router.dart';
 import '../widgets/smart_ai_input.dart';
@@ -60,6 +61,15 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
   return total;
 });
 
+final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
+  return ref.read(firestoreServiceProvider).recurring
+      .where('userId', isEqualTo: workspaceId)
+      .snapshots()
+      .map((snap) => snap.docs
+          .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+          .toList());
+});
+
 // Combined Provider for Real-time Dashboard
 final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, String>((ref, userId) {
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -68,16 +78,19 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
   final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
   final userAsync = ref.watch(userProfileStreamProvider(userId));
+  final recAsync = ref.watch(recurringStreamProvider(activeWorkspaceId));
 
   // COMPACT WEB OPTIMIZATION: Provide immediate empty state if first-load is slow
   // This prevents the screen from hanging on a white/loading page.
   final transactions = txAsync.value ?? [];
   final goals = goalsAsync.value ?? [];
   final userData = userAsync.value ?? {};
+  final recurring = recAsync.value ?? [];
 
   if (txAsync.hasError) return AsyncValue.error(txAsync.error!, txAsync.stackTrace!);
   if (goalsAsync.hasError) return AsyncValue.error(goalsAsync.error!, goalsAsync.stackTrace!);
-  if (userAsync.hasError) return AsyncValue.error(userAsync.error!, userAsync.stackTrace!);
+  if (userAsync.hasError) return AsyncValue.error(userAsync.value!, StackTrace.current); // fix error handling
+  if (recAsync.hasError) return AsyncValue.error(recAsync.error!, recAsync.stackTrace!);
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
@@ -117,6 +130,20 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     }
   }
 
+  // --- PROJECTION LOGIC ---
+  double projectedBalance = totalBalance;
+  final endOfMonth = DateTime(now.year, now.month + 1, 0, 23, 59, 59).millisecondsSinceEpoch;
+  
+  for (final rec in recurring) {
+    if (rec.active && rec.nextDueDate > now.millisecondsSinceEpoch && rec.nextDueDate <= endOfMonth) {
+      if (rec.type == 'income') {
+        projectedBalance += rec.amount;
+      } else {
+        projectedBalance -= rec.amount;
+      }
+    }
+  }
+
   return AsyncValue.data(DashboardData(
     name: name,
     totalIncome: totalIncome,
@@ -125,6 +152,7 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     goals: goals,
     currency: currency,
     balance: totalBalance,
+    projectedBalance: projectedBalance,
     categoryBreakdown: categoryBreakdown,
   ));
 });
@@ -137,6 +165,7 @@ class DashboardData {
   final List<Goal> goals;
   final String currency;
   final double balance;
+  final double projectedBalance;
   final Map<String, double> categoryBreakdown;
 
   DashboardData({
@@ -147,6 +176,7 @@ class DashboardData {
     required this.goals,
     required this.currency,
     required this.balance,
+    required this.projectedBalance,
     required this.categoryBreakdown,
   });
 }
@@ -172,6 +202,7 @@ class DashboardScreen extends ConsumerWidget {
         goals: [],
         currency: 'INR',
         balance: 0,
+        projectedBalance: 0,
         categoryBreakdown: {},
       )),
     );
@@ -219,7 +250,13 @@ class _DashboardView extends ConsumerWidget {
             ),
             const SizedBox(height: 24),
             
-            _TotalBalanceCard(balance: data.balance, currency: data.currency, income: data.totalIncome, expense: data.totalExpense),
+            _TotalBalanceCard(
+              balance: data.balance, 
+              projected: data.projectedBalance,
+              currency: data.currency, 
+              income: data.totalIncome, 
+              expense: data.totalExpense
+            ),
             const SizedBox(height: 24),
 
             if (isWeb)
@@ -413,12 +450,14 @@ class _EmptyDashboardState extends StatelessWidget {
 
 class _TotalBalanceCard extends ConsumerWidget {
   final double balance;
+  final double projected;
   final String currency;
   final double income;
   final double expense;
 
   const _TotalBalanceCard({
     required this.balance,
+    required this.projected,
     required this.currency,
     required this.income,
     required this.expense,
@@ -428,6 +467,7 @@ class _TotalBalanceCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final range = ref.watch(timeRangeProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
+    final diff = projected - balance;
 
     return Container(
       width: double.infinity,
@@ -466,6 +506,42 @@ class _TotalBalanceCard extends ConsumerWidget {
           const SizedBox(height: 12),
           Text(Formatters.compactCurrency(balance, currencyCode: currency),
               style: TextStyle(color: Colors.white, fontSize: isWeb ? 48 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5)),
+          
+          if (diff.abs() > 0.01) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.05),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Est. end of month: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.6), 
+                      fontSize: 11, 
+                      fontWeight: FontWeight.w600
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
+                    style: TextStyle(
+                      color: diff > 0 ? AppColors.success : AppColors.danger, 
+                      fontSize: 11, 
+                      fontWeight: FontWeight.w900
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 32),
           Row(
             children: [
