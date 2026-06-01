@@ -8,6 +8,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/local_notification_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../transactions/models/transaction.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -114,6 +115,17 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
 
       await ref.read(firestoreServiceProvider).transactions.add(tx.toMap());
       
+      // Trigger Free Marketing Rules Logic
+      ref.read(firestoreServiceProvider).processMarketingRules(
+        user.uid, 
+        tx.toMap(), 
+        (title, body) => ref.read(localNotificationServiceProvider).showNotification(
+          id: DateTime.now().millisecondsSinceEpoch.hashCode,
+          title: title,
+          body: body,
+        )
+      );
+
       if (mounted) {
         setState(() {
           _lastSavedTx = tx;

@@ -14,34 +14,106 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../transactions/providers/category_provider.dart';
+import '../../transactions/models/category_type.dart';
+
+class ReportsFilter {
+  final String timeRange;
+  final String txType;
+  final String category;
+
+  ReportsFilter({
+    required this.timeRange,
+    required this.txType,
+    required this.category,
+  });
+
+  ReportsFilter copyWith({
+    String? timeRange,
+    String? txType,
+    String? category,
+  }) {
+    return ReportsFilter(
+      timeRange: timeRange ?? this.timeRange,
+      txType: txType ?? this.txType,
+      category: category ?? this.category,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReportsFilter &&
+          runtimeType == other.runtimeType &&
+          timeRange == other.timeRange &&
+          txType == other.txType &&
+          category == other.category;
+
+  @override
+  int get hashCode => timeRange.hashCode ^ txType.hashCode ^ category.hashCode;
+}
+
+final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
+  return ReportsFilter(
+    timeRange: 'This Month',
+    txType: 'All Transactions',
+    category: 'All Categories',
+  );
+});
 
 final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final filter = ref.watch(reportsFilterProvider);
   
   final snapshot = await firestore.transactions
       .where('userId', isEqualTo: activeWorkspaceId)
       .get();
 
-  final transactions = snapshot.docs
+  var transactions = snapshot.docs
       .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
       .toList();
+  
+  final now = DateTime.now();
+
+  // Apply Time Range Filter
+  DateTime? startDate;
+  if (filter.timeRange == 'This Week') {
+    startDate = now.subtract(Duration(days: now.weekday % 7));
+  } else if (filter.timeRange == 'This Month') {
+    startDate = DateTime(now.year, now.month, 1);
+  } else if (filter.timeRange == 'This Year') {
+    startDate = DateTime(now.year, 1, 1);
+  }
+
+  if (startDate != null) {
+    final startMs = startDate.millisecondsSinceEpoch;
+    transactions = transactions.where((t) => t.date >= startMs).toList();
+  }
+
+  // Apply Type Filter
+  if (filter.txType != 'All Transactions') {
+    final type = filter.txType.toLowerCase();
+    transactions = transactions.where((t) => t.type == type).toList();
+  }
+
+  // Apply Category Filter
+  if (filter.category != 'All Categories') {
+    transactions = transactions.where((t) => t.category == filter.category).toList();
+  }
+
   transactions.sort((a, b) => b.date.compareTo(a.date));
 
-  final now = DateTime.now();
-  final startOfYear = DateTime(now.year, 1, 1).millisecondsSinceEpoch;
-  final currentYearTxns = transactions.where((t) => t.date >= startOfYear).toList();
-
   double totalIncome = 0, totalExpense = 0;
-  for (final tx in currentYearTxns) {
+  for (final tx in transactions) {
     if (tx.type == 'income') totalIncome += tx.amount;
     else totalExpense += tx.amount;
   }
 
-  // Monthly breakdown
+  // Monthly breakdown (always for the current year or filtered range)
   final monthlyData = <String, double>{};
   final monthlyIncome = <String, double>{};
-  for (final tx in currentYearTxns) {
+  for (final tx in transactions) {
     final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
     final key = '${date.year}-${date.month.toString().padLeft(2, '0')}';
     if (tx.type == 'expense') {
@@ -51,11 +123,10 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     }
   }
 
-  // Daily breakdown for trend
+  // Daily breakdown for trend (last 30 days of data within the filtered set)
   final dailyData = <String, double>{};
   final dailyIncome = <String, double>{};
-  final thirtyDaysAgo = now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
-  for (final tx in transactions.where((t) => t.date >= thirtyDaysAgo)) {
+  for (final tx in transactions) {
     final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
     final key = DateFormat('yyyy-MM-dd').format(date);
     if (tx.type == 'expense') {
@@ -66,7 +137,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   }
 
   final categoryData = <String, double>{};
-  for (final tx in currentYearTxns.where((t) => t.type == 'expense')) {
+  for (final tx in transactions.where((t) => t.type == 'expense')) {
     categoryData.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
   }
 
@@ -116,9 +187,6 @@ class ReportsScreen extends ConsumerStatefulWidget {
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   int _viewIndex = 1; // 0: Calendar, 1: Trend
   DateTime _calendarDate = DateTime.now();
-  String _timeRange = 'This Month';
-  String _txType = 'All Transactions';
-  String _categoryFilter = 'General';
 
   @override
   Widget build(BuildContext context) {
@@ -127,6 +195,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     final reportsAsync = ref.watch(reportsProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
+    final filter = ref.watch(reportsFilterProvider);
+    final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
@@ -137,7 +207,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           data: (data) => Column(
             children: [
               _buildHeader(context, data, perms),
-              _buildFilterRow(),
+              _buildFilterRow(filter, categoriesAsync),
               const SizedBox(height: 16),
               _buildViewToggle(),
               Expanded(
@@ -197,7 +267,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _buildFilterRow() {
+  Widget _buildFilterRow(ReportsFilter filter, AsyncValue<List<CategoryType>> categoriesAsync) {
+    final List<String> categories = ['All Categories'];
+    categoriesAsync.whenData((types) {
+      categories.addAll(types.map((t) => t.name));
+    });
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Container(
@@ -209,39 +284,106 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ),
         child: Row(
           children: [
-            Expanded(child: _buildFilterDropdown('Time Range', _timeRange, ['This Week', 'This Month', 'This Year'])),
+            Expanded(
+              child: _buildFilterDropdown(
+                'Time Range', 
+                filter.timeRange, 
+                ['This Week', 'This Month', 'This Year'],
+                (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(timeRange: v),
+              ),
+            ),
             const SizedBox(width: 8),
-            Expanded(child: _buildFilterDropdown('Type', _txType, ['All Transactions', 'Income', 'Expense'])),
+            Expanded(
+              child: _buildFilterDropdown(
+                'Type', 
+                filter.txType, 
+                ['All Transactions', 'Income', 'Expense'],
+                (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(txType: v),
+              ),
+            ),
             const SizedBox(width: 8),
-            Expanded(child: _buildFilterDropdown('Category', _categoryFilter, ['General', 'Food', 'Salary', 'Rent'])),
+            Expanded(
+              child: _buildFilterDropdown(
+                'Category', 
+                filter.category, 
+                categories,
+                (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(category: v),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildFilterDropdown(String label, String value, List<String> items) {
+  Widget _buildFilterDropdown(String label, String value, List<String> items, ValueChanged<String> onSelect) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.5)),
         const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: AppColors.bgDeep,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border.withOpacity(0.2)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(child: Text(value, style: const TextStyle(color: AppColors.textMain, fontSize: 11, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis)),
-              Icon(PhosphorIcons.caretDown(), size: 10, color: AppColors.textMuted),
-            ],
+        InkWell(
+          onTap: () => _showFilterOptions(context, label, items, value, onSelect),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.bgDeep,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border.withOpacity(0.2)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: Text(value, style: const TextStyle(color: AppColors.textMain, fontSize: 11, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Icon(PhosphorIcons.caretDown(), size: 10, color: AppColors.textMuted),
+              ],
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  void _showFilterOptions(BuildContext context, String title, List<String> items, String current, ValueChanged<String> onSelect) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Select $title', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+            const SizedBox(height: 16),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: items.map((item) {
+                  final isSelected = item == current;
+                  return ListTile(
+                    title: Text(item, style: TextStyle(
+                      color: isSelected ? AppColors.primaryColor : AppColors.textMain,
+                      fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
+                    )),
+                    trailing: isSelected ? Icon(PhosphorIcons.check(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 20) : null,
+                    onTap: () {
+                      onSelect(item);
+                      Navigator.pop(context);
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
     );
   }
 

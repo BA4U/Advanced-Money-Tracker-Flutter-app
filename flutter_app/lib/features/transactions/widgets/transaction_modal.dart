@@ -6,6 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
+import '../../../core/services/local_notification_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -80,10 +81,37 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     );
 
     try {
+      final firestore = ref.read(firestoreServiceProvider);
       if (widget.transaction == null) {
-        await ref.read(firestoreServiceProvider).transactions.add(txn.toMap());
+        await firestore.transactions.add(txn.toMap());
         
-        await ref.read(firestoreServiceProvider).recordLog(
+        // Trigger Free Marketing Rules Logic
+        firestore.processMarketingRules(
+          user.uid, 
+          txn.toMap(), 
+          (title, body) {
+            // 1. Show System Notification
+            ref.read(localNotificationServiceProvider).showNotification(
+              id: DateTime.now().millisecondsSinceEpoch.hashCode,
+              title: title,
+              body: body,
+            );
+            
+            // 2. Fallback: Show SnackBar in case system notifications are blocked on device
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('$title: $body'),
+                  backgroundColor: AppColors.primaryColor,
+                  duration: const Duration(seconds: 5),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            }
+          }
+        );
+
+        await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
