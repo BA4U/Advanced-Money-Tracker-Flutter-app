@@ -3,6 +3,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../models/workspace.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../premium/providers/premium_provider.dart';
 
 class WorkspaceState {
   final List<Workspace> workspaces;
@@ -177,6 +178,16 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
   Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName) async {
     final firestore = ref.read(firestoreServiceProvider);
+    
+    // Use part of email if displayName is 'User' or null
+    String effectiveName = (displayName == null || displayName == 'User') 
+        ? email.split('@')[0] 
+        : displayName;
+    // Capitalize first letter
+    if (effectiveName.isNotEmpty) {
+      effectiveName = effectiveName[0].toUpperCase() + effectiveName.substring(1);
+    }
+
     await firestore.workspaces.doc(userId).set({
       'name': 'Personal Workspace',
       'ownerId': userId,
@@ -184,7 +195,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         userId: {
           'userId': userId,
           'email': email,
-          'displayName': displayName ?? 'User',
+          'displayName': effectiveName,
           'role': 'owner',
           'joinedAt': DateTime.now().millisecondsSinceEpoch,
           'status': 'accepted',
@@ -339,13 +350,32 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     }
   }
 
-  Future<void> createWorkspace(String name) async {
+  Future<void> createWorkspace(String name, {String? icon}) async {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
+
+    // Premium Check
+    final isPremium = ref.read(isPremiumProvider);
+    if (!isPremium) {
+      throw Exception('Upgrade to Premium to create multiple workspaces!');
+    }
+
+    // Workspace Limit Check (max 10)
+    if (state.workspaces.length >= 10) {
+      throw Exception('Maximum limit of 10 workspaces reached.');
+    }
 
     final firestore = ref.read(firestoreServiceProvider);
     final docRef = firestore.workspaces.doc();
     final now = DateTime.now().millisecondsSinceEpoch;
+
+    // Name Correction for owner
+    String effectiveName = (user.displayName == null || user.displayName == 'User') 
+        ? (user.email?.split('@')[0] ?? 'User') 
+        : user.displayName!;
+    if (effectiveName.isNotEmpty) {
+      effectiveName = effectiveName[0].toUpperCase() + effectiveName.substring(1);
+    }
 
     final workspace = {
       'name': name,
@@ -354,13 +384,14 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         user.uid: {
           'userId': user.uid,
           'email': user.email ?? '',
-          'displayName': user.displayName ?? 'User',
+          'displayName': effectiveName,
           'role': 'owner',
           'joinedAt': now,
           'status': 'accepted',
         }
       },
       'createdAt': now,
+      if (icon != null) 'icon': icon,
     };
 
     await docRef.set(workspace);
@@ -388,6 +419,54 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final user = ref.read(currentUserProvider);
     if (user != null) {
       await _loadWorkspaces(user.uid, user.email ?? '');
+    }
+  }
+
+  Future<void> updateWorkspaceIcon(String workspaceId, String icon) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.workspaces.doc(workspaceId).update({'icon': icon});
+    
+    final user = ref.read(currentUserProvider);
+    if (user != null) {
+      await _loadWorkspaces(user.uid, user.email ?? '');
+    }
+  }
+
+  Future<void> deleteWorkspace(String workspaceId) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final firestore = ref.read(firestoreServiceProvider);
+    
+    try {
+      // 1. Delete the workspace document
+      await firestore.workspaces.doc(workspaceId).delete();
+      
+      // 2. Remove workspace from user's workspaces array
+      await firestore.userDoc(user.uid).update({
+        'workspaces': FieldValue.arrayRemove([workspaceId]),
+      });
+
+      // 3. Delete associated data (Simplified for now, usually you'd want a cloud function for this)
+      // Delete transactions
+      final txs = await firestore.transactions.where('workspaceId', isEqualTo: workspaceId).get();
+      for (var doc in txs.docs) {
+        await doc.reference.delete();
+      }
+
+      // 4. Record log
+      await firestore.recordLog(
+        workspaceId: workspaceId,
+        userId: user.uid,
+        userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+        action: 'deleted',
+        entityType: 'workspace',
+        entityName: 'Workspace',
+      );
+
+      await _loadWorkspaces(user.uid, user.email ?? '');
+    } catch (e) {
+      print('Error deleting workspace: $e');
     }
   }
 }

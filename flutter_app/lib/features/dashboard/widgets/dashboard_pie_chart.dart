@@ -2,17 +2,20 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../transactions/models/category_type.dart';
 
 class DashboardPieChart extends StatefulWidget {
   final Map<String, double> data;
   final String currency;
   final double totalIncome;
+  final List<CategoryType> categoryTypes;
 
   const DashboardPieChart({
     super.key,
     required this.data,
     required this.currency,
     required this.totalIncome,
+    required this.categoryTypes,
   });
 
   @override
@@ -79,12 +82,11 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                       sections: _buildSections(sortedEntries, totalExpense),
                     ),
                   ),
-                  // Center Text: Total Expense
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Container(
                       padding: const EdgeInsets.all(8),
-                      constraints: const BoxConstraints(maxWidth: 60),
+                      constraints: const BoxConstraints(maxWidth: 80),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -93,6 +95,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                           const SizedBox(height: 2),
                           Text(
                             Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
+                            maxLines: 1,
                             style: const TextStyle(
                               color: AppColors.textMain, 
                               fontSize: 14, 
@@ -120,14 +123,6 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
   }
 
   List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries, double total) {
-    final List<Color> colors = [
-      AppColors.primaryColor,
-      const Color(0xFF8B5CF6),
-      const Color(0xFFF59E0B),
-      const Color(0xFFEC4899),
-      const Color(0xFF06B6D4),
-    ];
-
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -138,10 +133,14 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
       final radius = isTouched ? 28.0 : 24.0;
-      final color = colors[i % colors.length];
+      
+      final catType = widget.categoryTypes.firstWhere(
+        (c) => c.name.toLowerCase() == topEntries[i].key.toLowerCase(),
+        orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense')
+      );
       
       sections.add(PieChartSectionData(
-        color: color,
+        color: Color(int.parse(catType.color.replaceAll('#', '0xFF'))),
         value: topEntries[i].value,
         title: '',
         radius: radius,
@@ -164,14 +163,6 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
   }
 
   Widget _buildLegend(List<MapEntry<String, double>> entries, double total) {
-    final List<Color> colors = [
-      AppColors.primaryColor,
-      const Color(0xFF8B5CF6),
-      const Color(0xFFF59E0B),
-      const Color(0xFFEC4899),
-      const Color(0xFF06B6D4),
-    ];
-
     final topEntries = entries.take(4).toList();
     final hasOthers = entries.length > 4;
     final otherValue = hasOthers ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) : 0.0;
@@ -184,8 +175,14 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
           final i = e.key;
           final entry = e.value;
           final pct = (entry.value / total) * 100;
+          
+          final catType = widget.categoryTypes.firstWhere(
+            (c) => c.name.toLowerCase() == entry.key.toLowerCase(),
+            orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense')
+          );
+
           return _LegendItem(
-            color: colors[i % colors.length],
+            color: Color(int.parse(catType.color.replaceAll('#', '0xFF'))),
             label: entry.key,
             amount: Formatters.compactCurrency(entry.value, currencyCode: widget.currency),
             percent: '${pct.toStringAsFixed(0)}%',
