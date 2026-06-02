@@ -80,6 +80,13 @@ dependencies:
   # Vision
   google_mlkit_text_recognition: ^0.14.0
   flutter_colorpicker: ^1.1.0
+  excel: ^4.0.6
+  path_provider_platform_interface: ^2.1.2
+  path_provider_android: ^2.2.15
+  path_provider_ios: ^2.0.11
+  path_provider_linux: ^2.2.1
+  path_provider_macos: ^2.0.7
+  path_provider_windows: ^2.3.0
 
 dependency_overrides:
   intl: ^0.20.2

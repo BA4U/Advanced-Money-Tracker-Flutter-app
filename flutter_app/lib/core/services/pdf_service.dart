@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
 import '../../features/transactions/models/transaction.dart';
+import '../../features/transactions/models/category_type.dart';
 
 import 'dart:convert';
 import 'dart:io' as io;
@@ -12,13 +13,14 @@ import 'package:csv/csv.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:excel/excel.dart';
 
 // Conditional import for web
 import 'pdf_service_stub.dart' if (dart.library.html) 'dart:html' as html;
 
-final pdfServiceProvider = Provider((ref) => PdfService());
+final exportServiceProvider = Provider((ref) => ExportService());
 
-class PdfService {
+class ExportService {
   final PdfColor primaryColor = PdfColor.fromInt(0xFF00A3FF);
   final PdfColor incomeColor = PdfColor.fromInt(0xFF10B981);
   final PdfColor expenseColor = PdfColor.fromInt(0xFFEF4444);
@@ -29,7 +31,7 @@ class PdfService {
     List<List<dynamic>> rows = [];
     
     // Header
-    rows.add(["Date", "Category", "Type", "Amount", "Note", "Created By"]);
+    rows.add(["Date", "Category", "Type", "Amount", "Note"]);
 
     for (var t in transactions) {
       final date = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.fromMillisecondsSinceEpoch(t.date));
@@ -39,7 +41,6 @@ class PdfService {
         t.type.toUpperCase(),
         t.amount,
         t.note,
-        t.createdByName ?? 'N/A'
       ]);
     }
 
@@ -48,16 +49,7 @@ class PdfService {
 
     if (kIsWeb) {
       final bytes = utf8.encode(csvData);
-      final dynamic blob = html.Blob([bytes]);
-      final dynamic url = html.Url.createObjectUrlFromBlob(blob);
-      final dynamic anchor = html.document.createElement('a');
-      anchor.href = url;
-      anchor.style.display = 'none';
-      anchor.download = fileName;
-      html.document.body!.children.add(anchor);
-      anchor.click();
-      html.document.body!.children.remove(anchor);
-      html.Url.revokeObjectUrl(url);
+      _downloadWeb(bytes, fileName, 'text/csv');
     } else {
       final directory = await getTemporaryDirectory();
       final path = "${directory.path}/$fileName";
@@ -67,87 +59,80 @@ class PdfService {
     }
   }
 
-  Future<void> generateTransactionReceipt(Transaction transaction) async {
-    final pdf = pw.Document();
-    final dateStr = DateFormat('MMM dd, yyyy - hh:mm a').format(
-      DateTime.fromMillisecondsSinceEpoch(transaction.date),
-    );
+  Future<void> exportToExcel(List<Transaction> transactions) async {
+    var excel = Excel.createExcel();
+    Sheet sheetObject = excel['Financial Report'];
+    excel.delete('Sheet1');
 
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        build: (pw.Context context) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              _buildHeader('Transaction Receipt'),
-              pw.SizedBox(height: 40),
-              pw.Container(
-                padding: const pw.EdgeInsets.all(24),
-                decoration: pw.BoxDecoration(
-                  color: PdfColors.grey100,
-                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(12)),
-                ),
-                child: pw.Column(
-                  children: [
-                    _buildReceiptRow('Status', 'COMPLETED', color: incomeColor),
-                    pw.Divider(color: PdfColors.grey300),
-                    _buildReceiptRow('Transaction ID', transaction.id ?? 'N/A'),
-                    _buildReceiptRow('Date', dateStr),
-                    _buildReceiptRow('Category', transaction.category),
-                    _buildReceiptRow('Type', transaction.type.toUpperCase(), 
-                      color: transaction.type == 'income' ? incomeColor : expenseColor),
-                    pw.SizedBox(height: 20),
-                    pw.Row(
-                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                      children: [
-                        pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: textMuted)),
-                        pw.Text(
-                          '${transaction.type == 'income' ? '+' : '-'}${transaction.amount.toStringAsFixed(2)}',
-                          style: pw.TextStyle(
-                            fontSize: 28, 
-                            fontWeight: pw.FontWeight.bold, 
-                            color: transaction.type == 'income' ? incomeColor : expenseColor
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (transaction.note.isNotEmpty) ...[
-                pw.SizedBox(height: 24),
-                pw.Text('NOTE', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: textMuted)),
-                pw.SizedBox(height: 8),
-                pw.Text(transaction.note, style: const pw.TextStyle(fontSize: 14)),
-              ],
-              pw.Spacer(),
-              _buildFooter(),
-            ],
-          );
-        },
-      ),
-    );
+    // Headers
+    sheetObject.appendRow([
+      TextCellValue('Date'),
+      TextCellValue('Category'),
+      TextCellValue('Type'),
+      TextCellValue('Amount'),
+      TextCellValue('Note')
+    ]);
 
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat format) async => pdf.save(),
-      name: 'receipt_${transaction.id ?? 'new'}.pdf',
-    );
+    for (var t in transactions) {
+      final date = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.fromMillisecondsSinceEpoch(t.date));
+      sheetObject.appendRow([
+        TextCellValue(date),
+        TextCellValue(t.category),
+        TextCellValue(t.type.toUpperCase()),
+        DoubleCellValue(t.amount),
+        TextCellValue(t.note)
+      ]);
+    }
+
+    final fileName = "AMT_Export_${DateTime.now().millisecondsSinceEpoch}.xlsx";
+    final bytes = excel.encode();
+    if (bytes == null) return;
+
+    if (kIsWeb) {
+      _downloadWeb(bytes, fileName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    } else {
+      final directory = await getTemporaryDirectory();
+      final path = "${directory.path}/$fileName";
+      final file = io.File(path);
+      await file.writeAsBytes(bytes);
+      await Share.shareXFiles([XFile(path)], text: 'Financial Export from AMT');
+    }
+  }
+
+  void _downloadWeb(List<int> bytes, String fileName, String mimeType) {
+    final dynamic blob = html.Blob([bytes], mimeType);
+    final dynamic url = html.Url.createObjectUrlFromBlob(blob);
+    final dynamic anchor = html.document.createElement('a');
+    anchor.href = url;
+    anchor.style.display = 'none';
+    anchor.download = fileName;
+    html.document.body!.children.add(anchor);
+    anchor.click();
+    html.document.body!.children.remove(anchor);
+    html.Url.revokeObjectUrl(url);
   }
 
   Future<void> generateTransactionsReport(
     List<Transaction> transactions, 
     String title, 
-    {Map<String, String>? profileInfo}
+    {Map<String, String>? profileInfo, List<CategoryType>? categoryTypes}
   ) async {
     final pdf = pw.Document();
     
     double totalIncome = 0;
     double totalExpense = 0;
+    final Map<String, double> catMap = {};
+
     for (var t in transactions) {
-      if (t.type == 'income') totalIncome += t.amount;
-      else totalExpense += t.amount;
+      if (t.type == 'income') {
+        totalIncome += t.amount;
+      } else {
+        totalExpense += t.amount;
+        catMap.update(t.category, (v) => v + t.amount, ifAbsent: () => t.amount);
+      }
     }
+
+    final sortedCats = catMap.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 
     pdf.addPage(
       pw.MultiPage(
@@ -160,7 +145,48 @@ class PdfService {
           pw.SizedBox(height: 20),
           _buildSummarySection(totalIncome, totalExpense),
           pw.SizedBox(height: 30),
-          pw.Text('TRANSACTION DETAILS', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: textMuted)),
+          
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                flex: 1,
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('CATEGORY BREAKDOWN', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                    pw.SizedBox(height: 12),
+                    ...sortedCats.take(8).map((e) => pw.Padding(
+                      padding: const pw.EdgeInsets.only(bottom: 8),
+                      child: pw.Row(
+                        children: [
+                          pw.Text(e.key, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                          pw.Spacer(),
+                          pw.Text(e.value.toStringAsFixed(2), style: pw.TextStyle(fontSize: 9, color: expenseColor)),
+                        ],
+                      ),
+                    )),
+                  ],
+                ),
+              ),
+              pw.SizedBox(width: 40),
+              pw.Expanded(
+                flex: 1,
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('FINANCIAL HEALTH', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                    pw.SizedBox(height: 12),
+                    pw.Text('Your top spending category is "${sortedCats.isNotEmpty ? sortedCats.first.key : 'N/A'}", which accounts for ${totalExpense > 0 ? ((sortedCats.first.value / totalExpense) * 100).toStringAsFixed(1) : 0}% of your expenses.',
+                      style: const pw.TextStyle(fontSize: 9, lineHeight: 1.5)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          pw.SizedBox(height: 30),
+          pw.Text('TRANSACTION DETAILS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
           pw.SizedBox(height: 12),
           pw.TableHelper.fromTextArray(
             headers: ['DATE', 'CATEGORY', 'TYPE', 'AMOUNT', 'NOTE'],
@@ -174,10 +200,10 @@ class PdfService {
                 t.note
               ];
             }).toList(),
-            headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 10),
+            headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9),
             headerDecoration: pw.BoxDecoration(color: bgDark),
-            cellHeight: 30,
-            cellStyle: const pw.TextStyle(fontSize: 10),
+            cellHeight: 25,
+            cellStyle: const pw.TextStyle(fontSize: 8),
             rowDecoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey100, width: 0.5))),
             headerAlignment: pw.Alignment.centerLeft,
             cellAlignments: {
@@ -230,7 +256,7 @@ class PdfService {
         children: [
           pw.Expanded(child: _buildInfoItem('User Name', info['name'] ?? 'N/A')),
           pw.Expanded(child: _buildInfoItem('Email', info['email'] ?? 'N/A')),
-          pw.Expanded(child: _buildInfoItem('Workspace', info['workspace'] ?? 'Personal')),
+          pw.SizedBox(width: 10),
         ],
       ),
     );
