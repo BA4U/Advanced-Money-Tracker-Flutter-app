@@ -24,6 +24,7 @@ import '../../transactions/providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -1531,18 +1532,6 @@ class _CategoriesTab extends ConsumerStatefulWidget {
 }
 
 class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
-  final Set<String> _unlockedSections = {};
-
-  void _toggleSection(String type) {
-    setState(() {
-      if (_unlockedSections.contains(type)) {
-        _unlockedSections.remove(type);
-      } else {
-        _unlockedSections.add(type);
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoryTypesProvider);
@@ -1563,69 +1552,45 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
             child: ListView(
               padding: const EdgeInsets.all(24),
               children: [
-                _buildSectionHeader(
-                  'Income Categories', 
+                _buildAccordion(
+                  'Income',
                   PhosphorIcons.trendUp(PhosphorIconsStyle.bold),
                   AppColors.success,
                   'income',
-                  () => _showAddCategoryModal(context, ref, 'income'),
+                  incomeCats,
                 ),
-                const SizedBox(height: 12),
-                if (incomeCats.isEmpty) _buildEmptyHint('No income categories yet.')
-                else ...incomeCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('income'))),
-                
-                const SizedBox(height: 24),
-                
-                _buildSectionHeader(
-                  'Expense Categories', 
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Spends',
                   PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
                   AppColors.expense,
                   'expense',
-                  () => _showAddCategoryModal(context, ref, 'expense'),
+                  expenseCats,
                 ),
-                const SizedBox(height: 12),
-                if (expenseCats.isEmpty) _buildEmptyHint('No expense categories yet.')
-                else ...expenseCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('expense'))),
-
-                const SizedBox(height: 24),
-
-                _buildSectionHeader(
-                  'Goal Categories', 
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Goals',
                   PhosphorIcons.target(PhosphorIconsStyle.bold),
                   AppColors.primaryColor,
                   'goal',
-                  () => _showAddCategoryModal(context, ref, 'goal'),
+                  goalCats,
                 ),
-                const SizedBox(height: 12),
-                if (goalCats.isEmpty) _buildEmptyHint('No goal categories yet.')
-                else ...goalCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('goal'))),
-
-                const SizedBox(height: 24),
-
-                _buildSectionHeader(
-                  'Scheduled Categories', 
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Scheduled',
                   PhosphorIcons.calendarCheck(PhosphorIconsStyle.bold),
                   AppColors.warning,
                   'scheduled',
-                  () => _showAddCategoryModal(context, ref, 'scheduled'),
+                  scheduledCats,
                 ),
-                const SizedBox(height: 12),
-                if (scheduledCats.isEmpty) _buildEmptyHint('No scheduled categories yet.')
-                else ...scheduledCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('scheduled'))),
-
-                const SizedBox(height: 24),
-
-                _buildSectionHeader(
-                  'Loans & EMI', 
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Loans & EMI',
                   PhosphorIcons.bank(PhosphorIconsStyle.bold),
                   const Color(0xFF6366F1),
                   'loan',
-                  () => _showAddCategoryModal(context, ref, 'loan'),
+                  loanCats,
                 ),
-                const SizedBox(height: 12),
-                if (loanCats.isEmpty) _buildEmptyHint('No loan categories yet.')
-                else ...loanCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('loan'))),
-
                 if (categories.isEmpty) ...[
                   const SizedBox(height: 40),
                   Center(
@@ -1644,31 +1609,56 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     );
   }
 
-  Widget _buildSectionHeader(String title, IconData icon, Color color, String type, VoidCallback onAdd) {
-    final isUnlocked = _unlockedSections.contains(type);
-    
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-        const Spacer(),
-        Switch(
-          value: isUnlocked,
-          onChanged: (_) => _toggleSection(type),
-          activeColor: color,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        if (isUnlocked)
-          IconButton(
-            onPressed: onAdd,
-            icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
+  Widget _buildAccordion(String title, IconData icon, Color color, String type, List<CategoryType> cats) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, color: color, size: 20),
           ),
-      ],
+          title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                onPressed: () => _showCategoryEditor(context, ref, initialType: type),
+                icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor, size: 22),
+              ),
+              Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+            ],
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            if (cats.isEmpty)
+              _buildEmptyHint('No categories added yet.')
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: MediaQuery.of(context).size.width > 900 ? 2 : 1,
+                  mainAxisExtent: 70,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 0,
+                ),
+                itemCount: cats.length,
+                itemBuilder: (context, index) => _CategoryTile(
+                  cat: cats[index],
+                  onTap: () => _showCategoryEditor(context, ref, category: cats[index]),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1690,18 +1680,11 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     await ref.read(firestoreServiceProvider).initializeDefaultCategories(user.uid);
   }
 
-  void _showAddCategoryModal(BuildContext context, WidgetRef ref, [String initialType = 'expense']) {
-    final nameController = TextEditingController();
-    String type = initialType;
-    
-    String color = '#3B82F6';
-    if (type == 'income') color = '#10B981';
-    if (type == 'expense') color = '#EF4444';
-    if (type == 'goal') color = '#8B5CF6';
-    if (type == 'scheduled') color = '#F59E0B';
-    if (type == 'loan') color = '#6366F1';
-
-    String selectedIcon = 'tag';
+  void _showCategoryEditor(BuildContext context, WidgetRef ref, {CategoryType? category, String? initialType}) {
+    final nameController = TextEditingController(text: category?.name ?? '');
+    String type = category?.transactionType ?? initialType ?? 'expense';
+    Color pickerColor = Color(int.parse((category?.color ?? '#3B82F6').replaceAll('#', '0xFF')));
+    String selectedIcon = category?.icon ?? 'tag';
 
     final List<Map<String, dynamic>> iconOptions = [
       {'name': 'money', 'icon': PhosphorIcons.money()},
@@ -1740,7 +1723,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('New ${type.toUpperCase()} Category',
+                    Text(category == null ? 'New ${type.toUpperCase()} Category' : 'Edit Category',
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
                     IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
                   ],
@@ -1756,6 +1739,43 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                     counterText: "",
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
                   ),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Category Color', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                    GestureDetector(
+                      onTap: () {
+                        showDialog(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            title: const Text('Pick a color'),
+                            content: SingleChildScrollView(
+                              child: ColorPicker(
+                                pickerColor: pickerColor,
+                                onColorChanged: (c) => setModalState(() => pickerColor = c),
+                              ),
+                            ),
+                            actions: [
+                              ElevatedButton(
+                                child: const Text('Got it'),
+                                onPressed: () => Navigator.of(context).pop(),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      child: Container(
+                        width: 44, height: 44,
+                        decoration: BoxDecoration(
+                          color: pickerColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.border, width: 2),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 24),
                 const Text('Select Icon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
@@ -1791,14 +1811,23 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                     final user = ref.read(currentUserProvider);
                     final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
 
-                    await FirebaseFirestore.instance.collection('categoryTypes').add({
+                    final colorHex = '#${pickerColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+
+                    final data = {
                       'name': nameController.text.trim(),
                       'transactionType': type,
-                      'color': color,
+                      'color': colorHex,
                       'icon': selectedIcon,
                       'userId': workspaceId,
-                      'createdAt': DateTime.now().millisecondsSinceEpoch,
-                    });
+                      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                    };
+
+                    if (category == null) {
+                      data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
+                      await FirebaseFirestore.instance.collection('categoryTypes').add(data);
+                    } else {
+                      await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).update(data);
+                    }
                     if (context.mounted) Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(
@@ -1806,7 +1835,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                     minimumSize: const Size(double.infinity, 56),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text('Create Category', style: TextStyle(fontWeight: FontWeight.w900)),
+                  child: Text(category == null ? 'Create Category' : 'Save Changes', style: const TextStyle(fontWeight: FontWeight.w900)),
                 ),
                 const SizedBox(height: 16),
               ],
@@ -1820,8 +1849,8 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
 
 class _CategoryTile extends StatelessWidget {
   final CategoryType cat;
-  final bool isLocked;
-  const _CategoryTile({required this.cat, this.isLocked = true});
+  final VoidCallback onTap;
+  const _CategoryTile({required this.cat, required this.onTap});
 
   IconData _getIcon(String? iconName) {
     switch (iconName) {
@@ -1844,29 +1873,54 @@ class _CategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
+    Color itemColor;
+    try {
+      itemColor = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
+    } catch (_) {
+      itemColor = AppColors.primaryColor;
+    }
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 4),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+        color: AppColors.bgDeep.withOpacity(0.3),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.05)),
       ),
-      child: ListTile(
-        visualDensity: const VisualDensity(vertical: -3),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-          child: Icon(_getIcon(cat.icon), color: color, size: 18),
-        ),
-        title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 14)),
-        subtitle: Text(cat.transactionType.toUpperCase(), 
-          style: TextStyle(fontSize: 9, color: color.withOpacity(0.8), fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-        trailing: isLocked ? null : IconButton(
-          visualDensity: const VisualDensity(vertical: -3),
-          icon: Icon(PhosphorIcons.trash(), size: 16, color: AppColors.textMuted.withOpacity(0.5)),
-          onPressed: () => _confirmDelete(context),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: itemColor.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(_getIcon(cat.icon), color: itemColor, size: 20),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15)),
+                      Text(cat.transactionType.toUpperCase(), 
+                        style: TextStyle(fontSize: 9, color: itemColor.withOpacity(0.7), fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.danger.withOpacity(0.5)),
+                  onPressed: () => _confirmDelete(context),
+                  constraints: const BoxConstraints(),
+                  padding: EdgeInsets.zero,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
