@@ -6,6 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../transactions/providers/category_provider.dart';
 import '../models/recurring_transaction.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -27,10 +28,6 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
   late DateTime _startDate;
   late bool _active;
   bool _loading = false;
-
-  final List<String> _categories = [
-    'Rent', 'Subscription', 'Salary', 'Insurance', 'Utilities', 'Gym', 'Internet', 'General'
-  ];
 
   final List<String> _frequencies = ['daily', 'weekly', 'monthly', 'yearly'];
 
@@ -117,180 +114,201 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
 
   @override
   Widget build(BuildContext context) {
+    final categoriesAsync = ref.watch(categoryTypesProvider);
+
     return Container(
       padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
       decoration: const BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: categoriesAsync.when(
+        loading: () => const SizedBox(height: 300, child: Center(child: CircularProgressIndicator())),
+        error: (e, _) => Center(child: Text('Error loading categories: $e')),
+        data: (allCategories) {
+          final scheduledCategories = allCategories
+              .where((c) => c.transactionType == 'scheduled')
+              .map((c) => c.name)
+              .toList();
+
+          if (scheduledCategories.isEmpty) {
+            scheduledCategories.add('General');
+          }
+
+          if (!scheduledCategories.contains(_category)) {
+            _category = scheduledCategories.first;
+          }
+
+          return SingleChildScrollView(
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                  IconButton(
-                    icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                    onPressed: () => Navigator.pop(context),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                      IconButton(
+                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      _TypeBtn(
+                        label: 'Expense',
+                        isSelected: _type == 'expense',
+                        onTap: () => setState(() => _type = 'expense'),
+                        color: AppColors.expense,
+                      ),
+                      const SizedBox(width: 12),
+                      _TypeBtn(
+                        label: 'Income',
+                        isSelected: _type == 'income',
+                        onTap: () => setState(() => _type = 'income'),
+                        color: AppColors.income,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  TextFormField(
+                    controller: _amountController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
+                    maxLength: 12,
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                    decoration: InputDecoration(
+                      labelText: 'Amount',
+                      counterText: "",
+                      prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                    ),
+                    validator: (v) {
+                      if (v == null || v.isEmpty) return 'Required';
+                      if (double.tryParse(v) == null) return 'Invalid amount';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    value: _frequency,
+                    items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase()))).toList(),
+                    onChanged: (v) => setState(() => _frequency = v!),
+                    decoration: InputDecoration(
+                      labelText: 'Frequency',
+                      prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    value: _category,
+                    items: scheduledCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                    onChanged: (v) => setState(() => _category = v!),
+                    decoration: InputDecoration(
+                      labelText: 'Category',
+                      prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: _descController,
+                    maxLength: 50,
+                    decoration: InputDecoration(
+                      labelText: 'Description',
+                      counterText: "",
+                      prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  InkWell(
+                    onTap: () async {
+                      final date = await showDatePicker(
+                        context: context,
+                        initialDate: _startDate,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime(2100),
+                      );
+                      if (date != null) setState(() => _startDate = date);
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Next Due Date',
+                        prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                      ),
+                      child: Text(DateFormat('MMM dd, yyyy').format(_startDate)),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  // --- PAUSE / ACTIVATE TOGGLE ---
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgDeep.withOpacity(0.5),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: (_active ? AppColors.success : AppColors.textMuted).withOpacity(0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            _active ? PhosphorIcons.play(PhosphorIconsStyle.fill) : PhosphorIcons.pause(PhosphorIconsStyle.fill),
+                            color: _active ? AppColors.success : AppColors.textMuted,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_active ? 'Active' : 'Paused',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
+                              Text(_active 
+                                ? 'Will be processed on next due date' 
+                                : 'On hold. No transactions will be created.',
+                                style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                            ],
+                          ),
+                        ),
+                        Switch.adaptive(
+                          value: _active,
+                          activeColor: AppColors.success,
+                          onChanged: (v) => setState(() => _active = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  ElevatedButton(
+                    onPressed: _loading ? null : _save,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      minimumSize: const Size(double.infinity, 56),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: _loading
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          )
+                        : Text(widget.item == null ? 'Add Recurring' : 'Save Changes',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  _TypeBtn(
-                    label: 'Expense',
-                    isSelected: _type == 'expense',
-                    onTap: () => setState(() => _type = 'expense'),
-                    color: AppColors.expense,
-                  ),
-                  const SizedBox(width: 12),
-                  _TypeBtn(
-                    label: 'Income',
-                    isSelected: _type == 'income',
-                    onTap: () => setState(() => _type = 'income'),
-                    color: AppColors.income,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              TextFormField(
-                controller: _amountController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
-                maxLength: 12,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain),
-                decoration: InputDecoration(
-                  labelText: 'Amount',
-                  counterText: "",
-                  prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
-                ),
-                validator: (v) {
-                  if (v == null || v.isEmpty) return 'Required';
-                  if (double.tryParse(v) == null) return 'Invalid amount';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _frequency,
-                items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase()))).toList(),
-                onChanged: (v) => setState(() => _frequency = v!),
-                decoration: InputDecoration(
-                  labelText: 'Frequency',
-                  prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
-                ),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _category,
-                items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                onChanged: (v) => setState(() => _category = v!),
-                decoration: InputDecoration(
-                  labelText: 'Category',
-                  prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _descController,
-                maxLength: 50,
-                decoration: InputDecoration(
-                  labelText: 'Description',
-                  counterText: "",
-                  prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
-                ),
-              ),
-              const SizedBox(height: 16),
-              InkWell(
-                onTap: () async {
-                  final date = await showDatePicker(
-                    context: context,
-                    initialDate: _startDate,
-                    firstDate: DateTime.now(),
-                    lastDate: DateTime(2100),
-                  );
-                  if (date != null) setState(() => _startDate = date);
-                },
-                child: InputDecorator(
-                  decoration: InputDecoration(
-                    labelText: 'Next Due Date',
-                    prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
-                  ),
-                  child: Text(DateFormat('MMM dd, yyyy').format(_startDate)),
-                ),
-              ),
-              const SizedBox(height: 24),
-              // --- PAUSE / ACTIVATE TOGGLE ---
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.bgDeep.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: (_active ? AppColors.success : AppColors.textMuted).withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        _active ? PhosphorIcons.play(PhosphorIconsStyle.fill) : PhosphorIcons.pause(PhosphorIconsStyle.fill),
-                        color: _active ? AppColors.success : AppColors.textMuted,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_active ? 'Active' : 'Paused',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
-                          Text(_active 
-                            ? 'Will be processed on next due date' 
-                            : 'On hold. No transactions will be created.',
-                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                        ],
-                      ),
-                    ),
-                    Switch.adaptive(
-                      value: _active,
-                      activeColor: AppColors.success,
-                      onChanged: (v) => setState(() => _active = v),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 32),
-              ElevatedButton(
-                onPressed: _loading ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryColor,
-                  minimumSize: const Size(double.infinity, 56),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : Text(widget.item == null ? 'Add Recurring' : 'Save Changes',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }

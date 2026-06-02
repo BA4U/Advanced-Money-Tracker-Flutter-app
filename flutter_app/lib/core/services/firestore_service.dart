@@ -40,6 +40,7 @@ class FirestoreService {
     if (!doc.exists) {
       // New User: Create with full template
       await docRef.set(masterTemplate);
+      await initializeDefaultCategories(user.uid);
     } else {
       // Existing User: Check for missing "New Features"
       final data = doc.data()!;
@@ -54,7 +55,44 @@ class FirestoreService {
       if (updates.isNotEmpty) {
         await docRef.update(updates);
       }
+      
+      // Patch categories if none exist (for older users)
+      final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
+      if (cats.docs.isEmpty) {
+        await initializeDefaultCategories(user.uid);
+      }
     }
+  }
+
+  Future<void> initializeDefaultCategories(String userId) async {
+    final defaults = [
+      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income', 'icon': 'money'},
+      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income', 'icon': 'briefcase'},
+      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income', 'icon': 'tag'},
+      {'name': 'Food', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'pizza'},
+      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'bag'},
+      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense', 'icon': 'gameController'},
+      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'piggyBank'},
+      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense', 'icon': 'chartLineUp'},
+      {'name': 'Emergency', 'color': '#EF4444', 'transactionType': 'goal', 'icon': 'heart'},
+      {'name': 'Retirement', 'color': '#8B5CF6', 'transactionType': 'goal', 'icon': 'piggyBank'},
+      {'name': 'Home', 'color': '#3B82F6', 'transactionType': 'goal', 'icon': 'house'},
+      {'name': 'Rent', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'house'},
+      {'name': 'Internet', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'lightning'},
+      {'name': 'Home Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'house'},
+      {'name': 'Personal Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'money'},
+    ];
+
+    final batch = _db.batch();
+    for (final cat in defaults) {
+      final docRef = categoryTypes.doc();
+      batch.set(docRef, {
+        ...cat,
+        'userId': userId,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+    await batch.commit();
   }
 
   DocumentReference<Map<String, dynamic>> userDoc(String uid) {
