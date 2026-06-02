@@ -122,8 +122,24 @@ class GeminiService {
 
   Future<String> getFinancialAdvice(String userId, String query, String context) async {
     try {
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final currency = userDoc.data()?['currency'] ?? 'INR';
+
       return await _callWithRotation((model) async {
-        final prompt = 'You are a financial coach. Query: $query. Context: $context';
+        final prompt = '''
+        You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
+        User Query: "$query"
+        User Context: $context
+        User Currency: $currency
+
+        Guidelines:
+        1. Always use $currency as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
+        2. Provide personalized, smart advice based on the provided context (transactions, goals).
+        3. If the user asks for suggestions, give 3 actionable points.
+        4. Be encouraging but professionally accurate.
+        
+        Format responses using clean Markdown.
+        ''';
         final response = await model.generateContent([Content.text(prompt)]);
         return response.text ?? 'Error';
       }, userId);
