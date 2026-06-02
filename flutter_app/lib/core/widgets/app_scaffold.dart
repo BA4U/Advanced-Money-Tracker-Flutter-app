@@ -167,7 +167,7 @@ class _Sidebar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 260, // Slightly narrower sidebar
+      width: isDrawer ? null : 260,
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border, width: 0.5)),
@@ -215,7 +215,7 @@ class _Sidebar extends ConsumerWidget {
                     isActive: isActive,
                     onTap: () {
                       if (isDrawer) Navigator.pop(context);
-                      context.go(route);
+                      if (route != null) context.go(route);
                     },
                   );
                 }),
@@ -292,7 +292,7 @@ class _TopBar extends ConsumerWidget {
           const SizedBox(width: 16),
           const _NotificationBell(),
           const SizedBox(width: 16),
-          const _UserAvatar(),
+          const _ActivityButton(),
         ],
       ),
     );
@@ -430,28 +430,22 @@ class _TopBarAction extends StatelessWidget {
   }
 }
 
-class _UserAvatar extends ConsumerWidget {
-  const _UserAvatar();
+class _ActivityButton extends ConsumerWidget {
+  const _ActivityButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider);
     return InkWell(
-      onTap: () => context.go('/settings'),
-      borderRadius: BorderRadius.circular(24),
+      onTap: () => context.push('/activity-logs'),
+      borderRadius: BorderRadius.circular(12),
       child: Container(
-        width: 40, height: 40,
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: AppColors.primaryColor.withOpacity(0.1),
-          shape: BoxShape.circle,
-          border: Border.all(color: AppColors.primaryColor.withOpacity(0.3), width: 2),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border.withOpacity(0.5)),
         ),
-        child: Center(
-          child: Text(
-            (user?.displayName ?? user?.email ?? 'U').substring(0, 1).toUpperCase(),
-            style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 16),
-          ),
-        ),
+        child: Icon(PhosphorIcons.clockCounterClockwise(), color: AppColors.textMuted, size: 22),
       ),
     );
   }

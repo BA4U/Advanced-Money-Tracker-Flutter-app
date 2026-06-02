@@ -40,30 +40,50 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
-          onTap: widget.enabled ? () => setState(() => _expanded = !_expanded) : null,
+          onTap: widget.enabled ? () => setState(() => _expanded = !_expanded) : () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Granular Permissions are a PRO MAX feature. Upgrade to unlock.'),
+                backgroundColor: AppColors.primaryColor,
+              ),
+            );
+          },
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: widget.enabled ? AppColors.surface : AppColors.surface.withOpacity(0.5),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border.withOpacity(0.3)),
+              border: Border.all(color: widget.enabled ? AppColors.border.withOpacity(0.3) : AppColors.border.withOpacity(0.1)),
             ),
             child: Row(
               children: [
-                Icon(PhosphorIcons.shieldCheck(), color: AppColors.primaryColor, size: 20),
+                Icon(widget.enabled ? PhosphorIcons.shieldCheck() : PhosphorIcons.lockKey(), 
+                  color: widget.enabled ? AppColors.primaryColor : AppColors.textMuted, size: 20),
                 const SizedBox(width: 12),
-                const Text('Customize Permissions',
+                Text('Customize Permissions',
                     style: TextStyle(
-                        color: AppColors.textMain,
+                        color: widget.enabled ? AppColors.textMain : AppColors.textMuted,
                         fontWeight: FontWeight.w800,
                         fontSize: 14)),
+                if (!widget.enabled) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text('PRO', style: TextStyle(color: AppColors.primaryColor, fontSize: 9, fontWeight: FontWeight.w900)),
+                  ),
+                ],
                 const Spacer(),
-                Icon(
-                  _expanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(),
-                  color: AppColors.textMuted,
-                  size: 18,
-                ),
+                if (widget.enabled)
+                  Icon(
+                    _expanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(),
+                    color: AppColors.textMuted,
+                    size: 18,
+                  ),
               ],
             ),
           ),
