@@ -1,7 +1,19 @@
+import 'package:flutter/material.dart';
+import '../../../core/theme/colors.dart';
 import '../models/permissions.dart';
 
 class RbacHelper {
   RbacHelper._();
+
+  static void showNoPermissionSnackbar(BuildContext context) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('View-only access. You cannot edit in this workspace.'),
+        backgroundColor: AppColors.primaryColor,
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Transactions

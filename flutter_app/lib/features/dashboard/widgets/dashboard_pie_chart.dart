@@ -139,8 +139,15 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense')
       );
       
+      Color sliceColor;
+      try {
+        sliceColor = Color(int.parse(catType.color.replaceAll('#', '0xFF')));
+      } catch (_) {
+        sliceColor = AppColors.primaryColor;
+      }
+      
       sections.add(PieChartSectionData(
-        color: Color(int.parse(catType.color.replaceAll('#', '0xFF'))),
+        color: sliceColor,
         value: topEntries[i].value,
         title: '',
         radius: radius,
@@ -181,8 +188,15 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
             orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense')
           );
 
+          Color itemColor;
+          try {
+            itemColor = Color(int.parse(catType.color.replaceAll('#', '0xFF')));
+          } catch (_) {
+            itemColor = AppColors.primaryColor;
+          }
+
           return _LegendItem(
-            color: Color(int.parse(catType.color.replaceAll('#', '0xFF'))),
+            color: itemColor,
             label: entry.key,
             amount: Formatters.compactCurrency(entry.value, currencyCode: widget.currency),
             percent: '${pct.toStringAsFixed(0)}%',

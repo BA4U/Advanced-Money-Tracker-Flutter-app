@@ -112,6 +112,8 @@ class _BottomNav extends ConsumerWidget {
                 backgroundColor: Colors.transparent,
                 builder: (context) => const TransactionModal(),
               );
+            } else {
+              RbacHelper.showNoPermissionSnackbar(context);
             }
           } else if (item.route == null) {
             Scaffold.of(context).openDrawer();
