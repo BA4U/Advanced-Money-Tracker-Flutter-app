@@ -1009,38 +1009,38 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
               ),
             ),
             if (isExpanded) ...[
-            const Divider(height: 1),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: AppColors.bgDeep.withOpacity(0.5), borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Members', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
-                      if (!isOwner && isActive)
-                        TextButton.icon(
-                          onPressed: () => _leaveWorkspace(context, ref, ws.id!, ws.name),
-                          icon: Icon(PhosphorIcons.signOut(), size: 14),
-                          label: const Text('Leave', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                          style: TextButton.styleFrom(foregroundColor: AppColors.danger, padding: EdgeInsets.zero),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
-                  _buildPendingInvites(ws.id!, isAdmin),
-                ],
+              const Divider(height: 1),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(color: AppColors.bgDeep.withOpacity(0.5), borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Members', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
+                        if (!isOwner && isActive)
+                          TextButton.icon(
+                            onPressed: () => _leaveWorkspace(context, ref, ws.id!, ws.name),
+                            icon: Icon(PhosphorIcons.signOut(), size: 14),
+                            label: const Text('Leave', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                            style: TextButton.styleFrom(foregroundColor: AppColors.danger, padding: EdgeInsets.zero),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
+                    _buildPendingInvites(ws.id!, isAdmin),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool currentIsAdmin, String? currentUserId, String currentUserRole) {
     final isTargetOwner = memberId == ws.ownerId;
@@ -1523,11 +1523,28 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   }
 }
 
-class _CategoriesTab extends ConsumerWidget {
+class _CategoriesTab extends ConsumerStatefulWidget {
   const _CategoriesTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CategoriesTab> createState() => _CategoriesTabState();
+}
+
+class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
+  final Set<String> _unlockedSections = {};
+
+  void _toggleSection(String type) {
+    setState(() {
+      if (_unlockedSections.contains(type)) {
+        _unlockedSections.remove(type);
+      } else {
+        _unlockedSections.add(type);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return categoriesAsync.when(
@@ -1538,6 +1555,7 @@ class _CategoriesTab extends ConsumerWidget {
         final expenseCats = categories.where((c) => c.transactionType == 'expense').toList();
         final goalCats = categories.where((c) => c.transactionType == 'goal').toList();
         final scheduledCats = categories.where((c) => c.transactionType == 'scheduled').toList();
+        final loanCats = categories.where((c) => c.transactionType == 'loan').toList();
 
         return Center(
           child: Container(
@@ -1546,54 +1564,67 @@ class _CategoriesTab extends ConsumerWidget {
               padding: const EdgeInsets.all(24),
               children: [
                 _buildSectionHeader(
-                  context, 
                   'Income Categories', 
                   PhosphorIcons.trendUp(PhosphorIconsStyle.bold),
                   AppColors.success,
+                  'income',
                   () => _showAddCategoryModal(context, ref, 'income'),
                 ),
                 const SizedBox(height: 12),
                 if (incomeCats.isEmpty) _buildEmptyHint('No income categories yet.')
-                else ...incomeCats.map((cat) => _CategoryTile(cat: cat)),
+                else ...incomeCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('income'))),
                 
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
                 
                 _buildSectionHeader(
-                  context, 
                   'Expense Categories', 
                   PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
                   AppColors.expense,
+                  'expense',
                   () => _showAddCategoryModal(context, ref, 'expense'),
                 ),
                 const SizedBox(height: 12),
                 if (expenseCats.isEmpty) _buildEmptyHint('No expense categories yet.')
-                else ...expenseCats.map((cat) => _CategoryTile(cat: cat)),
+                else ...expenseCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('expense'))),
 
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
 
                 _buildSectionHeader(
-                  context, 
                   'Goal Categories', 
                   PhosphorIcons.target(PhosphorIconsStyle.bold),
                   AppColors.primaryColor,
+                  'goal',
                   () => _showAddCategoryModal(context, ref, 'goal'),
                 ),
                 const SizedBox(height: 12),
                 if (goalCats.isEmpty) _buildEmptyHint('No goal categories yet.')
-                else ...goalCats.map((cat) => _CategoryTile(cat: cat)),
+                else ...goalCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('goal'))),
 
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
 
                 _buildSectionHeader(
-                  context, 
                   'Scheduled Categories', 
                   PhosphorIcons.calendarCheck(PhosphorIconsStyle.bold),
                   AppColors.warning,
+                  'scheduled',
                   () => _showAddCategoryModal(context, ref, 'scheduled'),
                 ),
                 const SizedBox(height: 12),
                 if (scheduledCats.isEmpty) _buildEmptyHint('No scheduled categories yet.')
-                else ...scheduledCats.map((cat) => _CategoryTile(cat: cat)),
+                else ...scheduledCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('scheduled'))),
+
+                const SizedBox(height: 24),
+
+                _buildSectionHeader(
+                  'Loans & EMI', 
+                  PhosphorIcons.bank(PhosphorIconsStyle.bold),
+                  const Color(0xFF6366F1),
+                  'loan',
+                  () => _showAddCategoryModal(context, ref, 'loan'),
+                ),
+                const SizedBox(height: 12),
+                if (loanCats.isEmpty) _buildEmptyHint('No loan categories yet.')
+                else ...loanCats.map((cat) => _CategoryTile(cat: cat, isLocked: !_unlockedSections.contains('loan'))),
 
                 if (categories.isEmpty) ...[
                   const SizedBox(height: 40),
@@ -1613,7 +1644,9 @@ class _CategoriesTab extends ConsumerWidget {
     );
   }
 
-  Widget _buildSectionHeader(BuildContext context, String title, IconData icon, Color color, VoidCallback onAdd) {
+  Widget _buildSectionHeader(String title, IconData icon, Color color, String type, VoidCallback onAdd) {
+    final isUnlocked = _unlockedSections.contains(type);
+    
     return Row(
       children: [
         Container(
@@ -1624,10 +1657,17 @@ class _CategoriesTab extends ConsumerWidget {
         const SizedBox(width: 12),
         Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
         const Spacer(),
-        IconButton(
-          onPressed: onAdd,
-          icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
+        Switch(
+          value: isUnlocked,
+          onChanged: (_) => _toggleSection(type),
+          activeColor: color,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
+        if (isUnlocked)
+          IconButton(
+            onPressed: onAdd,
+            icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
+          ),
       ],
     );
   }
@@ -1646,30 +1686,8 @@ class _CategoriesTab extends ConsumerWidget {
 
   void _initializeDefaultCategories(WidgetRef ref) async {
     final user = ref.read(currentUserProvider);
-    final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
-    if (workspaceId == null) return;
-
-    final defaults = [
-      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income', 'icon': 'money'},
-      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income', 'icon': 'briefcase'},
-      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income', 'icon': 'tag'},
-      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'bag'},
-      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense', 'icon': 'gameController'},
-      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'piggyBank'},
-      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense', 'icon': 'chartLineUp'},
-      {'name': 'Travel', 'color': '#8B5CF6', 'transactionType': 'goal', 'icon': 'car'},
-      {'name': 'Home', 'color': '#8B5CF6', 'transactionType': 'goal', 'icon': 'house'},
-      {'name': 'Rent', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'house'},
-      {'name': 'Internet', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'lightning'},
-    ];
-
-    for (final cat in defaults) {
-      await FirebaseFirestore.instance.collection('categoryTypes').add({
-        ...cat,
-        'userId': workspaceId,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
-      });
-    }
+    if (user == null) return;
+    await ref.read(firestoreServiceProvider).initializeDefaultCategories(user.uid);
   }
 
   void _showAddCategoryModal(BuildContext context, WidgetRef ref, [String initialType = 'expense']) {
@@ -1681,6 +1699,7 @@ class _CategoriesTab extends ConsumerWidget {
     if (type == 'expense') color = '#EF4444';
     if (type == 'goal') color = '#8B5CF6';
     if (type == 'scheduled') color = '#F59E0B';
+    if (type == 'loan') color = '#6366F1';
 
     String selectedIcon = 'tag';
 
@@ -1801,7 +1820,8 @@ class _CategoriesTab extends ConsumerWidget {
 
 class _CategoryTile extends StatelessWidget {
   final CategoryType cat;
-  const _CategoryTile({required this.cat});
+  final bool isLocked;
+  const _CategoryTile({required this.cat, this.isLocked = true});
 
   IconData _getIcon(String? iconName) {
     switch (iconName) {
@@ -1826,24 +1846,26 @@ class _CategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 4),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border.withOpacity(0.1)),
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        visualDensity: const VisualDensity(vertical: -3),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
         leading: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-          child: Icon(_getIcon(cat.icon), color: color, size: 22),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+          child: Icon(_getIcon(cat.icon), color: color, size: 18),
         ),
-        title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15)),
+        title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 14)),
         subtitle: Text(cat.transactionType.toUpperCase(), 
-          style: TextStyle(fontSize: 10, color: color.withOpacity(0.8), fontWeight: FontWeight.w900, letterSpacing: 1)),
-        trailing: IconButton(
-          icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.textMuted.withOpacity(0.5)),
+          style: TextStyle(fontSize: 9, color: color.withOpacity(0.8), fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+        trailing: isLocked ? null : IconButton(
+          visualDensity: const VisualDensity(vertical: -3),
+          icon: Icon(PhosphorIcons.trash(), size: 16, color: AppColors.textMuted.withOpacity(0.5)),
           onPressed: () => _confirmDelete(context),
         ),
       ),
