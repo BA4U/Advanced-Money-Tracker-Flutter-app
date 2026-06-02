@@ -10,6 +10,8 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/services/suggestion_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../dashboard/screens/dashboard_screen.dart';
+import '../../transactions/providers/category_provider.dart';
+import '../../transactions/models/category_type.dart';
 import '../models/goal.dart';
 
 class GoalCard extends ConsumerWidget {
@@ -26,11 +28,43 @@ class GoalCard extends ConsumerWidget {
     this.compact = false,
   });
 
+  IconData _getIcon(String? iconName) {
+    switch (iconName) {
+      case 'money': return PhosphorIcons.money();
+      case 'briefcase': return PhosphorIcons.briefcase();
+      case 'bag': return PhosphorIcons.bag();
+      case 'gameController': return PhosphorIcons.gameController();
+      case 'piggyBank': return PhosphorIcons.piggyBank();
+      case 'chartLineUp': return PhosphorIcons.chartLineUp();
+      case 'target': return PhosphorIcons.target();
+      case 'calendarCheck': return PhosphorIcons.calendarCheck();
+      case 'pizza': return PhosphorIcons.pizza();
+      case 'car': return PhosphorIcons.car();
+      case 'house': return PhosphorIcons.house();
+      case 'lightning': return PhosphorIcons.lightning();
+      case 'heart': return PhosphorIcons.heart();
+      default: return PhosphorIcons.tag();
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final remaining = (goal.targetAmount - goal.currentSaved).clamp(0.0, goal.targetAmount);
     final dateStr = DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(goal.targetDate));
     final isExpired = goal.targetDate < DateTime.now().millisecondsSinceEpoch;
+    
+    final categories = ref.watch(categoryTypesProvider).value ?? [];
+    final categoryType = categories.firstWhere(
+      (c) => c.name.toLowerCase() == (goal.category ?? '').toLowerCase(),
+      orElse: () => CategoryType(id: '', name: goal.category ?? 'General', transactionType: 'goal', color: '#3B82F6', icon: 'tag'),
+    );
+
+    Color catColor;
+    try {
+      catColor = Color(int.parse(categoryType.color.replaceAll('#', '0xFF')));
+    } catch (_) {
+      catColor = AppColors.primaryColor;
+    }
 
     return Container(
       margin: EdgeInsets.only(bottom: compact ? 0 : 20),
@@ -58,29 +92,38 @@ class GoalCard extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Text(
-                            goal.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: compact ? 20 : 22, color: AppColors.textMain, letterSpacing: -0.5),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: AppColors.primaryColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(8),
+                            color: catColor.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(16),
                           ),
-                          child: Text(
-                            (goal.category ?? 'GENERAL').toUpperCase(),
-                            style: const TextStyle(fontSize: 10, color: AppColors.primaryColor, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                          child: Icon(_getIcon(categoryType.icon), color: catColor, size: 24),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                goal.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontWeight: FontWeight.w900, fontSize: compact ? 18 : 20, color: AppColors.textMain, letterSpacing: -0.5),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                (goal.category ?? 'GENERAL').toUpperCase(),
+                                style: TextStyle(fontSize: 10, color: catColor, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                              ),
+                            ],
                           ),
                         ),
+                        if (goal.progress >= 1)
+                          Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.success, size: 24),
                       ],
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 24),
                     Wrap(
                       spacing: 20,
                       runSpacing: 10,

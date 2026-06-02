@@ -7,6 +7,8 @@ import 'package:adapty_flutter/adapty_flutter.dart';
 import '../../features/workspace_v2/services/fcm_service.dart';
 import '../services/background_task_service.dart';
 import '../services/local_notification_service.dart';
+import '../services/firestore_service.dart';
+import '../services/auth_service.dart';
 import 'platform_initializer.dart';
 
 class MobileInitializer implements PlatformInitializer {
@@ -49,7 +51,7 @@ class MobileInitializer implements PlatformInitializer {
       }
     });
     
-    // Initialize Background Tasks
+    // Initialize Background Tasks - This will now explicitly CANCEL any old tasks causing debug notifications.
     BackgroundTaskService.initialize();
   }
 
