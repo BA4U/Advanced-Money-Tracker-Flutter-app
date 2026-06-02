@@ -47,6 +47,7 @@ class Workspace {
   final Map<String, WorkspaceMember> members;
   final int createdAt;
   final String? invitedByName;
+  final String? icon;
 
   Workspace({
     this.id,
@@ -55,6 +56,7 @@ class Workspace {
     this.members = const {},
     required this.createdAt,
     this.invitedByName,
+    this.icon,
   });
 
   factory Workspace.fromMap(Map<String, dynamic> map, String docId) {
@@ -71,6 +73,7 @@ class Workspace {
       members: membersMap,
       createdAt: map['createdAt'] as int? ?? 0,
       invitedByName: map['invitedByName'] as String?,
+      icon: map['icon'] as String?,
     );
   }
 
@@ -81,6 +84,7 @@ class Workspace {
       'members': members.map((key, value) => MapEntry(key, value.toMap())),
       'createdAt': createdAt,
       if (invitedByName != null) 'invitedByName': invitedByName,
+      if (icon != null) 'icon': icon,
     };
   }
 

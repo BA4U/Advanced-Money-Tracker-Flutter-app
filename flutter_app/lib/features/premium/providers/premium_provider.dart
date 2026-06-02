@@ -188,3 +188,8 @@ final isPremiumProvider = Provider<bool>((ref) {
   final tier = ref.watch(userSubscriptionProvider);
   return tier != null && tier.id != 'free';
 });
+
+final isProProvider = Provider<bool>((ref) {
+  final tier = ref.watch(userSubscriptionProvider);
+  return tier != null && tier.id == 'pro';
+});

@@ -7,6 +7,7 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../transactions/models/transaction.dart';
+import '../../transactions/widgets/transaction_modal.dart';
 import '../../goals/models/goal.dart';
 import '../../goals/widgets/goal_card.dart';
 import '../../scheduled/models/recurring_transaction.dart';
@@ -15,6 +16,7 @@ import 'package:go_router/go_router.dart';
 import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../transactions/providers/category_provider.dart';
 
 // Time range state
 enum TimeRange { week, month, all }
@@ -216,6 +218,8 @@ class _DashboardView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWeb = MediaQuery.of(context).size.width > 900;
+    final categoriesAsync = ref.watch(categoryTypesProvider);
+    final categories = categoriesAsync.value ?? [];
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -287,7 +291,7 @@ class _DashboardView extends ConsumerWidget {
                           children: [
                             const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
                             const SizedBox(height: 12),
-                            DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+                            DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
                             const SizedBox(height: 32),
                             _GoalsSection(data: data),
                           ],
@@ -305,7 +309,7 @@ class _DashboardView extends ConsumerWidget {
                       const SizedBox(height: 32),
                       const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
-                      DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome),
+                      DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
                       const SizedBox(height: 32),
                       _RecentActivitySection(data: data),
                       const SizedBox(height: 32),
@@ -375,7 +379,16 @@ class _RecentActivitySection extends StatelessWidget {
         if (data.transactions.isEmpty)
           _EmptyDashboardState(message: 'No transactions yet', icon: PhosphorIcons.ghost())
         else
-          ...data.transactions.take(5).map((tx) => _TransactionItem(tx: tx, currency: data.currency)),
+          ...data.transactions.take(5).map((tx) => _TransactionItem(
+            tx: tx,
+            currency: data.currency,
+            onTap: () => showModalBottomSheet(
+              context: context,
+              isScrollControlled: true,
+              backgroundColor: Colors.transparent,
+              builder: (context) => TransactionModal(transaction: tx),
+            ),
+          )),
       ],
     );
   }
@@ -397,7 +410,12 @@ class _GoalsSection extends StatelessWidget {
         else
           ...data.goals.take(3).map((goal) => Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: GoalCard(goal: goal, currency: data.currency, compact: true),
+            child: GoalCard(
+              goal: goal,
+              currency: data.currency,
+              compact: true,
+              onTap: () => context.push('/goals'),
+            ),
           )),
       ],
     );
@@ -509,8 +527,11 @@ class _TotalBalanceCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Text(Formatters.compactCurrency(balance, currencyCode: currency),
-              style: TextStyle(color: Colors.white, fontSize: isWeb ? 48 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(Formatters.compactCurrency(balance, currencyCode: currency),
+                style: TextStyle(color: Colors.white, fontSize: isWeb ? 48 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5)),
+          ),
           
           if (diff.abs() > 0.01) ...[
             const SizedBox(height: 8),
@@ -691,7 +712,8 @@ class _MiniStat extends StatelessWidget {
 class _TransactionItem extends StatelessWidget {
   final Transaction tx;
   final String currency;
-  const _TransactionItem({required this.tx, required this.currency});
+  final VoidCallback? onTap;
+  const _TransactionItem({required this.tx, required this.currency, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -700,51 +722,60 @@ class _TransactionItem extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.border.withOpacity(0.2)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48, height: 48,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(14),
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.border.withOpacity(0.2)),
             ),
-            child: Icon(
-              isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown(),
-              color: color,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textMain)),
-                const SizedBox(height: 2),
-                Text(tx.category, style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown(),
+                    color: color,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(tx.note.isNotEmpty ? tx.note : tx.category,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textMain)),
+                      const SizedBox(height: 2),
+                      Text(tx.category, style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17,
+                      )),
+                    Text(_formatDate(tx.date), style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                  ],
+                ),
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
-                style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 17,
-                )),
-              Text(_formatDate(tx.date), style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
