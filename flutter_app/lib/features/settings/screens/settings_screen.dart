@@ -1716,129 +1716,131 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
               color: AppColors.surface,
               borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(category == null ? 'New ${type.toUpperCase()} Category' : 'Edit Category',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                    IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: nameController,
-                  maxLength: 20,
-                  style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
-                  decoration: InputDecoration(
-                    labelText: 'Category Name',
-                    hintText: 'e.g. Coffee, Rent, Side Gig',
-                    counterText: "",
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(category == null ? 'New ${type.toUpperCase()} Category' : 'Edit Category',
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                      IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Category Color', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
-                    GestureDetector(
-                      onTap: () {
-                        showDialog(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Pick a color'),
-                            content: SingleChildScrollView(
-                              child: ColorPicker(
-                                pickerColor: pickerColor,
-                                onColorChanged: (c) => setModalState(() => pickerColor = c),
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: nameController,
+                    maxLength: 20,
+                    style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
+                    decoration: InputDecoration(
+                      labelText: 'Category Name',
+                      hintText: 'e.g. Coffee, Rent, Side Gig',
+                      counterText: "",
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Category Color', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                      GestureDetector(
+                        onTap: () {
+                          showDialog(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Pick a color'),
+                              content: SingleChildScrollView(
+                                child: ColorPicker(
+                                  pickerColor: pickerColor,
+                                  onColorChanged: (c) => setModalState(() => pickerColor = c),
+                                ),
                               ),
+                              actions: [
+                                ElevatedButton(
+                                  child: const Text('Got it'),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                ),
+                              ],
                             ),
-                            actions: [
-                              ElevatedButton(
-                                child: const Text('Got it'),
-                                onPressed: () => Navigator.of(context).pop(),
-                              ),
-                            ],
+                          );
+                        },
+                        child: Container(
+                          width: 44, height: 44,
+                          decoration: BoxDecoration(
+                            color: pickerColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.border, width: 2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  const Text('Select Icon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 60,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: iconOptions.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final item = iconOptions[index];
+                        final isSelected = selectedIcon == item['name'];
+                        return GestureDetector(
+                          onTap: () => setModalState(() => selectedIcon = item['name']),
+                          child: Container(
+                            width: 50,
+                            decoration: BoxDecoration(
+                              color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+                            ),
+                            child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 24),
                           ),
                         );
                       },
-                      child: Container(
-                        width: 44, height: 44,
-                        decoration: BoxDecoration(
-                          color: pickerColor,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.border, width: 2),
-                        ),
-                      ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                const Text('Select Icon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 60,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: iconOptions.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 12),
-                    itemBuilder: (context, index) {
-                      final item = iconOptions[index];
-                      final isSelected = selectedIcon == item['name'];
-                      return GestureDetector(
-                        onTap: () => setModalState(() => selectedIcon = item['name']),
-                        child: Container(
-                          width: 50,
-                          decoration: BoxDecoration(
-                            color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
-                          ),
-                          child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 24),
-                        ),
-                      );
+                  ),
+                  const SizedBox(height: 32),
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (nameController.text.isEmpty) return;
+                      final user = ref.read(currentUserProvider);
+                      final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+
+                      final colorHex = '#${pickerColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+
+                      final data = {
+                        'name': nameController.text.trim(),
+                        'transactionType': type,
+                        'color': colorHex,
+                        'icon': selectedIcon,
+                        'userId': workspaceId,
+                        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                      };
+
+                      if (category == null) {
+                        data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
+                        await FirebaseFirestore.instance.collection('categoryTypes').add(data);
+                      } else {
+                        await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).update(data);
+                      }
+                      if (context.mounted) Navigator.pop(context);
                     },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      minimumSize: const Size(double.infinity, 56),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: Text(category == null ? 'Create Category' : 'Save Changes', style: const TextStyle(fontWeight: FontWeight.w900)),
                   ),
-                ),
-                const SizedBox(height: 32),
-                ElevatedButton(
-                  onPressed: () async {
-                    if (nameController.text.isEmpty) return;
-                    final user = ref.read(currentUserProvider);
-                    final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
-
-                    final colorHex = '#${pickerColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
-
-                    final data = {
-                      'name': nameController.text.trim(),
-                      'transactionType': type,
-                      'color': colorHex,
-                      'icon': selectedIcon,
-                      'userId': workspaceId,
-                      'updatedAt': DateTime.now().millisecondsSinceEpoch,
-                    };
-
-                    if (category == null) {
-                      data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
-                      await FirebaseFirestore.instance.collection('categoryTypes').add(data);
-                    } else {
-                      await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).update(data);
-                    }
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryColor,
-                    minimumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  child: Text(category == null ? 'Create Category' : 'Save Changes', style: const TextStyle(fontWeight: FontWeight.w900)),
-                ),
-                const SizedBox(height: 16),
-              ],
+                  const SizedBox(height: 16),
+                ],
+              ),
             ),
           ),
         ),
@@ -1905,8 +1907,10 @@ class _CategoryTile extends StatelessWidget {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15)),
+                      Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 2),
                       Text(cat.transactionType.toUpperCase(), 
                         style: TextStyle(fontSize: 9, color: itemColor.withOpacity(0.7), fontWeight: FontWeight.w900, letterSpacing: 0.5)),
                     ],
