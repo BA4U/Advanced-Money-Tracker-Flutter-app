@@ -92,9 +92,11 @@ class FirestoreService {
     // 3. Delete data in sub-collections (Workspaces, Transactions, etc.)
     final collections = [
       FirebaseConstants.transactionsCollection,
+      FirebaseConstants.categoriesCollection,
       FirebaseConstants.categoryTypesCollection,
       FirebaseConstants.goalsCollection,
       FirebaseConstants.loansCollection,
+      FirebaseConstants.tripsCollection,
       FirebaseConstants.recurringCollection,
       FirebaseConstants.notificationsCollection,
     ];
