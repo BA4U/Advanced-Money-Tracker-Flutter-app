@@ -1,7 +1,7 @@
 name: advanced_money_tracker
 description: Advanced Money Tracker - Cross-platform mobile app
 publish_to: 'none'
-version: 2.6.0
+version: 2.6.6+1
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -78,7 +78,6 @@ dependencies:
   timezone: ^0.10.1
 
   # Vision
-  google_mlkit_text_recognition: ^0.14.0
   flutter_colorpicker: ^1.1.0
   excel: ^4.0.6
   path_provider_platform_interface: ^2.1.2

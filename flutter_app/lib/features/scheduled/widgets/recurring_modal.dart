@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../models/recurring_transaction.dart';
@@ -77,8 +78,16 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
+      final isOffline = ref.read(isOfflineProvider).value ?? false;
+
       if (widget.item == null) {
-        await firestore.recurring.add(recurring.toMap());
+        final saveFuture = firestore.recurring.add(recurring.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await saveFuture;
+        }
+        
         await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
@@ -89,7 +98,13 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
           details: {'amount': recurring.amount, 'frequency': _frequency, 'type': _type},
         );
       } else {
-        await firestore.recurring.doc(recurring.id).update(recurring.toMap());
+        final updateFuture = firestore.recurring.doc(recurring.id).update(recurring.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await updateFuture;
+        }
+        
         await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
@@ -100,7 +115,8 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
           details: {'amount': recurring.amount, 'frequency': _frequency},
         );
       }
-      if (mounted) Navigator.pop(context);
+      
+      if (mounted && !isOffline) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -109,6 +125,19 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _handleOfflineSave(BuildContext context) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Scheduled item saved locally. Will sync when online.'),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.pop(context);
     }
   }
 

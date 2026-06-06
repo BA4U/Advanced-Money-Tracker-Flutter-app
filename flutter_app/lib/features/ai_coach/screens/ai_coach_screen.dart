@@ -24,6 +24,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   final _messages = <_ChatMessage>[];
   final _scrollController = ScrollController();
   bool _loading = false;
+  List<String> _dynamicSuggestions = [];
+  bool _isTtsEnabled = false;
   
   // Voice & TTS
   final stt.SpeechToText _speech = stt.SpeechToText();
@@ -35,6 +37,53 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   void initState() {
     super.initState();
     _initTts();
+    _loadUserPreferences();
+    _generateDynamicSuggestions();
+  }
+
+  Future<void> _loadUserPreferences() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    
+    final doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+    if (mounted) {
+      setState(() {
+        _isTtsEnabled = doc.data()?['ttsEnabled'] as bool? ?? false;
+      });
+    }
+  }
+
+  Future<void> _generateDynamicSuggestions() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+    final firestore = ref.read(firestoreServiceProvider);
+
+    // Fetch some context to make suggestions dynamic
+    final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(10).get();
+    final goals = await firestore.userGoals(workspaceId).limit(5).get();
+    
+    if (!mounted) return;
+
+    setState(() {
+      _dynamicSuggestions = [
+        'How can I save more this month?',
+        'Analyze my top spending categories',
+      ];
+
+      if (goals.docs.isNotEmpty) {
+        final goalData = goals.docs.first.data() as Map<String, dynamic>;
+        final goalName = goalData['name'];
+        _dynamicSuggestions.add('How can I reach my "$goalName" goal faster?');
+      }
+
+      if (txs.docs.isNotEmpty) {
+        _dynamicSuggestions.add('Show me a summary of my last 5 transactions');
+      } else {
+        _dynamicSuggestions.add('How do I start tracking my expenses?');
+      }
+    });
   }
 
   void _initTts() async {
@@ -122,7 +171,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _messages.add(_ChatMessage(role: 'assistant', text: response));
           _loading = false;
         });
-        _speak(response); // Say the response
+        if (_isTtsEnabled) {
+          _speak(response); // Only say the response if enabled
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -272,8 +323,11 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.textMuted, fontSize: 15, height: 1.5)),
             const SizedBox(height: 40),
-            _buildSuggestionCard('How can I save \$500 this month?'),
-            _buildSuggestionCard('Analyze my top spending categories'),
+            if (_dynamicSuggestions.isEmpty) ...[
+              _buildSuggestionCard('How can I save more this month?'),
+              _buildSuggestionCard('Analyze my top spending categories'),
+            ] else
+              ..._dynamicSuggestions.map((s) => _buildSuggestionCard(s)),
           ],
         ),
       ),
@@ -329,14 +383,32 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         ),
         child: isUser
             ? Text(msg.text, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500))
-            : MarkdownBody(
-                data: msg.text,
-                styleSheet: MarkdownStyleSheet(
-                  p: const TextStyle(color: AppColors.textMain, fontSize: 15, height: 1.6),
-                  strong: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold),
-                  listBullet: const TextStyle(color: AppColors.primaryColor),
-                  h3: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 18),
-                ),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MarkdownBody(
+                    data: msg.text,
+                    styleSheet: MarkdownStyleSheet(
+                      p: const TextStyle(color: AppColors.textMain, fontSize: 15, height: 1.6),
+                      strong: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold),
+                      listBullet: const TextStyle(color: AppColors.primaryColor),
+                      h3: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        icon: Icon(PhosphorIcons.speakerHigh(), size: 18, color: AppColors.primaryColor),
+                        onPressed: () => _speak(msg.text),
+                        constraints: const BoxConstraints(),
+                        padding: EdgeInsets.zero,
+                        tooltip: 'Listen to response',
+                      ),
+                    ],
+                  ),
+                ],
               ),
       ),
     );

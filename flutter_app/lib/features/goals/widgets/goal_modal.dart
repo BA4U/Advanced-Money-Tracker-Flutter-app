@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../models/goal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -91,18 +92,26 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     );
 
     try {
+      final firestore = ref.read(firestoreServiceProvider);
+      final isOffline = ref.read(isOfflineProvider).value ?? false;
+
       if (widget.goal == null) {
-        final docRef = await ref.read(firestoreServiceProvider).goals.add(goal.toMap());
+        final saveFuture = firestore.goals.add(goal.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await saveFuture;
+        }
         
-        // Schedule Notification
-        await ref.read(localNotificationServiceProvider).scheduleGoalReminder(
-          goalId: docRef.id,
+        // Schedule Notification (non-blocking)
+        ref.read(localNotificationServiceProvider).scheduleGoalReminder(
+          goalId: 'offline_temp_${DateTime.now().millisecondsSinceEpoch}',
           goalName: goal.name,
           monthlyTarget: goal.monthlyRequired,
         );
 
         // Log activity
-        await ref.read(firestoreServiceProvider).recordLog(
+        await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -112,17 +121,22 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           details: {'targetAmount': goal.targetAmount, 'currentSaved': goal.currentSaved},
         );
       } else {
-        await ref.read(firestoreServiceProvider).goals.doc(goal.id).update(goal.toMap());
+        final updateFuture = firestore.goals.doc(goal.id).update(goal.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await updateFuture;
+        }
         
         // Re-schedule Notification
-        await ref.read(localNotificationServiceProvider).scheduleGoalReminder(
+        ref.read(localNotificationServiceProvider).scheduleGoalReminder(
           goalId: goal.id!,
           goalName: goal.name,
           monthlyTarget: goal.monthlyRequired,
         );
 
         // Log activity
-        await ref.read(firestoreServiceProvider).recordLog(
+        await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -132,7 +146,8 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           details: {'targetAmount': goal.targetAmount, 'currentSaved': goal.currentSaved},
         );
       }
-      if (mounted) Navigator.pop(context);
+
+      if (mounted && !isOffline) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -326,6 +341,19 @@ class _GoalModalState extends ConsumerState<GoalModal> {
         },
       ),
     );
+  }
+
+  void _handleOfflineSave(BuildContext context) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Goal saved locally. Will sync when online.'),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.pop(context);
+    }
   }
 
   Future<void> _delete() async {

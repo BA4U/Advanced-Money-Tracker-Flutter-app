@@ -5,7 +5,6 @@ import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/signup_screen.dart';
 import '../../features/dashboard/screens/dashboard_screen.dart';
 import '../../features/transactions/screens/transactions_screen.dart';
-import '../../features/transactions/screens/document_scanner_screen.dart';
 import '../../features/goals/screens/goals_screen.dart';
 import '../../features/loans/screens/loans_screen.dart';
 import '../../features/reports/screens/reports_screen.dart';
@@ -59,10 +58,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/transactions',
             builder: (context, state) => const TransactionsScreen(),
-          ),
-          GoRoute(
-            path: '/scan',
-            builder: (context, state) => const DocumentScannerScreen(),
           ),
           GoRoute(
             path: '/goals',
