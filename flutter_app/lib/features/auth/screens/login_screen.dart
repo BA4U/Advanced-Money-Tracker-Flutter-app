@@ -156,14 +156,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     SizedBox(
                       width: double.infinity,
                       height: 56,
-                      child: OutlinedButton.icon(
+                      child: OutlinedButton(
                         onPressed: _loading ? null : _googleLogin,
-                        icon: Icon(PhosphorIcons.googleLogo(), color: Colors.white),
-                        label: const Text('Continue with Google', 
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                         style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: AppColors.primaryColor.withOpacity(0.5)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          backgroundColor: Colors.white,
+                          side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Image.network(
+                              'https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg',
+                              height: 20,
+                              errorBuilder: (_, __, ___) => Icon(PhosphorIcons.googleLogo(), color: Colors.blue, size: 20),
+                            ),
+                            const SizedBox(width: 12),
+                            const Text('Sign in with Google', 
+                              style: TextStyle(
+                                color: Color(0xFF1F2937), 
+                                fontWeight: FontWeight.w600,
+                                fontSize: 16,
+                              )),
+                          ],
                         ),
                       ),
                     ),

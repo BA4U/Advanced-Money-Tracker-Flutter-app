@@ -77,11 +77,15 @@ class AuthService {
     await _auth.currentUser?.updatePhotoURL(photoURL);
   }
 
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount(WidgetRef ref) async {
     final user = _auth.currentUser;
     if (user == null) return;
-    // We don't delete Firestore data here anymore, 
-    // it should be handled before calling this or via backend.
+
+    // 1. Delete all Firestore data first
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.deleteUserAccount(user.uid);
+
+    // 2. Delete the Auth account
     await user.delete();
   }
 }
