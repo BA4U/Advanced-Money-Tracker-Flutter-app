@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
@@ -461,12 +462,69 @@ class _ProfileTab extends ConsumerWidget {
                 ),
                 child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => _handleLogout(context, ref),
-                child: const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 13)),
+              const SizedBox(height: 24),
+              const Text('LEGAL & APP INFO',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 1.5)),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                ),
+                child: Column(
+                  children: [
+                    _buildLegalTile(
+                      context,
+                      title: 'Privacy Policy',
+                      icon: PhosphorIcons.shieldCheck(),
+                      url: 'https://advanced-money-tracker-website.vercel.app/privacy/',
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _buildLegalTile(
+                      context,
+                      title: 'Terms of Service',
+                      icon: PhosphorIcons.fileText(),
+                      url: 'https://advanced-money-tracker-website.vercel.app/terms/',
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      leading: Icon(PhosphorIcons.info(), color: AppColors.textMuted),
+                      title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      trailing: Text(AppConstants.appVersion, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 24),
+              const Text('ACCOUNT ACTIONS',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 1.5)),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                ),
+                child: Column(
+                  children: [
+                    ListTile(
+                      onTap: () => _handleLogout(context, ref),
+                      leading: Icon(PhosphorIcons.signOut(), color: AppColors.warning),
+                      title: const Text('Log Out', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      onTap: () => _handleDeleteAccount(context, ref),
+                      leading: Icon(PhosphorIcons.trash(), color: AppColors.danger),
+                      title: const Text('Delete Account', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600, fontSize: 14)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 32),
               TextButton(
                 onPressed: () async {
                   if (user?.email != null) {
@@ -476,6 +534,7 @@ class _ProfileTab extends ConsumerWidget {
                 },
                 child: const Text('Reset Password', style: TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold, fontSize: 13)),
               ),
+              const SizedBox(height: 20),
             ],
           ),
         ),
@@ -505,6 +564,106 @@ class _ProfileTab extends ConsumerWidget {
 
     if (confirmed == true) {
       await ref.read(authServiceProvider).signOut();
+    }
+  }
+
+  Widget _buildLegalTile(BuildContext context, {required String title, required IconData icon, required String url}) {
+    return ListTile(
+      leading: Icon(icon, color: AppColors.textMuted),
+      title: Text(title, style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+      trailing: Icon(PhosphorIcons.arrowSquareOut(), size: 16, color: AppColors.textMuted),
+      onTap: () async {
+        final uri = Uri.parse(url);
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      },
+    );
+  }
+
+  Future<void> _handleDeleteAccount(BuildContext context, WidgetRef ref) async {
+    final auth = ref.read(authServiceProvider);
+    final user = auth.currentUser;
+    if (user == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Delete Account Permanently?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.danger)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('This action is irreversible. All your data including transactions, budgets, goals, and workspaces will be deleted forever.', 
+              style: TextStyle(color: AppColors.textMuted)),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                children: [
+                  Icon(PhosphorIcons.warning(), color: AppColors.danger, size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text('You may be asked to sign in again to confirm this sensitive action.', 
+                      style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true), 
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete Everything', style: TextStyle(fontWeight: FontWeight.bold))
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        // Show loading overlay
+        if (context.mounted) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => const Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        await auth.deleteAccount(ref);
+        
+        if (context.mounted) {
+          Navigator.pop(context); // Remove loading
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Account deleted successfully.'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) Navigator.pop(context); // Remove loading
+        
+        if (e.toString().contains('requires-recent-login')) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Please log out and sign in again to perform this action.'), backgroundColor: AppColors.warning),
+            );
+          }
+        } else {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+            );
+          }
+        }
+      }
     }
   }
 

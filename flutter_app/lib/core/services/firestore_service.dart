@@ -89,11 +89,33 @@ class FirestoreService {
       }
     }
 
-    // 3. Delete personal workspace and its data
-    // (In a real app, you'd recursively delete transactions, but we'll do the basics here)
+    // 3. Delete data in sub-collections (Workspaces, Transactions, etc.)
+    final collections = [
+      FirebaseConstants.transactionsCollection,
+      FirebaseConstants.categoryTypesCollection,
+      FirebaseConstants.goalsCollection,
+      FirebaseConstants.loansCollection,
+      FirebaseConstants.recurringCollection,
+      FirebaseConstants.notificationsCollection,
+    ];
+
+    for (final collection in collections) {
+      final docs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
+      for (var doc in docs.docs) {
+        batch.delete(doc.reference);
+      }
+    }
+
+    // 4. Delete activity logs
+    final logsSnapshot = await logs.where('userId', isEqualTo: uid).get();
+    for (final doc in logsSnapshot.docs) {
+      batch.delete(doc.reference);
+    }
+
+    // 5. Delete personal workspace
     batch.delete(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
     
-    // 4. Delete user document
+    // 6. Delete user document
     batch.delete(userDoc(uid));
 
     await batch.commit();
