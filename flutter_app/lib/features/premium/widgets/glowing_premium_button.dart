@@ -38,7 +38,10 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
   @override
   Widget build(BuildContext context) {
     final isPremium = ref.watch(isPremiumProvider);
-    if (isPremium) return const SizedBox.shrink();
+    final isPro = ref.watch(isProProvider);
+    
+    // If they have the highest tier (Pro), we hide the upgrade button
+    if (isPro) return const SizedBox.shrink();
 
     return AnimatedBuilder(
       animation: _glowAnimation,
@@ -49,7 +52,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
-                color: AppColors.primaryColor.withOpacity(0.3),
+                color: (isPremium ? Colors.purple : AppColors.primaryColor).withOpacity(0.3),
                 blurRadius: _glowAnimation.value,
                 spreadRadius: _glowAnimation.value / 4,
               ),
@@ -68,8 +71,10 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.primaryColor, Color(0xFF6366F1)],
+                  gradient: LinearGradient(
+                    colors: isPremium 
+                      ? [const Color(0xFF6366F1), const Color(0xFFA855F7)] // Purple gradient for Pro upgrade
+                      : [AppColors.primaryColor, const Color(0xFF6366F1)], // Blue/Orange for Premium
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -77,16 +82,20 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 ),
                 child: Row(
                   children: [
-                    Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.white, size: 24),
+                    Icon(
+                      isPremium ? PhosphorIcons.crown(PhosphorIconsStyle.fill) : PhosphorIcons.crown(), 
+                      color: Colors.white, 
+                      size: 24
+                    ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Go Premium', 
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-                          Text('Unlock AI Coach & more', 
-                            style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600)),
+                          Text(isPremium ? 'Upgrade to Pro' : 'Go Premium', 
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                          Text(isPremium ? 'Unlock Pro Max features' : 'Unlock AI Coach & more', 
+                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),

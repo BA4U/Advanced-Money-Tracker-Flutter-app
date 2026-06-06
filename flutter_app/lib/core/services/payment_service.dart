@@ -6,8 +6,15 @@ import 'payment_service_mobile.dart'
 class PaymentService {
   final PlatformPaymentImpl _impl;
   
-  PaymentService({void Function(String)? onPaymentSuccess, void Function(String)? onPaymentError, void Function()? onVerificationStarted})
-      : _impl = PlatformPaymentImpl(onPaymentSuccess: onPaymentSuccess, onPaymentError: onPaymentError, onVerificationStarted: onVerificationStarted);
+  PaymentService({
+    void Function(String, {Map<String, dynamic>? paymentData})? onPaymentSuccess,
+    void Function(String)? onPaymentError, 
+    void Function()? onVerificationStarted,
+  }) : _impl = PlatformPaymentImpl(
+          onPaymentSuccess: onPaymentSuccess, 
+          onPaymentError: onPaymentError,
+          onVerificationStarted: onVerificationStarted,
+        );
 
   void dispose() => _impl.dispose();
 
@@ -16,6 +23,7 @@ class PaymentService {
     required double amount,
     required String name,
     required String email,
+    required String keyId,
     String? userId,
   }) {
     return _impl.startUpgrade(
@@ -23,6 +31,7 @@ class PaymentService {
       amount: amount,
       name: name,
       email: email,
+      keyId: keyId,
       userId: userId,
     );
   }
