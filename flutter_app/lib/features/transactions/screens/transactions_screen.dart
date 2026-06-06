@@ -10,7 +10,9 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/transaction.dart';
+import '../models/category_type.dart';
 import '../widgets/transaction_modal.dart';
+import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -49,8 +51,10 @@ class TransactionsScreen extends ConsumerStatefulWidget {
 }
 
 class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
-  String _filter = 'all';
-  DateTimeRange? _dateRange;
+  String _typeFilter = 'all';
+  String _categoryFilter = 'all';
+  String _timeRangeFilter = 'all';
+  DateTimeRange? _customDateRange;
 
   @override
   Widget build(BuildContext context) {
@@ -59,27 +63,54 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     final txAsync = ref.watch(transactionsProvider(user.uid));
     final currencyAsync = ref.watch(userCurrencyProvider(user.uid));
+    final categoriesAsync = ref.watch(categoryTypesProvider);
     final perms = ref.watch(workspacePermissionsProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: txAsync.when(
-        loading: () => const LoadingWidget(message: 'Loading your history...'),
+        loading: () => const LoadingWidget(message: 'Loading your transactions...'),
         error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
         data: (transactions) {
           var filtered = transactions;
-          if (_filter == 'income') {
+          
+          // 1. Filter by Type
+          if (_typeFilter == 'income') {
             filtered = transactions.where((t) => t.type == 'income').toList();
-          } else if (_filter == 'expense') {
+          } else if (_typeFilter == 'expense') {
             filtered = transactions.where((t) => t.type == 'expense').toList();
           }
 
-          if (_dateRange != null) {
+          // 2. Filter by Category
+          if (_categoryFilter != 'all') {
+            filtered = filtered.where((t) => t.category.toLowerCase() == _categoryFilter.toLowerCase()).toList();
+          }
+
+          // 3. Filter by Time Range
+          if (_timeRangeFilter != 'all') {
+            final now = DateTime.now();
+            DateTime start;
+            DateTime end = now;
+
+            if (_timeRangeFilter == 'week') {
+              start = now.subtract(Duration(days: now.weekday - 1));
+              start = DateTime(start.year, start.month, start.day);
+            } else if (_timeRangeFilter == 'month') {
+              start = DateTime(now.year, now.month, 1);
+            } else if (_timeRangeFilter == 'year') {
+              start = DateTime(now.year, 1, 1);
+            } else if (_timeRangeFilter == 'custom' && _customDateRange != null) {
+              start = _customDateRange!.start;
+              end = _customDateRange!.end;
+            } else {
+              start = DateTime(2000);
+            }
+
             filtered = filtered.where((t) {
               final date = DateTime.fromMillisecondsSinceEpoch(t.date);
-              return date.isAfter(_dateRange!.start.subtract(const Duration(days: 1))) &&
-                     date.isBefore(_dateRange!.end.add(const Duration(days: 1)));
+              return date.isAfter(start.subtract(const Duration(seconds: 1))) &&
+                     date.isBefore(end.add(const Duration(days: 1)));
             }).toList();
           }
 
@@ -106,26 +137,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Text('History', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                      const Spacer(),
-                      if (RbacHelper.canExportData(perms))
-                        _ActionBtn(
-                          icon: PhosphorIcons.fileCsv(), 
-                          onTap: () {
-                            ref.read(pdfServiceProvider).exportToCsv(transactions);
-                          },
-                          label: 'Export CSV',
-                        ),
-                    ],
-                  ),
+                  const Text('Transactions', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                  const SizedBox(height: 4),
+                  Text('Track all your expenses and income here.', 
+                    style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
                   const SizedBox(height: 24),
-                  _buildFilterBar(isWeb),
+                  _buildFilterRow(categoriesAsync.value ?? []),
                   const SizedBox(height: 24),
                   Expanded(
                     child: filtered.isEmpty
-                        ? const EmptyState(message: 'No transactions found')
+                        ? const EmptyState(message: 'No transactions found matching your filters')
                         : ListView.builder(
                             padding: const EdgeInsets.only(bottom: 100),
                             itemCount: sortedDates.length,
@@ -171,83 +192,95 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     );
   }
 
-  Widget _buildFilterBar(bool isWeb) {
+  Widget _buildFilterRow(List<CategoryType> categories) {
+    final uniqueCategories = categories.map((c) => c.name).toSet().toList();
+    uniqueCategories.sort();
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none, // Allows shadows or slight overflows to show
+      child: Row(
+        children: [
+          // 1. Type Dropdown
+          _buildDropdown(
+            value: _typeFilter,
+            icon: PhosphorIcons.funnel(),
+            items: const [
+              DropdownMenuItem(value: 'all', child: Text('All Types')),
+              DropdownMenuItem(value: 'expense', child: Text('Expenses')),
+              DropdownMenuItem(value: 'income', child: Text('Income')),
+            ],
+            onChanged: (val) => setState(() => _typeFilter = val!),
+          ),
+          const SizedBox(width: 8),
+          
+          // 2. Category Dropdown
+          _buildDropdown(
+            value: _categoryFilter,
+            icon: PhosphorIcons.tag(),
+            items: [
+              const DropdownMenuItem(value: 'all', child: Text('All Categories')),
+              ...uniqueCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))),
+            ],
+            onChanged: (val) => setState(() => _categoryFilter = val!),
+          ),
+          const SizedBox(width: 8),
+
+          // 3. Time Range Dropdown
+          _buildDropdown(
+            value: _timeRangeFilter,
+            icon: PhosphorIcons.calendar(),
+            items: [
+              const DropdownMenuItem(value: 'all', child: Text('All Time')),
+              const DropdownMenuItem(value: 'week', child: Text('This Week')),
+              const DropdownMenuItem(value: 'month', child: Text('This Month')),
+              const DropdownMenuItem(value: 'year', child: Text('This Year')),
+              DropdownMenuItem(value: 'custom', child: Text(_customDateRange == null ? 'Custom Range' : 'Selected Range')),
+            ],
+            onChanged: (val) async {
+              if (val == 'custom') {
+                await _pickDateRange();
+                if (_customDateRange != null) {
+                  setState(() => _timeRangeFilter = 'custom');
+                }
+              } else {
+                setState(() => _timeRangeFilter = val!);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDropdown<T>({
+    required T value,
+    required IconData icon,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> onChanged,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
-      child: isWeb 
-        ? Row(
-            children: [
-              _FilterChip(
-                label: 'All Activity', 
-                selected: _filter == 'all', 
-                onTap: () => setState(() => _filter = 'all'),
-                icon: PhosphorIcons.rows(),
-              ),
-              const SizedBox(width: 12),
-              _FilterChip(
-                label: 'Income Only', 
-                selected: _filter == 'income', 
-                onTap: () => setState(() => _filter = 'income'),
-                icon: PhosphorIcons.trendUp(),
-                activeColor: AppColors.income,
-              ),
-              const SizedBox(width: 12),
-              _FilterChip(
-                label: 'Expenses Only', 
-                selected: _filter == 'expense', 
-                onTap: () => setState(() => _filter = 'expense'),
-                icon: PhosphorIcons.trendDown(),
-                activeColor: AppColors.expense,
-              ),
-              const Spacer(),
-              _DateRangeSelector(
-                dateRange: _dateRange, 
-                onTap: _pickDateRange,
-                onClear: () => setState(() => _dateRange = null),
-              ),
-            ],
-          )
-        : Column(
-            children: [
-              Row(
-                children: [
-                  _FilterChip(
-                    label: 'All', 
-                    selected: _filter == 'all', 
-                    onTap: () => setState(() => _filter = 'all'),
-                    icon: PhosphorIcons.rows(),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Income', 
-                    selected: _filter == 'income', 
-                    onTap: () => setState(() => _filter = 'income'),
-                    icon: PhosphorIcons.trendUp(),
-                    activeColor: AppColors.income,
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Spent', 
-                    selected: _filter == 'expense', 
-                    onTap: () => setState(() => _filter = 'expense'),
-                    icon: PhosphorIcons.trendDown(),
-                    activeColor: AppColors.expense,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _DateRangeSelector(
-                dateRange: _dateRange, 
-                onTap: _pickDateRange,
-                onClear: () => setState(() => _dateRange = null),
-              ),
-            ],
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          icon: Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: Icon(PhosphorIcons.caretDown(), size: 12, color: AppColors.textMuted),
           ),
+          items: items,
+          onChanged: onChanged,
+          dropdownColor: AppColors.surface,
+          isDense: true, // Makes it more compact
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMain),
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
     );
   }
 
@@ -256,9 +289,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       context: context,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      initialDateRange: _dateRange,
+      initialDateRange: _customDateRange,
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: AppColors.primaryColor,
+            onPrimary: Colors.white,
+            surface: AppColors.surface,
+            onSurface: AppColors.textMain,
+          ),
+        ),
+        child: child!,
+      ),
     );
-    if (range != null) setState(() => _dateRange = range);
+    if (range != null) setState(() => _customDateRange = range);
   }
 }
 
