@@ -238,7 +238,7 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
                 
                 const SizedBox(height: 40),
                 const Text(
-                  'Powered by Razorpay & Adapty',
+                  'Secure & encrypted payments',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
                 ),
