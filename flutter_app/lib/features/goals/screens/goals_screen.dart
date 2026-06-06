@@ -19,6 +19,10 @@ enum GoalSort { date, targetAmount, savedAmount }
 final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -81,6 +85,11 @@ class GoalsScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const Text('Savings Goals', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                    const SizedBox(height: 4),
+                    Text('Plan targets, track progress, and stay on pace to reach your milestones.', 
+                      style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 24),
                     _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
                     const SizedBox(height: 32),
                     _buildSortToolbar(ref),
@@ -108,6 +117,9 @@ class GoalsScreen extends ConsumerWidget {
                         compact: false,
                         onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
                       )),
+                    const SizedBox(height: 24),
+                    if (RbacHelper.canCreateGoals(perms))
+                      _buildAddGoalButton(context, isWeb),
                     const SizedBox(height: 100),
                   ],
                 ),
@@ -116,13 +128,28 @@ class GoalsScreen extends ConsumerWidget {
           );
         },
       ),
-      floatingActionButton: (!isWeb && RbacHelper.canCreateGoals(perms))
-          ? FloatingActionButton(
-              onPressed: () => _showAddGoal(context),
-              backgroundColor: AppColors.primaryColor,
-              child: Icon(PhosphorIcons.plus(), color: Colors.white),
-            )
-          : null,
+    );
+  }
+
+  Widget _buildAddGoalButton(BuildContext context, bool isWeb) {
+    return Center(
+      child: Container(
+        width: double.infinity,
+        constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
+        child: ElevatedButton.icon(
+          onPressed: () => _showAddGoal(context),
+          icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
+          label: const Text('CREATE NEW GOAL', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primaryColor,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            elevation: 8,
+            shadowColor: AppColors.primaryColor.withOpacity(0.4),
+          ),
+        ),
+      ),
     );
   }
 

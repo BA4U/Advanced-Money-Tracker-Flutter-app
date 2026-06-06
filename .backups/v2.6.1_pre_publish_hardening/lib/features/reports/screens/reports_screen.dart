@@ -1,0 +1,1193 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:fl_chart/fl_chart.dart';
+import '../../../core/theme/colors.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../core/services/pdf_service.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/loading_widget.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../transactions/models/transaction.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../transactions/providers/category_provider.dart';
+import '../../transactions/models/category_type.dart';
+
+class ReportsFilter {
+  final String timeRange;
+  final String txType;
+  final String category;
+  final DateTimeRange? customRange;
+
+  ReportsFilter({
+    required this.timeRange,
+    required this.txType,
+    required this.category,
+    this.customRange,
+  });
+
+  ReportsFilter copyWith({
+    String? timeRange,
+    String? txType,
+    String? category,
+    DateTimeRange? customRange,
+  }) {
+    return ReportsFilter(
+      timeRange: timeRange ?? this.timeRange,
+      txType: txType ?? this.txType,
+      category: category ?? this.category,
+      customRange: customRange ?? this.customRange,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReportsFilter &&
+          runtimeType == other.runtimeType &&
+          timeRange == other.timeRange &&
+          txType == other.txType &&
+          category == other.category &&
+          customRange == other.customRange;
+
+  @override
+  int get hashCode => timeRange.hashCode ^ txType.hashCode ^ category.hashCode ^ customRange.hashCode;
+}
+
+final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
+  return ReportsFilter(
+    timeRange: 'This Month',
+    txType: 'All Transactions',
+    category: 'All Categories',
+  );
+});
+
+final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return ReportsData(
+    totalIncome: 0, totalExpense: 0, transactions: [], 
+    monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
+    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {}
+  );
+
+  final firestore = ref.read(firestoreServiceProvider);
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final filter = ref.watch(reportsFilterProvider);
+  
+  final snapshot = await firestore.transactions
+      .where('userId', isEqualTo: activeWorkspaceId)
+      .get();
+
+  var transactions = snapshot.docs
+      .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+      .toList();
+  
+  final now = DateTime.now();
+
+  DateTime? startDate;
+  DateTime? endDate;
+  if (filter.timeRange == 'This Week') {
+    startDate = now.subtract(Duration(days: now.weekday % 7));
+  } else if (filter.timeRange == 'This Month') {
+    startDate = DateTime(now.year, now.month, 1);
+  } else if (filter.timeRange == 'This Year') {
+    startDate = DateTime(now.year, 1, 1);
+  } else if (filter.timeRange == 'Custom' && filter.customRange != null) {
+    startDate = filter.customRange!.start;
+    endDate = filter.customRange!.end.add(const Duration(days: 1)); 
+  }
+
+  if (startDate != null) {
+    final startMs = startDate.millisecondsSinceEpoch;
+    transactions = transactions.where((t) => t.date >= startMs).toList();
+    if (endDate != null) {
+      final endMs = endDate.millisecondsSinceEpoch;
+      transactions = transactions.where((t) => t.date < endMs).toList();
+    }
+  }
+
+  if (filter.txType != 'All Transactions') {
+    final type = filter.txType.toLowerCase();
+    transactions = transactions.where((t) => t.type == type).toList();
+  }
+
+  if (filter.category != 'All Categories') {
+    transactions = transactions.where((t) => t.category == filter.category).toList();
+  }
+
+  transactions.sort((a, b) => b.date.compareTo(a.date));
+
+  double totalIncome = 0, totalExpense = 0;
+  for (final tx in transactions) {
+    if (tx.type == 'income') totalIncome += tx.amount;
+    else totalExpense += tx.amount;
+  }
+
+  final monthlyData = <String, double>{};
+  final monthlyIncome = <String, double>{};
+  final monthlyCategoryMap = <String, Map<String, double>>{}; 
+
+  for (final tx in transactions) {
+    final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
+    final key = '${date.year}-${date.month.toString().padLeft(2, '0')}';
+    if (tx.type == 'expense') {
+      monthlyData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+      monthlyCategoryMap.putIfAbsent(key, () => {});
+      monthlyCategoryMap[key]!.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    } else {
+      monthlyIncome.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    }
+  }
+
+  final dailyData = <String, double>{};
+  final dailyIncome = <String, double>{};
+  final dailyTxns = <String, List<Transaction>>{};
+
+  for (final tx in transactions) {
+    final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
+    final key = DateFormat('yyyy-MM-dd').format(date);
+    dailyTxns.putIfAbsent(key, () => []).add(tx);
+    if (tx.type == 'expense') {
+      dailyData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    } else {
+      dailyIncome.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    }
+  }
+
+  final categoryData = <String, double>{};
+  for (final tx in transactions.where((t) => t.type == 'expense')) {
+    categoryData.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+  }
+
+  return ReportsData(
+    totalIncome: totalIncome,
+    totalExpense: totalExpense,
+    transactions: transactions,
+    monthlyData: monthlyData,
+    monthlyIncome: monthlyIncome,
+    categoryData: categoryData,
+    dailyData: dailyData,
+    dailyIncome: dailyIncome,
+    monthlyCategoryMap: monthlyCategoryMap,
+    dailyTxns: dailyTxns,
+  );
+});
+
+class ReportsData {
+  final double totalIncome;
+  final double totalExpense;
+  final List<Transaction> transactions;
+  final Map<String, double> monthlyData;
+  final Map<String, double> monthlyIncome;
+  final Map<String, double> categoryData;
+  final Map<String, double> dailyData;
+  final Map<String, double> dailyIncome;
+  final Map<String, Map<String, double>> monthlyCategoryMap;
+  final Map<String, List<Transaction>> dailyTxns;
+
+  ReportsData({
+    required this.totalIncome,
+    required this.totalExpense,
+    required this.transactions,
+    required this.monthlyData,
+    required this.monthlyIncome,
+    required this.categoryData,
+    required this.dailyData,
+    required this.dailyIncome,
+    required this.monthlyCategoryMap,
+    required this.dailyTxns,
+  });
+
+  double get netSavings => totalIncome - totalExpense;
+}
+
+class ReportsScreen extends ConsumerStatefulWidget {
+  const ReportsScreen({super.key});
+
+  @override
+  ConsumerState<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends ConsumerState<ReportsScreen> {
+  int _viewIndex = 1; 
+  DateTime _calendarDate = DateTime.now();
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    if (user == null) return const LoadingWidget();
+
+    final reportsAsync = ref.watch(reportsProvider(user.uid));
+    final perms = ref.watch(workspacePermissionsProvider);
+    final filter = ref.watch(reportsFilterProvider);
+    final categoriesAsync = ref.watch(categoryTypesProvider);
+
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: SafeArea(
+        child: reportsAsync.when(
+          loading: () => const LoadingWidget(message: 'Analyzing your trends...'),
+          error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+          data: (data) => Column(
+            children: [
+              _buildHeader(context, data, perms),
+              _buildFilterRow(filter, categoriesAsync),
+              const SizedBox(height: 16),
+              _buildViewToggle(),
+              Expanded(
+                child: _viewIndex == 0 
+                    ? _CalendarReport(data: data, initialDate: _calendarDate, onDateChanged: (d) => setState(() => _calendarDate = d))
+                    : _TrendReport(data: data),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context, ReportsData data, perms) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Reports', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                Text('Your financial insights at a glance', 
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted.withOpacity(0.7)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (RbacHelper.canExportData(perms))
+            ElevatedButton.icon(
+              onPressed: () => _showExportModal(context, data),
+              icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
+              label: const Text('Export', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD60A),
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                minimumSize: const Size(0, 36),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showExportModal(BuildContext context, ReportsData data) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _ExportOptionsModal(data: data),
+    );
+  }
+
+  Widget _buildFilterRow(ReportsFilter filter, AsyncValue<List<CategoryType>> categoriesAsync) {
+    final List<String> categories = ['All Categories'];
+    categoriesAsync.whenData((types) {
+      categories.addAll(types.map((t) => t.name));
+    });
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border.withOpacity(0.1)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildFilterDropdown(
+                'Time Range', 
+                filter.timeRange == 'Custom' && filter.customRange != null
+                    ? '${DateFormat('MM/dd').format(filter.customRange!.start)} - ${DateFormat('MM/dd').format(filter.customRange!.end)}'
+                    : filter.timeRange, 
+                ['This Week', 'This Month', 'This Year', 'Custom'],
+                (v) async {
+                  if (v == 'Custom') {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      initialDateRange: filter.customRange,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now(),
+                      builder: (context, child) => Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.dark(
+                            primary: AppColors.primaryColor,
+                            onPrimary: Colors.white,
+                            surface: AppColors.surface,
+                            onSurface: AppColors.textMain,
+                          ),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      ref.read(reportsFilterProvider.notifier).state = filter.copyWith(timeRange: 'Custom', customRange: picked);
+                    }
+                  } else {
+                    ref.read(reportsFilterProvider.notifier).state = filter.copyWith(timeRange: v);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildFilterDropdown(
+                'Type', 
+                filter.txType, 
+                ['All Transactions', 'Income', 'Expense'],
+                (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(txType: v),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildFilterDropdown(
+                'Category', 
+                filter.category, 
+                categories,
+                (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(category: v),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilterDropdown(String label, String value, List<String> items, Function(String) onSelect) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textMuted, letterSpacing: 0.5)),
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: () {
+            if (items.contains('Custom')) {
+               _showFilterOptions(context, label, items, value, (v) => onSelect(v));
+            } else {
+               _showFilterOptions(context, label, items, value, (v) => onSelect(v));
+            }
+          },
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.bgDeep,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border.withOpacity(0.2)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: Text(value, style: const TextStyle(color: AppColors.textMain, fontSize: 10, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                Icon(PhosphorIcons.caretDown(), size: 10, color: AppColors.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showFilterOptions(BuildContext context, String title, List<String> items, String current, ValueChanged<String> onSelect) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Select $title', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+            const SizedBox(height: 16),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: items.map((item) {
+                  final isSelected = item == current;
+                  return ListTile(
+                    title: Text(item, style: TextStyle(
+                      color: isSelected ? AppColors.primaryColor : AppColors.textMain,
+                      fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
+                    )),
+                    trailing: isSelected ? Icon(PhosphorIcons.check(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 20) : null,
+                    onTap: () {
+                      Navigator.pop(context);
+                      onSelect(item);
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildViewToggle() {
+    return Container(
+      width: 180,
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: Row(
+        children: [
+          _ToggleBtn(
+            label: 'Calendar', 
+            isSelected: _viewIndex == 0, 
+            onTap: () => setState(() => _viewIndex = 0),
+          ),
+          _ToggleBtn(
+            label: 'Trends', 
+            isSelected: _viewIndex == 1, 
+            onTap: () => setState(() => _viewIndex = 1),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExportOptionsModal extends ConsumerStatefulWidget {
+  final ReportsData data;
+  const _ExportOptionsModal({required this.data});
+
+  @override
+  ConsumerState<_ExportOptionsModal> createState() => _ExportOptionsModalState();
+}
+
+class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
+  String _format = 'PDF';
+  String _range = 'Last 30 Days';
+  DateTimeRange? _customExportRange;
+  bool _includeProfile = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    final categoryTypes = ref.watch(categoryTypesProvider).value;
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Export Report', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+              IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+            ],
+          ),
+          const SizedBox(height: 24),
+          _buildOptionLabel('Select Format'),
+          _buildChipRow(['PDF', 'Excel', 'CSV'], _format, (v) => setState(() => _format = v)),
+          const SizedBox(height: 20),
+          _buildOptionLabel('Date Range'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ...['Last 7 Days', 'Last 30 Days', 'This Year'].map((item) => ChoiceChip(
+                label: Text(item, style: TextStyle(color: _range == item ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                selected: _range == item,
+                onSelected: (selected) {
+                  if (selected) setState(() => _range = item);
+                },
+                selectedColor: AppColors.primaryColor,
+                backgroundColor: AppColors.bgDeep,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                side: BorderSide(color: _range == item ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+              )).toList(),
+              ChoiceChip(
+                label: Text(_range.startsWith('Custom') ? _range : 'Custom Range', 
+                  style: TextStyle(color: _range.startsWith('Custom') ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                selected: _range.startsWith('Custom'),
+                onSelected: (selected) async {
+                  if (selected) {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now(),
+                      builder: (context, child) => Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.dark(
+                            primary: AppColors.primaryColor,
+                            onPrimary: Colors.white,
+                            surface: AppColors.surface,
+                            onSurface: AppColors.textMain,
+                          ),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      setState(() => _range = 'Custom (${DateFormat('MM/dd').format(picked.start)} - ${DateFormat('MM/dd').format(picked.end)})');
+                      // We'll use these dates in _filterTransactions below
+                      _customExportRange = picked;
+                    }
+                  }
+                },
+                selectedColor: AppColors.primaryColor,
+                backgroundColor: AppColors.bgDeep,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                side: BorderSide(color: _range.startsWith('Custom') ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Include My Details', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 14)),
+            subtitle: const Text('Name and Email only', style: TextStyle(fontSize: 11)),
+            value: _includeProfile,
+            onChanged: (v) => setState(() => _includeProfile = v),
+            activeColor: AppColors.primaryColor,
+          ),
+          const SizedBox(height: 32),
+          ElevatedButton(
+            onPressed: () {
+              final currentFilter = ref.read(reportsFilterProvider);
+              final List<Transaction> filtered = _filterTransactions();
+              final profileInfo = _includeProfile ? {
+                'name': user?.displayName ?? 'Anonymous',
+                'email': user?.email ?? 'N/A',
+              } : null;
+
+              final exportService = ref.read(exportServiceProvider);
+              final reportTitle = currentFilter.timeRange == 'Custom' && currentFilter.customRange != null
+                  ? 'Financial Report (${DateFormat('MMM dd').format(currentFilter.customRange!.start)} - ${DateFormat('MMM dd').format(currentFilter.customRange!.end)})'
+                  : 'Financial Report ($_range)';
+
+              if (_format == 'PDF') {
+                exportService.generateTransactionsReport(
+                  filtered, 
+                  reportTitle,
+                  profileInfo: profileInfo,
+                  categoryTypes: categoryTypes,
+                );
+              } else if (_format == 'Excel') {
+                exportService.exportToExcel(filtered);
+              } else {
+                exportService.exportToCsv(filtered);
+              }
+              Navigator.pop(context);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryColor,
+              minimumSize: const Size(double.infinity, 56),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            ),
+            child: Text('Download $_format', style: const TextStyle(fontWeight: FontWeight.w900)),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptionLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+    );
+  }
+
+  Widget _buildChipRow(List<String> items, String current, ValueChanged<String> onSelected) {
+    return Wrap(
+      spacing: 8,
+      children: items.map((item) => ChoiceChip(
+        label: Text(item, style: TextStyle(color: current == item ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+        selected: current == item,
+        onSelected: (selected) {
+          if (selected) onSelected(item);
+        },
+        selectedColor: AppColors.primaryColor,
+        backgroundColor: AppColors.bgDeep,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        side: BorderSide(color: current == item ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+      )).toList(),
+    );
+  }
+
+  List<Transaction> _filterTransactions() {
+    final now = DateTime.now();
+    DateTime threshold;
+    DateTime? endThreshold;
+
+    if (_range.startsWith('Custom') && _customExportRange != null) {
+      threshold = _customExportRange!.start;
+      endThreshold = _customExportRange!.end.add(const Duration(days: 1));
+    } else if (_range == 'Last 7 Days') {
+      threshold = now.subtract(const Duration(days: 7));
+    } else if (_range == 'Last 30 Days') {
+      threshold = now.subtract(const Duration(days: 30));
+    } else {
+      threshold = DateTime(now.year, 1, 1);
+    }
+
+    return widget.data.transactions.where((t) {
+      final date = DateTime.fromMillisecondsSinceEpoch(t.date);
+      bool isAfter = date.isAfter(threshold);
+      bool isBefore = endThreshold == null || date.isBefore(endThreshold);
+      return isAfter && isBefore;
+    }).toList();
+  }
+}
+
+class _ToggleBtn extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+  const _ToggleBtn({required this.label, required this.isSelected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.primaryColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Center(
+            child: Text(label, style: TextStyle(
+              color: isSelected ? Colors.white : AppColors.textMuted,
+              fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+              fontSize: 12,
+            )),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrendReport extends ConsumerStatefulWidget {
+  final ReportsData data;
+  const _TrendReport({required this.data});
+
+  @override
+  ConsumerState<_TrendReport> createState() => _TrendReportState();
+}
+
+class _TrendReportState extends ConsumerState<_TrendReport> {
+  String _chartType = 'Line';
+
+  @override
+  Widget build(BuildContext context) {
+    final categoryTypes = ref.watch(categoryTypesProvider).value ?? [];
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        _buildSummaryRow(),
+        const SizedBox(height: 24),
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: AppColors.border.withOpacity(0.1)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(PhosphorIcons.chartBar(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 20),
+                  const SizedBox(width: 12),
+                  const Text('Spending Analysis', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                  const Spacer(),
+                  _buildChartToggle(),
+                ],
+              ),
+              const SizedBox(height: 32),
+              _chartType == 'Line' ? _buildLineChart() : _buildStackedBarChart(categoryTypes),
+              if (_chartType == 'Bar') ...[
+                const SizedBox(height: 24),
+                _buildLegend(categoryTypes),
+              ]
+            ],
+          ),
+        ),
+        const SizedBox(height: 40),
+      ],
+    );
+  }
+
+  Widget _buildSummaryRow() {
+    return Row(
+      children: [
+        _SmallSummaryCard(label: 'INCOME', value: widget.data.totalIncome, color: AppColors.income),
+        const SizedBox(width: 12),
+        _SmallSummaryCard(label: 'SPENDS', value: widget.data.totalExpense, color: AppColors.expense),
+        const SizedBox(width: 12),
+        _SmallSummaryCard(label: 'SAVINGS', value: widget.data.netSavings, color: AppColors.success),
+      ],
+    );
+  }
+
+  Widget _buildChartToggle() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: AppColors.bgDeep, borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        children: [
+          _buildToggleOption('Line'),
+          _buildToggleOption('Bar'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToggleOption(String label) {
+    final isSelected = _chartType == label;
+    return GestureDetector(
+      onTap: () => setState(() => _chartType = label),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(color: isSelected ? AppColors.surface : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+        child: Text(label, style: TextStyle(color: isSelected ? AppColors.textMain : AppColors.textMuted, fontWeight: FontWeight.w900, fontSize: 11)),
+      ),
+    );
+  }
+
+  Widget _buildLineChart() {
+    final sortedKeys = widget.data.dailyData.keys.toList()..sort();
+    if (sortedKeys.isEmpty) return const SizedBox(height: 200, child: Center(child: Text('No trends available')));
+
+    final chartData = sortedKeys.map((k) => _ChartPoint(
+      y: widget.data.dailyData[k] ?? 0,
+      label: k.substring(8),
+      fullDate: k
+    )).toList();
+
+    final maxY = chartData.map((e) => e.y).reduce((a, b) => a > b ? a : b) * 1.2;
+
+    return SizedBox(
+      height: 220,
+      child: LineChart(
+        LineChartData(
+          gridData: const FlGridData(show: false),
+          titlesData: FlTitlesData(
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                interval: maxY > 0 ? maxY / 3 : 100,
+                reservedSize: 40,
+                getTitlesWidget: (v, m) => Text(Formatters.compactCurrency(v), style: const TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.bold)),
+              ),
+            ),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                interval: (chartData.length / 5).clamp(1, 100).toDouble(),
+                getTitlesWidget: (v, m) {
+                  int idx = v.toInt();
+                  if (idx >= 0 && idx < chartData.length) {
+                    return Padding(padding: const EdgeInsets.only(top: 8), child: Text(chartData[idx].label, style: const TextStyle(color: AppColors.textMuted, fontSize: 9)));
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+          borderData: FlBorderData(show: false),
+          lineBarsData: [
+            LineChartBarData(
+              spots: chartData.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.y)).toList(),
+              isCurved: true,
+              color: AppColors.primaryColor,
+              barWidth: 3,
+              dotData: const FlDotData(show: false),
+              belowBarData: BarAreaData(show: true, color: AppColors.primaryColor.withOpacity(0.1)),
+            ),
+          ],
+          lineTouchData: LineTouchData(
+            touchCallback: (event, response) {
+              if (event is FlTapUpEvent && response?.lineBarSpots != null) {
+                final date = chartData[response!.lineBarSpots!.first.spotIndex].fullDate;
+                _showDayDetails(date);
+              }
+            },
+            touchTooltipData: LineTouchTooltipData(
+              getTooltipColor: (_) => AppColors.surface,
+              getTooltipItems: (spots) => spots.map((s) => LineTooltipItem(Formatters.currency(s.y), const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold))).toList(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStackedBarChart(List<CategoryType> catTypes) {
+    final sortedMonths = widget.data.monthlyCategoryMap.keys.toList()..sort();
+    if (sortedMonths.isEmpty) return const SizedBox(height: 200, child: Center(child: Text('Add transactions to see analysis')));
+
+    return SizedBox(
+      height: 250,
+      child: BarChart(
+        BarChartData(
+          alignment: BarChartAlignment.spaceAround,
+          maxY: widget.data.monthlyData.values.isEmpty ? 100 : widget.data.monthlyData.values.reduce((a, b) => a > b ? a : b) * 1.2,
+          barTouchData: BarTouchData(
+            touchCallback: (event, response) {
+              if (event is FlTapUpEvent && response?.spot != null) {
+                final monthKey = sortedMonths[response!.spot!.touchedBarGroupIndex];
+                 _showMonthDetails(monthKey);
+              }
+            },
+            touchTooltipData: BarTouchTooltipData(
+              getTooltipColor: (_) => AppColors.surface,
+              getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                final month = sortedMonths[groupIndex];
+                final monthName = _getMonthName(month.split('-')[1]);
+                final year = month.split('-')[0];
+                return BarTooltipItem('$monthName $year\n${Formatters.currency(rod.toY)}', const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold));
+              }
+            ),
+          ),
+          titlesData: FlTitlesData(
+            show: true,
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                getTitlesWidget: (v, m) {
+                  int idx = v.toInt();
+                  if (idx >= 0 && idx < sortedMonths.length) {
+                    final month = sortedMonths[idx].split('-')[1];
+                    return Padding(padding: const EdgeInsets.only(top: 8), child: Text(_getMonthName(month), style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.bold)));
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+            leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          ),
+          borderData: FlBorderData(show: false),
+          gridData: const FlGridData(show: false),
+          barGroups: sortedMonths.asMap().entries.map((e) {
+            final monthKey = e.value;
+            final catMap = widget.data.monthlyCategoryMap[monthKey] ?? {};
+            
+            double currentY = 0;
+            final List<BarChartRodStackItem> stacks = [];
+            
+            catMap.forEach((cat, amt) {
+              final color = _getCatColor(cat, catTypes);
+              stacks.add(BarChartRodStackItem(currentY, currentY + amt, color));
+              currentY += amt;
+            });
+
+            return BarChartGroupData(
+              x: e.key,
+              barRods: [
+                BarChartRodData(
+                  toY: currentY,
+                  width: 16,
+                  borderRadius: BorderRadius.circular(4),
+                  rodStackItems: stacks,
+                )
+              ],
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLegend(List<CategoryType> catTypes) {
+    final activeCats = widget.data.categoryData.keys.toList();
+    return Wrap(
+      spacing: 16,
+      runSpacing: 8,
+      children: activeCats.map((cat) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: _getCatColor(cat, catTypes), shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(cat, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600)),
+        ],
+      )).toList(),
+    );
+  }
+
+  Color _getCatColor(String name, List<CategoryType> types) {
+    final type = types.firstWhere((t) => t.name == name, orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense'));
+    try {
+      return Color(int.parse(type.color.replaceAll('#', '0xFF')));
+    } catch (_) {
+      return AppColors.primaryColor;
+    }
+  }
+
+  String _getMonthName(String m) {
+    const names = {'01':'Jan', '02':'Feb', '03':'Mar', '04':'Apr', '05':'May', '06':'Jun', '07':'Jul', '08':'Aug', '09':'Sep', '10':'Oct', '11':'Nov', '12':'Dec'};
+    return names[m] ?? m;
+  }
+
+  void _showDayDetails(String date) {
+    final txns = widget.data.dailyTxns[date] ?? [];
+    if (txns.isEmpty) return;
+    _showTxModal(DateFormat('MMM dd, yyyy').format(DateTime.parse(date)), txns);
+  }
+
+  void _showMonthDetails(String monthKey) {
+    final txns = widget.data.transactions.where((t) {
+      final d = DateTime.fromMillisecondsSinceEpoch(t.date);
+      return '${d.year}-${d.month.toString().padLeft(2, '0')}' == monthKey;
+    }).toList();
+    _showTxModal(DateFormat('MMMM yyyy').format(DateTime.parse('$monthKey-01')), txns);
+  }
+
+  void _showTxModal(String title, List<Transaction> txns) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Flexible(child: ListView.builder(shrinkWrap: true, itemCount: txns.length, itemBuilder: (context, idx) => _TransactionItem(tx: txns[idx]))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CalendarReport extends StatelessWidget {
+  final ReportsData data;
+  final DateTime initialDate;
+  final ValueChanged<DateTime> onDateChanged;
+
+  const _CalendarReport({required this.data, required this.initialDate, required this.onDateChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final firstDay = DateTime(initialDate.year, initialDate.month, 1);
+    final lastDay = DateTime(initialDate.year, initialDate.month + 1, 0);
+    final prevMonthLastDay = DateTime(initialDate.year, initialDate.month, 0);
+    
+    final startingWeekday = firstDay.weekday % 7; 
+    final List<DateTime> calendarDays = [];
+    for (int i = startingWeekday - 1; i >= 0; i--) calendarDays.add(DateTime(prevMonthLastDay.year, prevMonthLastDay.month, prevMonthLastDay.day - i));
+    for (int i = 1; i <= lastDay.day; i++) calendarDays.add(DateTime(initialDate.year, initialDate.month, i));
+    final remaining = 42 - calendarDays.length;
+    for (int i = 1; i <= remaining; i++) calendarDays.add(DateTime(initialDate.year, initialDate.month + 1, i));
+
+    return Column(
+      children: [
+        _buildCalendarHeader(),
+        _buildWeekdayHeader(),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.all(8),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, childAspectRatio: 0.75, mainAxisSpacing: 4, crossAxisSpacing: 4),
+            itemCount: 42,
+            itemBuilder: (context, index) {
+              final day = calendarDays[index];
+              final isCurrentMonth = day.month == initialDate.month;
+              final dayKey = DateFormat('yyyy-MM-dd').format(day);
+              final dayTxns = data.dailyTxns[dayKey] ?? [];
+
+              double dInc = 0, dExp = 0;
+              for (final tx in dayTxns) { if (tx.type == 'income') dInc += tx.amount; else dExp += tx.amount; }
+
+              return InkWell(
+                onTap: dayTxns.isEmpty ? null : () => _showDayBreakdown(context, day, dayTxns),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  decoration: BoxDecoration(color: isCurrentMonth ? AppColors.surface : AppColors.bgDeep.withOpacity(0.5), borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.border.withOpacity(0.1))),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 4),
+                      Text('${day.day}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isCurrentMonth ? AppColors.textMain : AppColors.textMuted)),
+                      const Spacer(),
+                      if (dInc > 0) _MiniTag(label: '+${Formatters.compactCurrency(dInc)}', color: AppColors.income),
+                      if (dExp > 0) _MiniTag(label: '-${Formatters.compactCurrency(dExp)}', color: AppColors.expense),
+                      const SizedBox(height: 2),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCalendarHeader() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(icon: Icon(PhosphorIcons.caretLeft()), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month - 1))),
+          Text(DateFormat('MMMM yyyy').format(initialDate), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+          IconButton(icon: Icon(PhosphorIcons.caretRight()), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month + 1))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWeekdayHeader() {
+    return Row(children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => Expanded(child: Center(child: Text(d, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textMuted))))).toList());
+  }
+
+  void _showDayBreakdown(BuildContext context, DateTime day, List<Transaction> txns) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(24),
+        decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(DateFormat('EEEE, MMM dd').format(day), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+            const SizedBox(height: 16),
+            Flexible(child: ListView.builder(shrinkWrap: true, itemCount: txns.length, itemBuilder: (context, idx) => _TransactionItem(tx: txns[idx]))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniTag extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _MiniTag({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+      decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(2)),
+      child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 7, color: color, fontWeight: FontWeight.w900)),
+    );
+  }
+}
+
+class _SmallSummaryCard extends StatelessWidget {
+  final String label;
+  final double value;
+  final Color color;
+  const _SmallSummaryCard({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border.withOpacity(0.1))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+            const SizedBox(height: 4),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w900))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChartPoint {
+  final double y;
+  final String label;
+  final String fullDate;
+  _ChartPoint({required this.y, required this.label, required this.fullDate});
+}
+
+class _TransactionItem extends StatelessWidget {
+  final Transaction tx;
+  const _TransactionItem({required this.tx});
+
+  @override
+  Widget build(BuildContext context) {
+    final isInc = tx.type == 'income';
+    final col = isInc ? AppColors.income : AppColors.expense;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: AppColors.bgDeep, borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: col.withOpacity(0.1), shape: BoxShape.circle),
+            child: Icon(isInc ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown(), color: col, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tx.note.isNotEmpty ? tx.note : tx.category, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(tx.category, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+          ])),
+          const SizedBox(width: 8),
+          Text('${isInc ? '+' : '-'}${Formatters.compactCurrency(tx.amount)}', style: TextStyle(fontWeight: FontWeight.w900, color: col, fontSize: 13)),
+        ],
+      ),
+    );
+  }
+}

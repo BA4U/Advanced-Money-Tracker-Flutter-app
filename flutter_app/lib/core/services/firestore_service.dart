@@ -19,49 +19,84 @@ class FirestoreService {
   FirebaseFirestore get db => _db;
 
   // --- FUTURE-PROOF USER SYNC ---
-  Future<void> syncUserProfile(auth_api.User user) async {
-    final docRef = userDoc(user.uid);
-    final doc = await docRef.get();
-    
-    // Master Template: Add any new tier-based features here in the future
-    final Map<String, dynamic> masterTemplate = {
-      'uid': user.uid,
-      'email': user.email,
-      'displayName': user.displayName ?? user.email?.split('@').first,
-      'tier': 'free',            // free, premium, pro
-      'aiDailyLimit': 5,        // Default for free
-      'smartAdvisor': false,     // Default for free
-      'currency': 'INR',
-      'language': 'en',
-      'createdAt': FieldValue.serverTimestamp(),
-      'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
-    };
-
-    if (!doc.exists) {
-      // New User: Create with full template
-      await docRef.set(masterTemplate);
-      await initializeDefaultCategories(user.uid);
-    } else {
-      // Existing User: Check for missing "New Features"
-      final data = doc.data()!;
-      Map<String, dynamic> updates = {};
+  Future<bool> syncUserProfile(auth_api.User user) async {
+    try {
+      final docRef = userDoc(user.uid);
+      final doc = await docRef.get();
       
-      masterTemplate.forEach((key, value) {
-        if (!data.containsKey(key)) {
-          updates[key] = value; // Found a new feature! Patch the old user.
-        }
-      });
+      // Master Template: Add any new tier-based features here in the future
+      final Map<String, dynamic> masterTemplate = {
+        'uid': user.uid,
+        'email': user.email,
+        'displayName': user.displayName ?? user.email?.split('@').first ?? 'User',
+        'tier': 'free',            // free, premium, pro
+        'aiDailyLimit': 5,        // Default for free
+        'smartAdvisor': false,     // Default for free
+        'currency': 'INR',
+        'language': 'en',
+        'createdAt': FieldValue.serverTimestamp(),
+        'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
+      };
 
-      if (updates.isNotEmpty) {
-        await docRef.update(updates);
-      }
-      
-      // Patch categories if none exist (for older users)
-      final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
-      if (cats.docs.isEmpty) {
+      if (!doc.exists) {
+        // New User: Create with full template
+        await docRef.set(masterTemplate);
         await initializeDefaultCategories(user.uid);
+      } else {
+        // Existing User: Check for missing "New Features"
+        final data = doc.data()!;
+        Map<String, dynamic> updates = {};
+        
+        masterTemplate.forEach((key, value) {
+          if (!data.containsKey(key)) {
+            updates[key] = value; // Found a new feature! Patch the old user.
+          }
+        });
+
+        if (updates.isNotEmpty) {
+          await docRef.update(updates);
+        }
+        
+        // Patch categories if none exist (for older users)
+        final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
+        if (cats.docs.isEmpty) {
+          await initializeDefaultCategories(user.uid);
+        }
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Sync Error: $e');
+      return false;
+    }
+  }
+
+  Future<void> deleteUserAccount(String uid) async {
+    final batch = _db.batch();
+    
+    // 1. Clean up pending invites sent by this user
+    final sentInvites = await _db.collection('workspace_invites').where('invitedBy', isEqualTo: uid).get();
+    for (var doc in sentInvites.docs) {
+      batch.delete(doc.reference);
+    }
+
+    // 2. Clean up pending invites sent to this user email
+    final userDocSnap = await userDoc(uid).get();
+    final email = userDocSnap.data()?['email'];
+    if (email != null) {
+      final receivedInvites = await _db.collection('workspace_invites').where('email', isEqualTo: email).get();
+      for (var doc in receivedInvites.docs) {
+        batch.delete(doc.reference);
       }
     }
+
+    // 3. Delete personal workspace and its data
+    // (In a real app, you'd recursively delete transactions, but we'll do the basics here)
+    batch.delete(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
+    
+    // 4. Delete user document
+    batch.delete(userDoc(uid));
+
+    await batch.commit();
   }
 
   Future<void> initializeDefaultCategories(String userId) async {

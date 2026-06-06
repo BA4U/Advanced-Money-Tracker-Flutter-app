@@ -24,6 +24,10 @@ final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
 
 // Streams for each component
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   return ref.read(firestoreServiceProvider).transactions
       .where('userId', isEqualTo: workspaceId)
       .snapshots()
@@ -33,6 +37,10 @@ final transactionsStreamProvider = StreamProvider.family<List<Transaction>, Stri
 });
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   return ref.read(firestoreServiceProvider).userGoals(workspaceId)
       .snapshots()
       .map((snap) => snap.docs
@@ -41,6 +49,10 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, work
 });
 
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   return ref.read(firestoreServiceProvider).userDoc(userId)
       .snapshots()
       .map((doc) => doc.data() ?? {});
@@ -64,6 +76,10 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   return ref.read(firestoreServiceProvider).recurring
       .where('userId', isEqualTo: workspaceId)
       .snapshots()
@@ -82,17 +98,16 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final userAsync = ref.watch(userProfileStreamProvider(userId));
   final recAsync = ref.watch(recurringStreamProvider(activeWorkspaceId));
 
+  if (txAsync.hasError) return AsyncValue.error('Transactions: ${txAsync.error}', txAsync.stackTrace!);
+  if (goalsAsync.hasError) return AsyncValue.error('Goals: ${goalsAsync.error}', goalsAsync.stackTrace!);
+  if (userAsync.hasError) return AsyncValue.error('Profile: ${userAsync.error}', userAsync.stackTrace!);
+  if (recAsync.hasError) return AsyncValue.error('Recurring: ${recAsync.error}', recAsync.stackTrace!);
+
   // COMPACT WEB OPTIMIZATION: Provide immediate empty state if first-load is slow
-  // This prevents the screen from hanging on a white/loading page.
   final transactions = txAsync.value ?? [];
   final goals = goalsAsync.value ?? [];
   final userData = userAsync.value ?? {};
   final recurring = recAsync.value ?? [];
-
-  if (txAsync.hasError) return AsyncValue.error(txAsync.error!, txAsync.stackTrace!);
-  if (goalsAsync.hasError) return AsyncValue.error(goalsAsync.error!, goalsAsync.stackTrace!);
-  if (userAsync.hasError) return AsyncValue.error(userAsync.value!, StackTrace.current); // fix error handling
-  if (recAsync.hasError) return AsyncValue.error(recAsync.error!, recAsync.stackTrace!);
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
@@ -195,7 +210,34 @@ class DashboardScreen extends ConsumerWidget {
 
     return dataAsync.maybeWhen(
       data: (data) => _DashboardView(data: data),
-      error: (e, stack) => Center(child: Text('Error: $e')),
+      error: (e, stack) => Scaffold(
+        backgroundColor: AppColors.bgDeep,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
+                const SizedBox(height: 24),
+                const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                Text('$e', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: Colors.white),
+                  child: const Text('Retry'),
+                ),
+                TextButton(
+                  onPressed: () => ref.read(authServiceProvider).signOut(),
+                  child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
       orElse: () => _DashboardView(data: DashboardData(
         name: user.displayName ?? 'User',
         totalIncome: 0,
@@ -715,6 +757,24 @@ class _TransactionItem extends StatelessWidget {
   final VoidCallback? onTap;
   const _TransactionItem({required this.tx, required this.currency, this.onTap});
 
+  IconData _getIcon(String? iconName, bool isIncome) {
+    switch (iconName) {
+      case 'money': return PhosphorIcons.money();
+      case 'briefcase': return PhosphorIcons.briefcase();
+      case 'bag': return PhosphorIcons.bag();
+      case 'gameController': return PhosphorIcons.gameController();
+      case 'piggyBank': return PhosphorIcons.piggyBank();
+      case 'chartLineUp': return PhosphorIcons.chartLineUp();
+      case 'pizza': return PhosphorIcons.pizza();
+      case 'car': return PhosphorIcons.car();
+      case 'house': return PhosphorIcons.house();
+      case 'lightning': return PhosphorIcons.lightning();
+      case 'heart': return PhosphorIcons.heart();
+      case 'tag': return PhosphorIcons.tag();
+      default: return isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isIncome = tx.type == 'income';
@@ -723,43 +783,62 @@ class _TransactionItem extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: Colors.transparent,
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
             ),
             child: Row(
               children: [
                 Container(
-                  width: 48, height: 48,
+                  width: 54, height: 54,
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Icon(
-                    isIncome ? PhosphorIcons.trendUp() : PhosphorIcons.trendDown(),
+                    _getIcon(tx.icon, isIncome),
                     color: color,
-                    size: 22,
+                    size: 26,
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 20),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textMain)),
-                      const SizedBox(height: 2),
-                      Text(tx.category, style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: AppColors.bgDeep,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(tx.category,
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w700)),
+                          ),
+                          Text(Formatters.dateShort(tx.date),
+                              style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                        ],
+                      ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 20),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -767,9 +846,8 @@ class _TransactionItem extends StatelessWidget {
                       style: TextStyle(
                         color: color,
                         fontWeight: FontWeight.w900,
-                        fontSize: 17,
+                        fontSize: 18,
                       )),
-                    Text(_formatDate(tx.date), style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                   ],
                 ),
               ],
@@ -778,14 +856,5 @@ class _TransactionItem extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _formatDate(int timestamp) {
-    final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
-    final now = DateTime.now();
-    if (date.day == now.day && date.month == now.month && date.year == now.year) {
-      return 'Today';
-    }
-    return '${date.day}/${date.month}';
   }
 }

@@ -19,6 +19,10 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 
 final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -35,6 +39,10 @@ final transactionsProvider = StreamProvider.family<List<Transaction>, String>((r
 });
 
 final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return 'INR';
+
   final firestore = ref.read(firestoreServiceProvider);
   final doc = await firestore.userDoc(userId).get();
   if (doc.exists) {

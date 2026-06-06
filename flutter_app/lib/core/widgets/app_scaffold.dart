@@ -15,6 +15,7 @@ import '../../features/workspace_v2/providers/permissions_provider.dart';
 import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
 import '../../core/services/firestore_service.dart';
+import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 
 class AppScaffold extends ConsumerStatefulWidget {
@@ -27,22 +28,18 @@ class AppScaffold extends ConsumerStatefulWidget {
 
 class _AppScaffoldState extends ConsumerState<AppScaffold> {
   @override
-  void initState() {
-    super.initState();
-    _initUser();
-  }
-
-  void _initUser() {
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final user = ref.read(currentUserProvider);
-      if (user != null) {
-        await ref.read(firestoreServiceProvider).syncUserProfile(user);
-      }
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
+    // Watch the global user sync status
+    final syncStatus = ref.watch(userSyncProvider);
+    final user = ref.watch(currentUserProvider);
+    final isOffline = ref.watch(isOfflineProvider).value ?? false;
+
+    // If logged in but sync not finished, show the professional loading screen.
+    // This prevents "Permission Denied" errors from providers.
+    if (user != null && syncStatus.value != true) {
+      return _buildSyncingScreen(syncStatus.error);
+    }
+
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
     final isDesktop = size.width > 1200;
@@ -76,6 +73,74 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         ),
       ),
       bottomNavigationBar: isMobile ? _BottomNav(location: location) : null,
+    );
+  }
+
+  Widget _buildSyncingScreen(Object? error) {
+    final hasError = error != null;
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (!hasError)
+                Container(
+                  width: 80, height: 80,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryColor.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const CircularProgressIndicator(
+                    color: AppColors.primaryColor,
+                    strokeWidth: 3,
+                  ),
+                )
+              else
+                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
+              
+              const SizedBox(height: 24),
+              Text(
+                hasError ? 'Sync Failed' : 'Initializing Tracker...',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                hasError ? 'Error: $error' : 'Setting up your secure environment',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              if (hasError) ...[
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => ref.invalidate(userSyncProvider),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.surface,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text('Try Again'),
+                ),
+                TextButton(
+                  onPressed: () => ref.read(authServiceProvider).signOut(),
+                  child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -238,7 +303,30 @@ class _Sidebar extends ConsumerWidget {
             child: Column(
               children: [
                 InkWell(
-                  onTap: () async => await ref.read(authServiceProvider).signOut(),
+                  onTap: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        backgroundColor: AppColors.surface,
+                        title: const Text('Log Out?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                        content: const Text('Are you sure you want to log out? You will need to sign in again to access your data.', 
+                          style: TextStyle(color: AppColors.textMuted)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, true), 
+                            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                            child: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.bold))
+                          ),
+                        ],
+                      ),
+                    );
+
+                    if (confirmed == true) {
+                      await ref.read(authServiceProvider).signOut();
+                    }
+                  },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -292,6 +380,8 @@ class _TopBar extends ConsumerWidget {
           ],
           Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain))),
           const SizedBox(width: 16),
+          _OfflineIndicator(),
+          const SizedBox(width: 16),
           const _NotificationBell(),
           const SizedBox(width: 16),
           const _ActivityButton(),
@@ -305,6 +395,37 @@ class _TopBar extends ConsumerWidget {
     final name = route.split('/').last.replaceAll('-', ' ').split('?').first;
     if (name.isEmpty) return 'Dashboard';
     return name[0].toUpperCase() + name.substring(1);
+  }
+}
+
+class _OfflineIndicator extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isOffline = ref.watch(isOfflineProvider).value ?? false;
+    if (!isOffline) return const SizedBox.shrink();
+
+    return Tooltip(
+      message: 'Working Offline - Data will sync when connected',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.warning.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.warning.withOpacity(0.3)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold), color: AppColors.warning, size: 14),
+            const SizedBox(width: 6),
+            const Text(
+              'OFFLINE',
+              style: TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
