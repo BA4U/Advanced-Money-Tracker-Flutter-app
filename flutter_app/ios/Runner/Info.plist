@@ -53,5 +53,11 @@
 	<string>This app uses speech recognition to convert your voice into transaction data.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>This app needs access to your photo library to pick receipt images.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tez</string>
+		<string>phonepe</string>
+		<string>paytm</string>
+	</array>
 </dict>
 </plist>

@@ -162,6 +162,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           final goalCategories = allCategories
               .where((c) => c.transactionType == 'goal')
               .map((c) => c.name)
+              .toSet() // Remove duplicates
               .toList();
           
           if (goalCategories.isEmpty) {
@@ -169,7 +170,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           }
 
           if (!goalCategories.contains(_category)) {
-            _category = goalCategories.first;
+            goalCategories.add(_category);
           }
 
           return SingleChildScrollView(
