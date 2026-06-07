@@ -586,51 +586,115 @@ class _ProfileTab extends ConsumerWidget {
     final user = auth.currentUser;
     if (user == null) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Delete Account Permanently?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.danger)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('This action is irreversible. All your data including transactions, budgets, goals, and workspaces will be deleted forever.', 
-              style: TextStyle(color: AppColors.textMuted)),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.danger.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Row(
-                children: [
-                  Icon(PhosphorIcons.warning(), color: AppColors.danger, size: 20),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text('You may be asked to sign in again to confirm this sensitive action.', 
-                      style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
+    final workspaceState = ref.read(workspaceProvider);
+    final userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+    final userData = userDoc.data() ?? {};
+    final displayName = userData['displayName'] as String? ?? user.displayName ?? 'User';
+
+    // 1. Strict Workspace & Association Check
+    final ownedShared = workspaceState.workspaces.where((ws) => 
+      ws.ownerId == user.uid && !ws.isPersonal && ws.members.length > 1
+    ).toList();
+    
+    final memberOfOthers = workspaceState.workspaces.where((ws) => 
+      ws.ownerId != user.uid
+    ).toList();
+
+    if (ownedShared.isNotEmpty || memberOfOthers.isNotEmpty) {
+      if (context.mounted) {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            backgroundColor: AppColors.surface,
+            title: const Text('Account Deletion Blocked', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.warning)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('To protect shared data, you must remove all workspace associations before you can delete your account:', 
+                  style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 16),
+                if (ownedShared.isNotEmpty) ...[
+                  Text('Shared Workspaces you OWN:', style: TextStyle(color: AppColors.primaryColor, fontSize: 11, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  ...ownedShared.map((ws) => Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 4),
+                    child: Text('• \${ws.name} (\${ws.members.length - 1} other members)', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                  )),
+                  const SizedBox(height: 8),
+                  const Text('Action: Remove all members or delete these workspaces in the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
                 ],
+                if (memberOfOthers.isNotEmpty) ...[
+                  Text('Workspaces you have JOINED:', style: TextStyle(color: AppColors.primaryColor, fontSize: 11, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  ...memberOfOthers.map((ws) => Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 4),
+                    child: Text('• \${ws.name}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                  )),
+                  const SizedBox(height: 8),
+                  const Text('Action: You must "Leave" these workspaces first from the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
+                ],
+              ],
+            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Got it')),
+            ],
+          ),
+        );
+      }
+      return;
+    }
+
+    // 2. Name Confirmation Dialog
+    final confirmController = TextEditingController();
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Confirm Account Deletion', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.danger)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('This is permanent. All your transactions and goals will be lost. To confirm, please type your name: "$displayName"', 
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: confirmController,
+                onChanged: (v) => setModalState(() {}),
+                style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold),
+                decoration: InputDecoration(
+                  hintText: 'Enter name here',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: AppColors.bgDeep.withOpacity(0.5),
+                ),
               ),
+            ],
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: confirmController.text.trim() == displayName.trim()
+                ? () => Navigator.pop(context, true)
+                : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.danger,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Delete Permanently', style: TextStyle(fontWeight: FontWeight.bold))
             ),
           ],
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true), 
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-            child: const Text('Delete Everything', style: TextStyle(fontWeight: FontWeight.bold))
-          ),
-        ],
       ),
     );
 
     if (confirmed == true) {
       try {
-        // Show loading overlay
         if (context.mounted) {
           showDialog(
             context: context,
@@ -639,27 +703,46 @@ class _ProfileTab extends ConsumerWidget {
           );
         }
 
+        // The Fix: Delete the Auth user FIRST. 
+        // If this fails (due to recent login req), Firestore data remains safe.
+        // If it succeeds, we proceed to wipe the Firestore data.
         await auth.deleteAccount(ref);
         
         if (context.mounted) {
-          Navigator.pop(context); // Remove loading
+          Navigator.of(context, rootNavigator: true).pop(); // Remove loading
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Account deleted successfully.'), backgroundColor: AppColors.success),
+            const SnackBar(content: Text('Account and data deleted successfully.'), backgroundColor: AppColors.success),
           );
         }
       } catch (e) {
-        if (context.mounted) Navigator.pop(context); // Remove loading
+        if (context.mounted) Navigator.of(context, rootNavigator: true).pop(); // Remove loading
         
         if (e.toString().contains('requires-recent-login')) {
           if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Please log out and sign in again to perform this action.'), backgroundColor: AppColors.warning),
+            showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                backgroundColor: AppColors.surface,
+                title: const Text('Security Verification', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                content: const Text('For your security, you need to sign in again before deleting your account.', 
+                  style: TextStyle(color: AppColors.textMuted)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                actions: [
+                  TextButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await ref.read(authServiceProvider).signOut();
+                    }, 
+                    child: const Text('Sign In Again', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryColor))
+                  ),
+                ],
+              ),
             );
           }
         } else {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+              SnackBar(content: Text('Deletion failed: \${e.toString()}'), backgroundColor: AppColors.danger),
             );
           }
         }
@@ -694,6 +777,7 @@ class _ProfileTab extends ConsumerWidget {
           builder: (context, snapshot) {
             final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
             final tier = (data['tier'] ?? 'free').toString().toLowerCase();
+            final expiresAt = data['planExpiresAt'] as int?;
             
             Color badgeColor;
             String label;
@@ -713,22 +797,36 @@ class _ProfileTab extends ConsumerWidget {
               icon = PhosphorIcons.user();
             }
 
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: badgeColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(100),
-                border: Border.all(color: badgeColor.withOpacity(0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, color: badgeColor, size: 14),
-                  const SizedBox(width: 6),
-                  Text(label, 
-                    style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-                ],
-              ),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(100),
+                    border: Border.all(color: badgeColor.withOpacity(0.3)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: badgeColor, size: 14),
+                      const SizedBox(width: 6),
+                      Text(label, 
+                        style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                    ],
+                  ),
+                ),
+                if (expiresAt != null && tier != 'free')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, left: 4),
+                    child: Text(
+                      'Ends on: \${DateFormat(\'dd MMM yyyy\').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}',
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -1454,6 +1552,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   void _showCreateWorkspaceDialog(BuildContext context, WidgetRef ref) {
     final controller = TextEditingController();
     String selectedIcon = 'buildings';
+    bool isCreating = false;
 
     showDialog(
       context: context,
@@ -1469,6 +1568,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                 controller: controller,
                 autofocus: true,
                 maxLength: 25,
+                enabled: !isCreating,
                 style: const TextStyle(color: AppColors.textMain),
                 decoration: InputDecoration(
                   labelText: 'Workspace Name',
@@ -1492,7 +1592,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     final item = _workspaceIcons[index];
                     final isSelected = selectedIcon == item['name'];
                     return GestureDetector(
-                      onTap: () => setModalState(() => selectedIcon = item['name']),
+                      onTap: isCreating ? null : () => setModalState(() => selectedIcon = item['name']),
                       child: Container(
                         width: 50,
                         decoration: BoxDecoration(
@@ -1509,16 +1609,34 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            TextButton(
+              onPressed: isCreating ? null : () => Navigator.pop(context), 
+              child: const Text('Cancel')
+            ),
             ElevatedButton(
-              onPressed: () async {
+              onPressed: isCreating ? null : () async {
                 if (controller.text.trim().isNotEmpty) {
-                  await ref.read(workspaceProvider.notifier).createWorkspace(controller.text.trim(), icon: selectedIcon);
-                  if (context.mounted) Navigator.pop(context);
+                  setModalState(() => isCreating = true);
+                  try {
+                    await ref.read(workspaceProvider.notifier).createWorkspace(controller.text.trim(), icon: selectedIcon);
+                    if (context.mounted) Navigator.pop(context);
+                  } catch (e) {
+                    setModalState(() => isCreating = false);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+                      );
+                    }
+                  }
                 }
               },
-              style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-              child: const Text('Create'),
+              style: ElevatedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                minimumSize: const Size(100, 44),
+              ),
+              child: isCreating 
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Text('Create'),
             ),
           ],
         ),

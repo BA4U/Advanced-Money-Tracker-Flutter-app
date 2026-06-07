@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../models/workspace.dart';
@@ -133,8 +134,11 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         try {
           final wsDoc = await firestore.workspaces.doc(id).get();
           if (wsDoc.exists) {
-            loadedWorkspaces.add(Workspace.fromMap(wsDoc.data()! as Map<String, dynamic>, wsDoc.id));
-            seenIds.add(id);
+            final data = wsDoc.data();
+            if (data != null) {
+              loadedWorkspaces.add(Workspace.fromMap(data as Map<String, dynamic>, wsDoc.id));
+              seenIds.add(id);
+            }
           } else if (id == userId) {
             // Create personal workspace if it doesn't exist in Firestore but is the user's ID
             await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
@@ -145,15 +149,17 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
             }
           }
         } catch (e) {
-          // If we can't load a specific workspace (e.g. permission denied because it was deleted)
+          // SAFE FALLBACK: If we can't load a specific workspace (e.g. permission denied)
           // we just skip it instead of letting the whole load fail.
-          print('Skipping inaccessible workspace $id: $e');
+          debugPrint('Skipping inaccessible workspace $id: $e');
         }
       }
 
       String? activeId = userData['lastActiveWorkspace'] as String?;
-      if (activeId == null || !workspaceIds.contains(activeId)) {
-        activeId = userId;
+      
+      // CRASH PROTECTION: Ensure activeId actually exists in our loaded list
+      if (activeId == null || !seenIds.contains(activeId)) {
+        activeId = userId; // Fallback to personal
       }
 
       state = state.copyWith(
