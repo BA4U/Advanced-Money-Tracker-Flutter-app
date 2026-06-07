@@ -2,16 +2,82 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // --- GLOBAL AUTHENTICATED ACCESS ---
-    // This ensures that any technical mismatch in collection naming or query parameters
-    // doesn't block the user from their own data.
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    // Helper function to check if the user is authenticated
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    // --- IMMUTABLE LOGS ---
+    // Helper to check if user owns the document (by UID)
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Helper to check workspace membership
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn() &&
+        (exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) ||
+         get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid);
+    }
+
+    // --- Users Collection ---
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // --- Workspaces Collection ---
+    match /workspaces/{workspaceId} {
+      allow read: if isWorkspaceMember(workspaceId);
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn() &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+
+      // Workspace Members sub-collection
+      match /members/{memberId} {
+        allow read: if isWorkspaceMember(workspaceId);
+        allow write: if isSignedIn() &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+      }
+    }
+
+    // --- Transactions Collection ---
+    match /transactions/{transactionId} {
+      allow read, write: if isSignedIn() && (
+        isOwner(resource.data.userId) ||
+        isWorkspaceMember(resource.data.workspaceId) ||
+        (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))
+      );
+    }
+
+    // --- CategoryTypes Collection ---
+    match /categoryTypes/{categoryId} {
+      allow read: if isSignedIn(); // Categories are often shared or global defaults
+      allow write: if isSignedIn() && (
+        isOwner(request.resource.data.userId) ||
+        isWorkspaceMember(request.resource.data.userId) // In this app, userId field often holds workspaceId for categories
+      );
+    }
+
+    // --- Activity Logs (Immutable) ---
     match /activity_logs/{logId} {
+      allow read: if isSignedIn() && (
+        isOwner(resource.data.userId) ||
+        isWorkspaceMember(resource.data.workspaceId)
+      );
+      allow create: if isSignedIn();
       allow update, delete: if false;
+    }
+
+    // --- Goals, Loans, Scheduled Transactions ---
+    // General pattern for owner or workspace member access
+    match /goals/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
+    match /loans/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
+    match /recurring_transactions/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
+
+    // --- Invites ---
+    match /workspace_invites/{inviteId} {
+      allow read: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
+      allow create: if isSignedIn() && isWorkspaceMember(request.resource.data.workspaceId);
+      allow delete: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
     }
   }
 }

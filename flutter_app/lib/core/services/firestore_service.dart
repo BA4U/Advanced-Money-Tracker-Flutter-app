@@ -19,49 +19,120 @@ class FirestoreService {
   FirebaseFirestore get db => _db;
 
   // --- FUTURE-PROOF USER SYNC ---
-  Future<void> syncUserProfile(auth_api.User user) async {
-    final docRef = userDoc(user.uid);
-    final doc = await docRef.get();
-    
-    // Master Template: Add any new tier-based features here in the future
-    final Map<String, dynamic> masterTemplate = {
-      'uid': user.uid,
-      'email': user.email,
-      'displayName': user.displayName ?? user.email?.split('@').first,
-      'tier': 'free',            // free, premium, pro
-      'aiDailyLimit': 5,        // Default for free
-      'smartAdvisor': false,     // Default for free
-      'currency': 'INR',
-      'language': 'en',
-      'createdAt': FieldValue.serverTimestamp(),
-      'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
-    };
-
-    if (!doc.exists) {
-      // New User: Create with full template
-      await docRef.set(masterTemplate);
-      await initializeDefaultCategories(user.uid);
-    } else {
-      // Existing User: Check for missing "New Features"
-      final data = doc.data()!;
-      Map<String, dynamic> updates = {};
+  Future<bool> syncUserProfile(auth_api.User user) async {
+    try {
+      final docRef = userDoc(user.uid);
+      final doc = await docRef.get();
       
-      masterTemplate.forEach((key, value) {
-        if (!data.containsKey(key)) {
-          updates[key] = value; // Found a new feature! Patch the old user.
-        }
-      });
+      // Master Template: Add any new tier-based features here in the future
+      final Map<String, dynamic> masterTemplate = {
+        'uid': user.uid,
+        'email': user.email,
+        'displayName': user.displayName ?? user.email?.split('@').first ?? 'User',
+        'tier': 'free',            // free, premium, pro
+        'aiDailyLimit': 5,        // Default for free
+        'smartAdvisor': false,     // Default for free
+        'currency': 'INR',
+        'language': 'en',
+        'createdAt': FieldValue.serverTimestamp(),
+        'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
+      };
 
-      if (updates.isNotEmpty) {
-        await docRef.update(updates);
-      }
-      
-      // Patch categories if none exist (for older users)
-      final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
-      if (cats.docs.isEmpty) {
+      if (!doc.exists) {
+        // New User: Create with full template
+        await docRef.set(masterTemplate);
         await initializeDefaultCategories(user.uid);
+      } else {
+        // Existing User: Check for missing "New Features"
+        final data = doc.data()!;
+        Map<String, dynamic> updates = {};
+        
+        masterTemplate.forEach((key, value) {
+          if (!data.containsKey(key)) {
+            updates[key] = value; // Found a new feature! Patch the old user.
+          }
+        });
+
+        if (updates.isNotEmpty) {
+          await docRef.update(updates);
+        }
+        
+        // Patch categories if none exist (for older users)
+        final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
+        if (cats.docs.isEmpty) {
+          await initializeDefaultCategories(user.uid);
+        }
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Sync Error: $e');
+      return false;
+    }
+  }
+
+  Future<void> deleteUserAccount(String uid) async {
+    final batch = _db.batch();
+    
+    // 1. Clean up pending invites sent by this user
+    final sentInvites = await _db.collection('workspace_invites').where('invitedBy', isEqualTo: uid).get();
+    for (var doc in sentInvites.docs) {
+      batch.delete(doc.reference);
+    }
+
+    // 2. Clean up pending invites sent to this user email
+    final userDocSnap = await userDoc(uid).get();
+    final email = userDocSnap.data()?['email'];
+    if (email != null) {
+      final receivedInvites = await _db.collection('workspace_invites').where('email', isEqualTo: email).get();
+      for (var doc in receivedInvites.docs) {
+        batch.delete(doc.reference);
       }
     }
+
+    // 3. SAFE DATA WIPEOUT (Only delete from Personal Workspace)
+    // We only delete data where the workspaceId is the user's own UID.
+    // Shared data in other workspaces is preserved for the remaining members.
+    final workspaceAwareCollections = [
+      FirebaseConstants.transactionsCollection,
+      FirebaseConstants.categoryTypesCollection,
+      FirebaseConstants.goalsCollection,
+      FirebaseConstants.loansCollection,
+      FirebaseConstants.recurringCollection,
+      FirebaseConstants.notificationsCollection,
+    ];
+
+    for (final collection in workspaceAwareCollections) {
+      // Find docs where this IS the workspace (personal workspace)
+      final docs = await _db.collection(collection).where('workspaceId', isEqualTo: uid).get();
+      for (var doc in docs.docs) {
+        batch.delete(doc.reference);
+      }
+      
+      // Fallback: Also check userId for collections that might not use workspaceId yet
+      final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
+      for (var doc in userDocs.docs) {
+        // Double check: if it has a different workspaceId, don't delete!
+        final data = doc.data() as Map<String, dynamic>;
+        final wsId = data['workspaceId'] as String?;
+        if (wsId == null || wsId == uid) {
+          batch.delete(doc.reference);
+        }
+      }
+    }
+
+    // 4. Delete activity logs
+    final logsSnapshot = await logs.where('userId', isEqualTo: uid).get();
+    for (final doc in logsSnapshot.docs) {
+      batch.delete(doc.reference);
+    }
+
+    // 5. Delete personal workspace
+    batch.delete(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
+    
+    // 6. Delete user document
+    batch.delete(userDoc(uid));
+
+    await batch.commit();
   }
 
   Future<void> initializeDefaultCategories(String userId) async {
@@ -106,14 +177,6 @@ class FirestoreService {
   // Simplified query to avoid index requirements
   Query userTransactions(String userId) {
     return transactions.where('userId', isEqualTo: userId);
-  }
-
-  // Categories
-  CollectionReference get categories =>
-      _db.collection(FirebaseConstants.categoriesCollection);
-
-  Query userCategories(String userId) {
-    return categories.where('userId', isEqualTo: userId);
   }
 
   // Category Types
@@ -258,15 +321,24 @@ class FirestoreService {
   }
 
   Future<void> upgradeUserTier(String uid, String tierId) async {
+    final now = DateTime.now();
     final Map<String, dynamic> updates = {
       'tier': tierId,
-      'lastUpgradeAt': DateTime.now().millisecondsSinceEpoch,
+      'lastUpgradeAt': now.millisecondsSinceEpoch,
     };
     
     // Set specific capabilities based on tier
     if (tierId == 'premium' || tierId == 'pro') {
       updates['aiDailyLimit'] = tierId == 'pro' ? 999 : 50;
       updates['smartAdvisor'] = true;
+      
+      // Calculate expiry date (30 days for monthly)
+      // Note: If you add yearly plans, you'd check tier/cycle here
+      final expiryDate = now.add(const Duration(days: 30));
+      updates['planExpiresAt'] = expiryDate.millisecondsSinceEpoch;
+    } else {
+      // If downgraded to free
+      updates['planExpiresAt'] = null;
     }
 
     await userDoc(uid).update(updates);
@@ -360,23 +432,6 @@ class FirestoreService {
           if (count == threshold) {
             message = message.replaceAll('{{count}}', count.toString());
             showNotification("Upgrade Unlock 🔓", message);
-          }
-        }
-
-        // RULE: Budget Overspend
-        if (doc.id == 'budget_alert' && txData['type'] == 'expense') {
-          final category = txData['category'];
-          final amount = (txData['amount'] as num?)?.toDouble() ?? 0.0;
-          
-          final catSnap = await categories.where('userId', isEqualTo: userId).where('name', isEqualTo: category).limit(1).get();
-          if (catSnap.docs.isNotEmpty) {
-            final catData = catSnap.docs.first.data() as Map<String, dynamic>;
-            final limit = (catData['budgetLimit'] as num?)?.toDouble() ?? 0.0;
-            
-            if (limit > 0 && amount > (limit * 0.5)) {
-              message = message.replaceAll('{{category}}', category);
-              showNotification("Financial Insight 💡", message);
-            }
           }
         }
 

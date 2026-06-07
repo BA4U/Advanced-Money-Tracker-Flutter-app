@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../providers/workspace_provider.dart';
@@ -8,6 +9,22 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
+import '../../premium/providers/premium_provider.dart';
+
+IconData _getWorkspaceIcon(String iconName) {
+  switch (iconName) {
+    case 'user': return PhosphorIcons.user();
+    case 'buildings': return PhosphorIcons.buildings();
+    case 'house': return PhosphorIcons.house();
+    case 'briefcase': return PhosphorIcons.briefcase();
+    case 'users': return PhosphorIcons.users();
+    case 'heart': return PhosphorIcons.heart();
+    case 'storefront': return PhosphorIcons.storefront();
+    case 'bank': return PhosphorIcons.bank();
+    case 'graduationCap': return PhosphorIcons.graduationCap();
+    default: return PhosphorIcons.buildings();
+  }
+}
 
 class WorkspaceSwitcher extends ConsumerWidget {
   const WorkspaceSwitcher({super.key});
@@ -61,6 +78,7 @@ class WorkspaceSwitcher extends ConsumerWidget {
     }
 
     final isPersonal = activeWorkspace.id == user?.uid;
+    final wsIcon = activeWorkspace.icon ?? (isPersonal ? 'user' : 'buildings');
 
     return InkWell(
       onTap: () => _showWorkspaceMenu(context, ref),
@@ -77,12 +95,12 @@ class WorkspaceSwitcher extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), shape: BoxShape.circle),
-              child: Icon(isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings(), size: 14, color: AppColors.primaryColor),
+              child: Icon(_getWorkspaceIcon(wsIcon), size: 14, color: AppColors.primaryColor),
             ),
             const SizedBox(width: 10),
             Flexible(
               child: Text(
-                isPersonal ? 'Personal Space' : activeWorkspace.name,
+                activeWorkspace.name,
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -101,6 +119,45 @@ class WorkspaceSwitcher extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (context) => const WorkspaceMenu(),
+    );
+  }
+}
+
+class _InviteMemberAction extends ConsumerWidget {
+  final Workspace workspace;
+  const _InviteMemberAction({required this.workspace});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isPremium = ref.watch(isPremiumProvider);
+    final canInvite = isPremium || workspace.members.length < 2;
+
+    return ElevatedButton.icon(
+      onPressed: () {
+        if (canInvite) {
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (ctx) => InviteModalV2(
+              workspaceId: workspace.id!,
+              workspaceName: workspace.name,
+            ),
+          );
+        } else {
+          Navigator.pop(context); // Close menu
+          context.push('/premium');
+        }
+      },
+      icon: Icon(canInvite ? PhosphorIcons.userPlus() : PhosphorIcons.crown(), size: 16),
+      label: Text(canInvite ? 'Invite Members' : 'Upgrade to Invite More', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: canInvite ? AppColors.primaryColor : const Color(0xFFFFD700),
+        foregroundColor: canInvite ? Colors.white : Colors.black87,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        elevation: 0,
+      ),
     );
   }
 }
@@ -147,6 +204,7 @@ class WorkspaceMenu extends ConsumerWidget {
                 final ws = state.workspaces[index];
                 final isActive = ws.id == state.activeWorkspaceId;
                 final isPersonal = ws.id == user?.uid;
+                final wsIcon = ws.icon ?? (isPersonal ? 'user' : 'buildings');
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
@@ -166,10 +224,10 @@ class WorkspaceMenu extends ConsumerWidget {
                         color: isActive ? AppColors.primaryColor : AppColors.bgElevated,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings(), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
+                      child: Icon(_getWorkspaceIcon(wsIcon), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
                     ),
-                    title: Text(isPersonal ? 'Personal Workspace' : ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
-                    subtitle: Text(isPersonal ? 'Only you can see this' : '${ws.members.length} Team Members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                    title: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
+                    subtitle: Text('${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
                     trailing: isActive ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24) : null,
                   ),
                 );
@@ -181,29 +239,7 @@ class WorkspaceMenu extends ConsumerWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: SizedBox(
                 width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    final ws = state.activeWorkspace!;
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (ctx) => InviteModalV2(
-                        workspaceId: ws.id!,
-                        workspaceName: ws.name,
-                      ),
-                    );
-                  },
-                  icon: Icon(PhosphorIcons.userPlus(), size: 16),
-                  label: Text('Invite Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryColor,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    elevation: 0,
-                  ),
-                ),
+                child: _InviteMemberAction(workspace: state.activeWorkspace!),
               ),
             ),
           const SizedBox(height: 8),

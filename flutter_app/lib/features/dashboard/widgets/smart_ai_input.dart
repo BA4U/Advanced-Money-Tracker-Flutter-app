@@ -234,11 +234,6 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
                   onPressed: () => _processInput(_controller.text),
                 ),
               _ActionButton(
-                icon: PhosphorIcons.scan(),
-                onTap: () => context.push('/scan'),
-                color: AppColors.primaryColor,
-              ),
-              _ActionButton(
                 icon: _isListening ? PhosphorIcons.stop() : PhosphorIcons.microphone(),
                 onTap: _toggleListening,
                 isActive: _isListening,

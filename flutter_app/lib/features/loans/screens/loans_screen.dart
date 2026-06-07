@@ -19,6 +19,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 // Changed to StreamProvider for Real-time Syncing
 final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -65,9 +69,18 @@ class LoansScreen extends ConsumerWidget {
             : Center(
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 1200),
-                  child: isWeb
-                      ? GridView.builder(
-                          padding: const EdgeInsets.all(24),
+                  child: ListView(
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const Text('Loans & EMIs', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                      const SizedBox(height: 4),
+                      Text('Track your debts, manage interest rates, and plan your repayment journey.', 
+                        style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 24),
+                      if (isWeb)
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
                           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
                             crossAxisSpacing: 24,
@@ -80,27 +93,42 @@ class LoansScreen extends ConsumerWidget {
                             onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
                           ),
                         )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: loans.length,
-                          itemBuilder: (context, index) {
-                            final loan = loans[index];
-                            return _LoanCard(
-                              loan: loan,
-                              onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
-                            );
-                          },
-                        ),
+                      else
+                        ...loans.map((loan) => _LoanCard(
+                          loan: loan,
+                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
+                        )),
+                      const SizedBox(height: 24),
+                      if (RbacHelper.canCreateLoans(perms))
+                        _buildAddLoanButton(context, isWeb),
+                      const SizedBox(height: 100),
+                    ],
+                  ),
                 ),
               ),
       ),
-      floatingActionButton: (!isWeb && RbacHelper.canCreateLoans(perms))
-          ? FloatingActionButton(
-              onPressed: () => _showAddLoan(context),
-              backgroundColor: AppColors.primaryColor,
-              child: Icon(PhosphorIcons.plus(), color: Colors.white),
-            )
-          : null,
+    );
+  }
+
+  Widget _buildAddLoanButton(BuildContext context, bool isWeb) {
+    return Center(
+      child: Container(
+        width: double.infinity,
+        constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
+        child: ElevatedButton.icon(
+          onPressed: () => _showAddLoan(context),
+          icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
+          label: const Text('ADD LOAN & EMI', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primaryColor,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            elevation: 8,
+            shadowColor: AppColors.primaryColor.withOpacity(0.4),
+          ),
+        ),
+      ),
     );
   }
 
