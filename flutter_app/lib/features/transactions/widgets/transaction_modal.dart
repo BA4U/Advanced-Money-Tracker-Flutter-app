@@ -31,6 +31,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
   late String _category;
   late String _type;
   late DateTime _selectedDate;
+  bool _isBusinessExpense = false;
   bool _loading = false;
 
   @override
@@ -40,6 +41,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     _noteController = TextEditingController(text: widget.transaction?.note ?? '');
     _category = widget.transaction?.category ?? 'General';
     _type = widget.transaction?.type ?? 'expense';
+    _isBusinessExpense = widget.transaction?.isBusinessExpense ?? false;
     _selectedDate = widget.transaction != null
         ? DateTime.fromMillisecondsSinceEpoch(widget.transaction!.date)
         : DateTime.now();
@@ -79,6 +81,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           (user.displayName ?? user.email?.split('@')[0] ?? 'User'),
       createdByRole: widget.transaction?.createdByRole ??
           ref.read(currentUserRoleProvider),
+      isBusinessExpense: _isBusinessExpense,
     );
 
     try {
@@ -213,7 +216,55 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                   ),
                 ],
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.bgDeep,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border.withOpacity(0.2)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _isBusinessExpense ? PhosphorIcons.briefcase() : PhosphorIcons.user(),
+                      color: _isBusinessExpense ? AppColors.warning : AppColors.textMuted,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _isBusinessExpense ? 'Business Expense' : 'Personal Expense',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textMain,
+                            ),
+                          ),
+                          Text(
+                            _isBusinessExpense
+                                ? 'Tax-deductible business expense'
+                                : 'Personal / non-business expense',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppColors.textMuted.withOpacity(0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: _isBusinessExpense,
+                      onChanged: (v) => setState(() => _isBusinessExpense = v),
+                      activeColor: AppColors.warning,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: _amountController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),

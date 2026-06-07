@@ -31,7 +31,7 @@ class ExportService {
     List<List<dynamic>> rows = [];
     
     // Header
-    rows.add(["Date", "Category", "Type", "Amount", "Note"]);
+    rows.add(["Date", "Category", "Type", "Amount", "Note", "Business"]);
 
     for (var t in transactions) {
       final date = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.fromMillisecondsSinceEpoch(t.date));
@@ -41,6 +41,7 @@ class ExportService {
         t.type.toUpperCase(),
         t.amount,
         t.note,
+        t.isBusinessExpense ? 'Yes' : 'No',
       ]);
     }
 
@@ -70,7 +71,8 @@ class ExportService {
       TextCellValue('Category'),
       TextCellValue('Type'),
       TextCellValue('Amount'),
-      TextCellValue('Note')
+      TextCellValue('Note'),
+      TextCellValue('Business')
     ]);
 
     for (var t in transactions) {
@@ -80,7 +82,8 @@ class ExportService {
         TextCellValue(t.category),
         TextCellValue(t.type.toUpperCase()),
         DoubleCellValue(t.amount),
-        TextCellValue(t.note)
+        TextCellValue(t.note),
+        TextCellValue(t.isBusinessExpense ? 'Yes' : 'No'),
       ]);
     }
 
@@ -257,7 +260,7 @@ class ExportService {
           pw.Text('TRANSACTION DETAILS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
           pw.SizedBox(height: 12),
           pw.TableHelper.fromTextArray(
-            headers: ['DATE', 'CATEGORY', 'TYPE', 'AMOUNT', 'NOTE'],
+            headers: ['DATE', 'CATEGORY', 'TYPE', 'AMOUNT', 'NOTE', 'BUSINESS'],
             data: transactions.map((t) {
               final date = DateFormat('MMM dd, yy').format(DateTime.fromMillisecondsSinceEpoch(t.date));
               return [
@@ -265,7 +268,8 @@ class ExportService {
                 t.category, 
                 t.type.toUpperCase(), 
                 '${t.type == 'income' ? '+' : '-'}${t.amount.toStringAsFixed(2)}', 
-                t.note
+                t.note,
+                t.isBusinessExpense ? 'Yes' : 'No',
               ];
             }).toList(),
             headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9),
@@ -280,6 +284,7 @@ class ExportService {
               2: pw.Alignment.center,
               3: pw.Alignment.centerRight,
               4: pw.Alignment.centerLeft,
+              5: pw.Alignment.center,
             },
           ),
         ],

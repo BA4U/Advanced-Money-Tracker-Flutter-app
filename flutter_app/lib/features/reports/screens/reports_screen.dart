@@ -22,12 +22,14 @@ class ReportsFilter {
   final String txType;
   final String category;
   final DateTimeRange? customRange;
+  final String businessFilter;
 
   ReportsFilter({
     required this.timeRange,
     required this.txType,
     required this.category,
     this.customRange,
+    this.businessFilter = 'All',
   });
 
   ReportsFilter copyWith({
@@ -35,12 +37,14 @@ class ReportsFilter {
     String? txType,
     String? category,
     DateTimeRange? customRange,
+    String? businessFilter,
   }) {
     return ReportsFilter(
       timeRange: timeRange ?? this.timeRange,
       txType: txType ?? this.txType,
       category: category ?? this.category,
       customRange: customRange ?? this.customRange,
+      businessFilter: businessFilter ?? this.businessFilter,
     );
   }
 
@@ -63,6 +67,7 @@ final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
     timeRange: 'This Month',
     txType: 'All Transactions',
     category: 'All Categories',
+    businessFilter: 'All',
   );
 });
 
@@ -118,6 +123,12 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
 
   if (filter.category != 'All Categories') {
     transactions = transactions.where((t) => t.category == filter.category).toList();
+  }
+
+  if (filter.businessFilter == 'Business') {
+    transactions = transactions.where((t) => t.isBusinessExpense == true).toList();
+  } else if (filter.businessFilter == 'Personal') {
+    transactions = transactions.where((t) => t.isBusinessExpense == false).toList();
   }
 
   transactions.sort((a, b) => b.date.compareTo(a.date));
@@ -365,6 +376,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 filter.category, 
                 categories,
                 (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(category: v),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildFilterDropdown(
+                'Biz/Personal', 
+                filter.businessFilter, 
+                ['All', 'Business', 'Personal'],
+                (v) => ref.read(reportsFilterProvider.notifier).state = filter.copyWith(businessFilter: v),
               ),
             ),
           ],
@@ -1181,7 +1201,22 @@ class _TransactionItem extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tx.note.isNotEmpty ? tx.note : tx.category, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
+            Row(
+              children: [
+                Flexible(child: Text(tx.note.isNotEmpty ? tx.note : tx.category, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                if (tx.isBusinessExpense) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text('Biz', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: AppColors.warning)),
+                  ),
+                ],
+              ],
+            ),
             Text(tx.category, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
           ])),
           const SizedBox(width: 8),
