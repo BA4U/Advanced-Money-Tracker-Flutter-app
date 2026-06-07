@@ -4,6 +4,7 @@ import 'package:rxdart/rxdart.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/gemini_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../transactions/models/transaction.dart';
@@ -17,6 +18,7 @@ import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 
 // Time range state
 enum TimeRange { week, month, all }
@@ -24,10 +26,6 @@ final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
 
 // Streams for each component
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).transactions
       .where('userId', isEqualTo: workspaceId)
       .snapshots()
@@ -37,10 +35,6 @@ final transactionsStreamProvider = StreamProvider.family<List<Transaction>, Stri
 });
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).userGoals(workspaceId)
       .snapshots()
       .map((snap) => snap.docs
@@ -49,10 +43,6 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, work
 });
 
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).userDoc(userId)
       .snapshots()
       .map((doc) => doc.data() ?? {});
@@ -76,10 +66,6 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).recurring
       .where('userId', isEqualTo: workspaceId)
       .snapshots()
@@ -98,14 +84,8 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final userAsync = ref.watch(userProfileStreamProvider(userId));
   final recAsync = ref.watch(recurringStreamProvider(activeWorkspaceId));
 
-  // If critical user data is missing and we aren't loading, that's an error.
   if (userAsync.hasError) return AsyncValue.error('Profile Error: ${userAsync.error}', userAsync.stackTrace!);
   
-  // If we are still loading critical user data, show loading.
-  if (userAsync.isLoading && !userAsync.hasValue) return const AsyncValue.loading();
-
-  // For other streams, we are more lenient. If they error, we show empty lists
-  // instead of crashing the whole dashboard.
   final transactions = txAsync.value ?? [];
   final goals = goalsAsync.value ?? [];
   final userData = userAsync.value ?? {};
@@ -206,11 +186,152 @@ class DashboardData {
   });
 }
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  bool _tipShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkAndShowDailyTip();
+    });
+  }
+
+  Future<void> _checkAndShowDailyTip() async {
+    if (_tipShown) return;
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final firestore = ref.read(firestoreServiceProvider);
+    
+    try {
+      final userDoc = await firestore.userDoc(user.uid).get();
+      final userData = userDoc.data() ?? {};
+      
+      // REQUIREMENT: Must be opted-in
+      final isInsightsEnabled = userData['dailyInsights'] as bool? ?? false;
+      if (!isInsightsEnabled) return;
+
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final lastTipDate = userData['lastTipDate'] ?? '';
+      if (lastTipDate == today) return;
+
+      // REQUIREMENT: High Value Contextual Check
+      final activeWorkspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+      
+      // Fetch current week transactions
+      final now = DateTime.now();
+      final startOfWeek = now.subtract(Duration(days: now.weekday - 1)).millisecondsSinceEpoch;
+      final thisWeekSnap = await firestore.transactions
+          .where('userId', isEqualTo: activeWorkspaceId)
+          .where('date', isGreaterThanOrEqualTo: startOfWeek)
+          .get();
+
+      // Fetch last month's stats for comparison
+      final lastMonthStart = DateTime(now.year, now.month - 1, 1).millisecondsSinceEpoch;
+      final lastMonthEnd = DateTime(now.year, now.month, 0).millisecondsSinceEpoch;
+      final lastMonthSnap = await firestore.transactions
+          .where('userId', isEqualTo: activeWorkspaceId)
+          .where('date', isGreaterThanOrEqualTo: lastMonthStart)
+          .where('date', isLessThanOrEqualTo: lastMonthEnd)
+          .get();
+
+      // Only show if there is enough data to make it valuable
+      if (thisWeekSnap.docs.isEmpty && lastMonthSnap.docs.isEmpty) return;
+
+      final contextData = '''
+      User Profile: \$userData
+      This Week's Transactions: \${thisWeekSnap.docs.map((d) => d.data()).toList()}
+      Last Month's Transactions: \${lastMonthSnap.docs.map((d) => d.data()).toList()}
+      
+      INSTRUCTION: Compare this week to last month. 
+      If spending is high, suggest focus areas. 
+      If spending is low, encourage them. 
+      Keep it very short (max 2-3 sentences).
+      ''';
+
+      final tip = await ref.read(geminiServiceProvider).getSmartAdvice(user.uid, contextData);
+
+      if (!mounted) return;
+      
+      setState(() => _tipShown = true);
+      await firestore.userDoc(user.uid).update({'lastTipDate': today});
+
+      if (context.mounted) {
+        showModalBottomSheet(
+          context: context,
+          backgroundColor: Colors.transparent,
+          builder: (context) => Container(
+            padding: const EdgeInsets.all(24),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40, height: 4,
+                  margin: const EdgeInsets.only(bottom: 20),
+                  decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(2)),
+                ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), shape: BoxShape.circle),
+                      child: Icon(PhosphorIcons.sparkle(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24),
+                    ),
+                    const SizedBox(width: 16),
+                    const Text('Weekly Performance', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: MarkdownBody(
+                      data: tip,
+                      styleSheet: MarkdownStyleSheet(
+                        p: const TextStyle(color: AppColors.textMain, fontSize: 14, height: 1.5),
+                        strong: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: const Text('Got it, thanks!', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Error showing tip: \$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
@@ -597,7 +718,7 @@ class _TotalBalanceCard extends ConsumerWidget {
                   Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
                   const SizedBox(width: 8),
                   Text(
-                    'Est. end of month: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
+                    'Est. end of month: \${Formatters.compactCurrency(projected, currencyCode: currency)}',
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.6), 
                       fontSize: 11, 
@@ -606,7 +727,7 @@ class _TotalBalanceCard extends ConsumerWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
+                    '(\${diff > 0 ? '+' : ''}\${Formatters.compactCurrency(diff)})',
                     style: TextStyle(
                       color: diff > 0 ? AppColors.success : AppColors.danger, 
                       fontSize: 11, 
@@ -623,7 +744,7 @@ class _TotalBalanceCard extends ConsumerWidget {
             children: [
               Expanded(
                 child: _MiniStat(
-                  label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME', 
+                  label: range == TimeRange.all ? 'TOTAL INCOME' : '\${_rangeLabel(range).toUpperCase()} INCOME', 
                   amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)
                 ),
               ),
@@ -632,7 +753,7 @@ class _TotalBalanceCard extends ConsumerWidget {
               const SizedBox(width: 16),
               Expanded(
                 child: _MiniStat(
-                  label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT', 
+                  label: range == TimeRange.all ? 'TOTAL SPENT' : '\${_rangeLabel(range).toUpperCase()} SPENT', 
                   amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)
                 ),
               ),

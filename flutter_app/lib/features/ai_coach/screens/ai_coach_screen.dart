@@ -37,8 +37,67 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   void initState() {
     super.initState();
     _initTts();
+    _loadChatHistory();
     _loadUserPreferences();
     _generateDynamicSuggestions();
+  }
+
+  Future<void> _loadChatHistory() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    setState(() => _loading = true);
+
+    try {
+      final firestore = ref.read(firestoreServiceProvider);
+      final thirtyDaysAgo = DateTime.now().subtract(const Duration(days: 30)).millisecondsSinceEpoch;
+
+      final snapshot = await firestore.db
+          .collection('users')
+          .doc(user.uid)
+          .collection('chats')
+          .where('timestamp', isGreaterThanOrEqualTo: thirtyDaysAgo)
+          .orderBy('timestamp', descending: false)
+          .get();
+
+      if (mounted) {
+        setState(() {
+          _messages.clear();
+          for (var doc in snapshot.docs) {
+            final data = doc.data();
+            _messages.add(_ChatMessage(
+              role: data['role'] ?? 'user',
+              text: data['text'] ?? '',
+            ));
+          }
+          _loading = false;
+        });
+        _scrollToBottom();
+      }
+    } catch (e) {
+      debugPrint('Error loading chat history: $e');
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _saveMessage(String role, String text) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      final firestore = ref.read(firestoreServiceProvider);
+      await firestore.db
+          .collection('users')
+          .doc(user.uid)
+          .collection('chats')
+          .add({
+        'role': role,
+        'text': text,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (e) {
+      debugPrint('Error saving message: $e');
+    }
   }
 
   Future<void> _loadUserPreferences() async {
@@ -60,7 +119,6 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
     final firestore = ref.read(firestoreServiceProvider);
 
-    // Fetch some context to make suggestions dynamic
     final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(10).get();
     final goals = await firestore.userGoals(workspaceId).limit(5).get();
     
@@ -87,7 +145,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   }
 
   void _initTts() async {
-    await _tts.setLanguage("en-US"); // Default, can be dynamic
+    await _tts.setLanguage("en-US");
     await _tts.setPitch(1.0);
   }
 
@@ -100,7 +158,6 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   }
 
   Future<void> _speak(String text) async {
-    // Basic markdown removal for cleaner speech
     String cleanText = text.replaceAll(RegExp(r'[#*_]'), '');
     await _tts.speak(cleanText);
   }
@@ -142,25 +199,29 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
     setState(() {
       _messages.add(_ChatMessage(role: 'user', text: text));
       _loading = true;
     });
     _messageController.clear();
+    _scrollToBottom();
+
+    await _saveMessage('user', text);
 
     try {
-      final user = ref.read(currentUserProvider);
-      if (user == null) return;
-      
       String contextData = '';
       final firestore = ref.read(firestoreServiceProvider);
       final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
       final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(20).get();
-      contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
+      contextData = 'Recent Transactions: \${txs.docs.map((d) => d.data()).toList()}';
 
       final response = await ref.read(geminiServiceProvider).getFinancialAdvice(user.uid, text, contextData);
       
-      // Update TTS language based on user preference
+      await _saveMessage('assistant', response);
+
       final userDoc = await firestore.userDoc(user.uid).get();
       final userData = userDoc.data() as Map<String, dynamic>? ?? {};
       final lang = userData['language'] ?? 'en';
@@ -172,7 +233,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _loading = false;
         });
         if (_isTtsEnabled) {
-          _speak(response); // Only say the response if enabled
+          _speak(response);
         }
       }
     } catch (e) {
@@ -217,7 +278,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           child: Column(
             children: [
               Expanded(
-                child: _messages.isEmpty
+                child: _messages.isEmpty && !_loading
                     ? _buildWelcomeState()
                     : ListView.builder(
                         controller: _scrollController,
@@ -273,7 +334,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                   children: [
                     if (!isPro) Icon(PhosphorIcons.lightning(PhosphorIconsStyle.fill), color: Colors.orange, size: 12),
                     const SizedBox(width: 4),
-                    Text(isPro ? 'UNLIMITED AI' : '$displayCount/$limit FREE', 
+                    Text(isPro ? 'UNLIMITED AI' : '\$displayCount/\$limit FREE',
                       style: TextStyle(color: isPro ? AppColors.primaryColor : Colors.orange, fontWeight: FontWeight.w900, fontSize: 10, letterSpacing: 0.5)),
                   ],
                 ),

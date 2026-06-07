@@ -40,6 +40,7 @@ export async function createUserProfile(userId: string, email: string, displayNa
         currency: 'INR', // Default currency - Indian Rupees
         notificationsEnabled: true,
         budgetAlerts: true,
+        dailyInsights: false,
         monthlySavingsGoal: 0,
         monthlyEarningGoal: 0,
         preferredVoiceURI: '',
@@ -62,7 +63,8 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
         const data = userSnap.data();
         return {
             ...data,
-            currency: data.currency || 'INR' // fallback to INR if not set
+            currency: data.currency || 'INR', // fallback to INR if not set
+            dailyInsights: data.dailyInsights || false
         } as UserProfile;
     }
     return null;
@@ -392,6 +394,28 @@ export async function deleteUserAccount(userId: string) {
 
     // 6. Delete user document
     await deleteDoc(doc(db, USERS_COLLECTION, userId));
+}
+
+// ==================== CHAT HISTORY ====================
+
+export async function saveChatMessage(userId: string, role: 'user' | 'assistant', text: string) {
+    const chatRef = collection(db, USERS_COLLECTION, userId, 'chats');
+    await addDoc(chatRef, {
+        role,
+        text,
+        timestamp: Date.now()
+    });
+}
+
+export async function getChatHistory(userId: string, days: number = 30) {
+    const thirtyDaysAgo = Date.now() - (days * 24 * 60 * 60 * 1000);
+    const q = query(
+        collection(db, USERS_COLLECTION, userId, 'chats'),
+        where('timestamp', '>=', thirtyDaysAgo)
+    );
+    const snapshot = await getDocs(q);
+    const messages = snapshot.docs.map(d => d.data());
+    return messages.sort((a, b) => a.timestamp - b.timestamp);
 }
 
 // ==================== HELPERS ====================

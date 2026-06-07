@@ -26,7 +26,7 @@ import {
     Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown,
     Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon,
     X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon,
-    Users, Layers, Lock, Camera, LogOut
+    Users, Layers, Lock, Camera, LogOut, Sparkles
 } from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
@@ -57,6 +57,7 @@ export function Settings() {
     const [photoURL, setPhotoURL] = useState('');
     const [currency, setCurrency] = useState<'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY'>('INR');
     const [budgetAlerts, setBudgetAlerts] = useState(true);
+    const [dailyInsights, setDailyInsights] = useState(false);
     const [language, setLanguage] = useState('en');
     const [preferredVoiceURI, setPreferredVoiceURI] = useState('');
     const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -278,6 +279,7 @@ export function Settings() {
                 setPhotoURL(p.photoURL || '');
                 setCurrency(p.currency);
                 setBudgetAlerts(p.budgetAlerts);
+                setDailyInsights(p.dailyInsights || false);
                 setLanguage(p.language || 'en');
                 setPreferredVoiceURI(p.preferredVoiceURI || '');
                 setMemberSince(formatMemberSince(p.createdAt || user.metadata?.creationTime || null));
@@ -290,6 +292,7 @@ export function Settings() {
                     setPhotoURL(newProfile.photoURL || '');
                     setCurrency(newProfile.currency);
                     setBudgetAlerts(newProfile.budgetAlerts);
+                    setDailyInsights(false);
                     setLanguage(newProfile.language || 'en');
                     setPreferredVoiceURI(newProfile.preferredVoiceURI || '');
                     setMemberSince(formatMemberSince(newProfile.createdAt || user.metadata?.creationTime || null));
@@ -305,6 +308,7 @@ export function Settings() {
         photoURL: string;
         currency: CurrencyType;
         budgetAlerts: boolean;
+        dailyInsights: boolean;
         language: string;
         preferredVoiceURI: string;
     }>({
@@ -312,6 +316,7 @@ export function Settings() {
         photoURL: '',
         currency: 'INR',
         budgetAlerts: true,
+        dailyInsights: false,
         language: 'en',
         preferredVoiceURI: ''
     });
@@ -322,10 +327,11 @@ export function Settings() {
             photoURL !== initialValues.photoURL ||
             currency !== initialValues.currency ||
             budgetAlerts !== initialValues.budgetAlerts ||
+            dailyInsights !== initialValues.dailyInsights ||
             language !== initialValues.language ||
             preferredVoiceURI !== initialValues.preferredVoiceURI;
         setHasChanges(changed);
-    }, [displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI, initialValues]);
+    }, [displayName, photoURL, currency, budgetAlerts, dailyInsights, language, preferredVoiceURI, initialValues]);
 
     useEffect(() => {
         if (displayName || photoURL || currency || language) {
@@ -334,11 +340,12 @@ export function Settings() {
                 photoURL,
                 currency,
                 budgetAlerts,
+                dailyInsights,
                 language,
                 preferredVoiceURI
             });
         }
-    }, [displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI]);
+    }, [displayName, photoURL, currency, budgetAlerts, dailyInsights, language, preferredVoiceURI]);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -361,6 +368,7 @@ export function Settings() {
                 photoURL,
                 currency,
                 budgetAlerts,
+                dailyInsights,
                 language,
                 preferredVoiceURI,
             });
@@ -369,7 +377,7 @@ export function Settings() {
                 await updateProfile(user, { displayName });
             }
             setSaved(true);
-            setInitialValues({ displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI });
+            setInitialValues({ displayName, photoURL, currency, budgetAlerts, dailyInsights, language, preferredVoiceURI });
             setTimeout(() => setSaved(false), 3000);
         } catch (error) {
             console.error('Error saving settings:', error);
@@ -736,6 +744,22 @@ export function Settings() {
                                             className={`toggle-button ${budgetAlerts ? 'on' : 'off'}`}
                                             onClick={() => setBudgetAlerts(!budgetAlerts)}
                                             aria-label="Toggle budget alerts"
+                                        >
+                                            <span className="toggle-knob" />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="preference-item">
+                                    <div className="preference-label">
+                                        <Sparkles size={18} className="text-primary" />
+                                        <span>Daily AI Insights</span>
+                                    </div>
+                                    <div className="preference-control">
+                                        <button
+                                            className={`toggle-button ${dailyInsights ? 'on' : 'off'}`}
+                                            onClick={() => setDailyInsights(!dailyInsights)}
+                                            aria-label="Toggle daily insights"
                                         >
                                             <span className="toggle-knob" />
                                         </button>

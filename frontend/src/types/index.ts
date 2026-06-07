@@ -25,6 +25,7 @@ export interface UserProfile {
     currency: 'USD' | 'EUR' | 'GBP' | 'INR' | 'JPY' | 'AUD' | 'CAD' | 'CNY';
     notificationsEnabled: boolean;
     budgetAlerts: boolean;
+    dailyInsights: boolean;
     monthlySavingsGoal?: number;
     monthlyEarningGoal?: number;
     preferredVoiceURI?: string;
@@ -32,21 +33,10 @@ export interface UserProfile {
     createdAt: number;
     streakCount?: number;
     lastStreakUpdate?: number;
+    lastTipDate?: string;
     subscription?: UserSubscription;
-}
-
-export interface Trip {
-    id?: string;
-    userId: string;
-    name: string;
-    budget: number;
-    startDate: number;
-    endDate: number;
-    status: 'active' | 'completed';
-    createdAt: number;
-    createdBy?: string;
-    createdByName?: string;
-    createdByRole?: string;
+    tier?: string;
+    planExpiresAt?: number;
 }
 
 export interface Transaction {
@@ -78,7 +68,6 @@ export interface CategoryTypeConfig {
 export interface Category {
     id?: string;
     name: string;
-    budgetLimit: number;
     color: string;
     categoryType?: CategoryTypeLabel;
     transactionType?: 'income' | 'expense';

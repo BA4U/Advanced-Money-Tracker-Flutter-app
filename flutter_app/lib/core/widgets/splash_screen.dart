@@ -14,28 +14,36 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
   late Animation<double> _opacityAnimation;
+  bool _isExiting = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 600), // FASTER animation
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.elasticOut),
+    _scaleAnimation = Tween<double>(begin: 0.9, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
     );
 
     _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 0.5, curve: Curves.easeIn)),
+      CurvedAnimation(parent: _controller, curve: Curves.easeIn),
     );
 
     _controller.forward();
 
-    Future.delayed(const Duration(milliseconds: 1500), () {
-      widget.onFinish();
-    });
+    // The finish callback is now triggered from main.dart after background tasks
+    // OR we can trigger it after a shorter delay if we want a minimum time.
+    // For now, main.dart will control the exit.
+  }
+
+  @override
+  void didUpdateWidget(SplashScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // If main.dart decides to hide splash, we could animate out here if we wanted
+    // But for now, simple state change in main is enough.
   }
 
   @override
@@ -46,9 +54,10 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bgDeep,
-      body: Stack(
+    // Wrap in a separate Navigator or just a plain Material to avoid context issues
+    return Material(
+      color: AppColors.bgDeep,
+      child: Stack(
         children: [
           Center(
             child: AnimatedBuilder(

@@ -44,6 +44,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   String _language = 'en';
   bool _budgetAlerts = true;
   bool _smartAdvisor = false;
+  bool _dailyInsights = false;
   double _monthlySavingsGoal = 0;
   double _monthlyEarningGoal = 0;
   String? _photoURL;
@@ -77,6 +78,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         _language = data['language'] as String? ?? 'en';
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
         _smartAdvisor = data['smartAdvisor'] as bool? ?? false;
+        _dailyInsights = data['dailyInsights'] as bool? ?? false;
         _monthlySavingsGoal = (data['monthlySavingsGoal'] as num?)?.toDouble() ?? 0;
         _monthlyEarningGoal = (data['monthlyEarningGoal'] as num?)?.toDouble() ?? 0;
         _photoURL = data['photoURL'] as String?;
@@ -219,6 +221,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'language': _language,
         'budgetAlerts': _budgetAlerts,
         'smartAdvisor': _smartAdvisor,
+        'dailyInsights': _dailyInsights,
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
         'aboutMe': _aboutMeController.text.trim(),
@@ -300,11 +303,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 language: _language,
                 budgetAlerts: _budgetAlerts,
                 smartAdvisor: _smartAdvisor,
+                dailyInsights: _dailyInsights,
                 apiKeyController: _apiKeyController,
                 onCurrencyChanged: (v) => setState(() => _currency = v!),
                 onLanguageChanged: (v) => setState(() => _language = v!),
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
                 onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
+                onDailyInsightsChanged: (v) => setState(() => _dailyInsights = v),
                 onSave: _saveAllSettings,
                 isSaving: _isSaving,
               ),
@@ -840,11 +845,13 @@ class _PreferencesTab extends ConsumerWidget {
   final String language;
   final bool budgetAlerts;
   final bool smartAdvisor;
+  final bool dailyInsights;
   final TextEditingController apiKeyController;
   final ValueChanged<String?> onCurrencyChanged;
   final ValueChanged<String?> onLanguageChanged;
   final ValueChanged<bool> onBudgetAlertsChanged;
   final ValueChanged<bool> onSmartAdvisorChanged;
+  final ValueChanged<bool> onDailyInsightsChanged;
   final VoidCallback onSave;
   final bool isSaving;
 
@@ -853,11 +860,13 @@ class _PreferencesTab extends ConsumerWidget {
     required this.language,
     required this.budgetAlerts,
     required this.smartAdvisor,
+    required this.dailyInsights,
     required this.apiKeyController,
     required this.onCurrencyChanged,
     required this.onLanguageChanged,
     required this.onBudgetAlertsChanged,
     required this.onSmartAdvisorChanged,
+    required this.onDailyInsightsChanged,
     required this.onSave,
     required this.isSaving,
   });
@@ -955,6 +964,15 @@ class _PreferencesTab extends ConsumerWidget {
                     subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
                     value: budgetAlerts,
                     onChanged: onBudgetAlertsChanged,
+                    activeColor: AppColors.primaryColor,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    title: const Text('Daily Financial Insights', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Get contextual daily tips and performance comparisons', style: TextStyle(fontSize: 11)),
+                    value: dailyInsights,
+                    onChanged: onDailyInsightsChanged,
                     activeColor: AppColors.primaryColor,
                     contentPadding: EdgeInsets.zero,
                   ),

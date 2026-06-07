@@ -8,9 +8,9 @@ import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
+import 'core/services/auth_service.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
-// This ensures Vercel never even SEES the mobile-only packages like Adapty/Workmanager.
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 import 'core/widgets/splash_screen.dart';
@@ -21,11 +21,11 @@ void main() async {
   // --- GLOBAL CRASH PROTECTION ---
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    debugPrint('Global Flutter Error: \${details.exception}');
+    debugPrint('Global Flutter Error: ${details.exception}');
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('Global Platform Error: \$error');
+    debugPrint('Global Platform Error: $error');
     return true; // Prevents the "Gray Screen of Death"
   };
 
@@ -73,24 +73,29 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Safely initialize platform services after widget build
-      platform.getPlatformInitializer().initAppState(ref);
-    });
+    _initializeBackground();
+  }
+
+  Future<void> _initializeBackground() async {
+    // 1. Start platform services (Sync call)
+    platform.getPlatformInitializer().initAppState(ref);
+    
+    // 2. Wait for basic Auth state to resolve
+    final auth = ref.read(authServiceProvider);
+    if (auth.currentUser != null) {
+      ref.read(userSyncProvider.future).catchError((e) => false);
+    }
+
+    // 3. Short minimum delay for smooth animation
+    await Future.delayed(const Duration(milliseconds: 600));
+    
+    if (mounted) {
+      setState(() => _showSplash = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_showSplash) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        home: SplashScreen(onFinish: () {
-          setState(() => _showSplash = false);
-        }),
-      );
-    }
-
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
@@ -107,6 +112,19 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
         Locale('en'),
         Locale('hi'),
       ],
+      builder: (context, child) {
+        return Stack(
+          children: [
+            if (child != null) child,
+            if (_showSplash)
+              Positioned.fill(
+                child: SplashScreen(
+                  onFinish: () {}, // Triggered by state change above
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

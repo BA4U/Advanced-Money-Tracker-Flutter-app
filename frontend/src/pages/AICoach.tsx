@@ -4,7 +4,7 @@ import { Send, Bot, User, Mic, Square, Volume2, VolumeX, Sparkles } from 'lucide
 import ReactMarkdown from 'react-markdown';
 import './AICoach.css';
 import { getFinancialAdvice } from '../services/gemini';
-import { subscribeToTransactions, getUserProfile, getCurrencySymbol } from '../services/firestore';
+import { subscribeToTransactions, getUserProfile, getCurrencySymbol, saveChatMessage, getChatHistory } from '../services/firestore';
 import { getGoals } from '../services/goals';
 import { subscribeToRecurringTransactions } from '../services/automation';
 import { useAuth } from '../hooks/useAuth';
@@ -20,11 +20,10 @@ export function AICoach() {
     const { t } = useTranslation();
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
-    const [messages, setMessages] = useState<Message[]>([
-        { role: 'assistant', content: t('aiCoach.welcome', { defaultValue: "Hello! I'm your AI financial coach. I can help analyze your spending, goals, and fixed expenses. Ask me anything!" }) }
-    ]);
+    const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+    const [historyLoaded, setHistoryLoaded] = useState(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
     // Data State
@@ -36,17 +35,19 @@ export function AICoach() {
     // Voice State
     const [isListening, setIsListening] = useState(false);
     const [isSpeaking, setIsSpeaking] = useState(false);
-    const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
+    const [isVoiceEnabled, setIsVoiceEnabled] = useState(false); // Default DISABLED as requested
     const [voiceSupported, setVoiceSupported] = useState(false);
 
     // Scroll to bottom
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+        messagesEndRef.current?.scrollIntoView({ behavior });
     };
 
     useEffect(() => {
-        scrollToBottom();
-    }, [messages, loading]);
+        if (historyLoaded) {
+            scrollToBottom();
+        }
+    }, [messages, loading, historyLoaded]);
 
     // Check Voice Support
     useEffect(() => {
@@ -55,32 +56,37 @@ export function AICoach() {
         }
     }, []);
 
-    // Fetch Data
+    // Fetch Data & History
     useEffect(() => {
         if (!user) return;
 
         const workspaceId = activeWorkspace?.id || user.uid;
 
-        // 1. Transactions Subscription
-        const unsubTxns = subscribeToTransactions(workspaceId, (data) => {
-            setTransactions(data);
+        // 1. Load History (30 Days)
+        getChatHistory(user.uid).then(history => {
+            if (history.length > 0) {
+                setMessages(history.map(m => ({ role: m.role, content: m.text })));
+            } else {
+                setMessages([{
+                    role: 'assistant',
+                    content: t('aiCoach.welcome', { defaultValue: "Hello! I'm your AI financial coach. I can help analyze your spending, goals, and fixed expenses. Ask me anything!" })
+                }]);
+            }
+            setHistoryLoaded(true);
         });
 
-        // 2. Fixed Expenses Subscription
-        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, (data) => {
-            setRecurring(data);
-        });
-
-        // 3. One-time fetches
+        // 2. Data Subscriptions
+        const unsubTxns = subscribeToTransactions(workspaceId, setTransactions);
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, setRecurring);
         getUserProfile(user.uid).then(setUserProfile);
         getGoals(workspaceId).then(setGoals);
 
         return () => {
             unsubTxns();
             unsubRecurring();
-            window.speechSynthesis.cancel(); // Stop speaking on unmount
+            window.speechSynthesis.cancel();
         };
-    }, [user, activeWorkspace?.id, activeWorkspace?.ownerId]);
+    }, [user, activeWorkspace?.id]);
 
     const currencySymbol = useMemo(() => {
         return getCurrencySymbol(userProfile?.currency || 'INR');
@@ -89,59 +95,21 @@ export function AICoach() {
     // Voice Input Helper
     const startListening = () => {
         if (!voiceSupported) return;
-
-        interface CustomSpeechRecognition extends EventTarget {
-            continuous: boolean;
-            interimResults: boolean;
-            lang: string;
-            start: () => void;
-            onstart: () => void;
-            onend: () => void;
-            onresult: (event: {
-                results: {
-                    [key: number]: {
-                        [key: number]: { transcript: string }
-                    }
-                }
-            }) => void;
-            onerror: (event: { error: string }) => void;
-        }
-
-        const SpeechRecognition = ((window as unknown) as {
-            SpeechRecognition?: new () => CustomSpeechRecognition;
-            webkitSpeechRecognition?: new () => CustomSpeechRecognition;
-        }).SpeechRecognition ||
-            ((window as unknown) as {
-                SpeechRecognition?: new () => CustomSpeechRecognition;
-                webkitSpeechRecognition?: new () => CustomSpeechRecognition;
-            }).webkitSpeechRecognition;
-
+        const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         if (!SpeechRecognition) return;
-        const recognition = new SpeechRecognition();
 
+        const recognition = new SpeechRecognition();
         recognition.continuous = false;
         recognition.interimResults = false;
         recognition.lang = userProfile?.language === 'hi' ? 'hi-IN' : 'en-US';
 
         recognition.onstart = () => setIsListening(true);
         recognition.onend = () => setIsListening(false);
-
-        recognition.onresult = (event: {
-            results: {
-                [key: number]: {
-                    [key: number]: { transcript: string }
-                }
-            }
-        }) => {
+        recognition.onresult = (event: any) => {
             const transcript = event.results[0][0].transcript;
             setInput(prev => prev + (prev ? ' ' : '') + transcript);
         };
-
-        recognition.onerror = (event: { error: string }) => {
-            console.error('Speech recognition error', event.error);
-            setIsListening(false);
-        };
-
+        recognition.onerror = () => setIsListening(false);
         recognition.start();
     };
 
@@ -150,22 +118,15 @@ export function AICoach() {
         if (!('speechSynthesis' in window)) return;
         if (!isVoiceEnabled && !force) return;
 
-        window.speechSynthesis.cancel(); // Stop any current speech
-
-        if (isSpeaking) {
+        window.speechSynthesis.cancel();
+        if (isSpeaking && !force) {
             setIsSpeaking(false);
             return;
         }
 
-        const cleanText = text
-            .replace(/[*#_`]/g, '')
-            .replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '') // Basic emoji range
-            // eslint-disable-next-line no-misleading-character-class
-            .replace(/[^\x20-\x7F\u0900-\u097F\s,.?!]/gu, ''); // Keep English, Devanagari (Hindi), punctuation, and whitespace
-
+        const cleanText = text.replace(/[*#_`]/g, '').replace(/[^\x20-\x7F\u0900-\u097F\s,.?!]/gu, '');
         const utterance = new SpeechSynthesisUtterance(cleanText);
 
-        // Use preferred voice if available
         if (userProfile?.preferredVoiceURI) {
             const voices = window.speechSynthesis.getVoices();
             const preferredVoice = voices.find(v => v.voiceURI === userProfile.preferredVoiceURI);
@@ -175,22 +136,23 @@ export function AICoach() {
         utterance.lang = userProfile?.language === 'hi' ? 'hi-IN' : 'en-US';
         utterance.onend = () => setIsSpeaking(false);
         utterance.onerror = () => setIsSpeaking(false);
-
         setIsSpeaking(true);
         window.speechSynthesis.speak(utterance);
     }, [isVoiceEnabled, isSpeaking, userProfile]);
 
     const handleSend = async () => {
-        if (!input.trim() || loading) return;
+        if (!input.trim() || loading || !user) return;
 
         const userMsg = input.trim();
         setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
         setInput('');
         setLoading(true);
 
-        // Stop speaking if user interrupts
         window.speechSynthesis.cancel();
         setIsSpeaking(false);
+
+        // Persist User Message
+        await saveChatMessage(user.uid, 'user', userMsg);
 
         try {
             const balance = {
@@ -200,7 +162,6 @@ export function AICoach() {
             };
             balance.total = balance.income - balance.expense;
 
-            // Pass FULL context: Transactions, Goals, Fixed Expenses
             const aiResponse = await getFinancialAdvice(
                 userMsg,
                 transactions,
@@ -212,25 +173,14 @@ export function AICoach() {
             );
 
             setMessages(prev => [...prev, { role: 'assistant', content: aiResponse }]);
+            await saveChatMessage(user.uid, 'assistant', aiResponse);
 
-            // Auto-speak short responses if desired (optional, maybe just button for now)
         } catch (error) {
-            console.error("AI Error:", error);
             setMessages(prev => [...prev, { role: 'assistant', content: "Sorry, I couldn't process your request right now." }]);
         } finally {
             setLoading(false);
         }
     };
-
-    // Auto-speak new assistant messages
-    useEffect(() => {
-        if (messages.length > 1) {
-            const lastMessage = messages[messages.length - 1];
-            if (lastMessage.role === 'assistant' && !loading) {
-                speakText(lastMessage.content);
-            }
-        }
-    }, [messages, loading, speakText]);
 
     const handleKeyPress = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -282,7 +232,7 @@ export function AICoach() {
                                         <button
                                             className={`speak-btn ${isSpeaking ? 'active' : ''}`}
                                             onClick={() => speakText(msg.content, true)}
-                                            title={isSpeaking ? t('aiCoach.mute') : t('aiCoach.unmute')}
+                                            title={isSpeaking ? "Mute" : "Listen"}
                                         >
                                             {isSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} />}
                                         </button>
@@ -311,7 +261,7 @@ export function AICoach() {
                     <div ref={messagesEndRef} />
                 </div>
 
-                {messages.length === 1 && (
+                {messages.length <= 1 && !loading && (
                     <div className="ai-suggestions">
                         {suggestions.map(s => (
                             <button key={s} className="chip" onClick={() => setInput(s)}>
@@ -323,13 +273,12 @@ export function AICoach() {
 
                 <div className="input-area-wrapper">
                     <div className="input-area">
-                        {voiceSupported && ( /* Only show mic if supported */
+                        {voiceSupported && (
                             <button
                                 type="button"
                                 className={`mic-btn ${isListening ? 'listening' : ''}`}
                                 onClick={startListening}
-                                title={voiceSupported ? "Voice Input" : "Voice not supported in this browser"}
-                                disabled={!voiceSupported}
+                                title="Voice Input"
                             >
                                 {isListening ? <Square size={20} fill="currentColor" /> : <Mic size={20} />}
                             </button>
@@ -339,7 +288,7 @@ export function AICoach() {
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleKeyPress}
-                            placeholder={isListening ? t('aiCoach.listening') : t('aiCoach.placeholder')}
+                            placeholder={isListening ? "Listening..." : "Ask your coach..."}
                             className="chat-textarea"
                             disabled={loading}
                             rows={1}
@@ -361,7 +310,6 @@ export function AICoach() {
                     </div>
                 </div>
 
-                {/* Voice Control Toggle */}
                 <div className="voice-floating-toggle">
                     <button
                         className={`voice-toggle-btn ${isVoiceEnabled ? 'enabled' : 'disabled'}`}
@@ -369,7 +317,7 @@ export function AICoach() {
                             setIsVoiceEnabled(!isVoiceEnabled);
                             if (isSpeaking) window.speechSynthesis.cancel();
                         }}
-                        title={isVoiceEnabled ? t('aiCoach.mute') : t('aiCoach.unmute')}
+                        title={isVoiceEnabled ? "Mute auto-speak" : "Enable auto-speak"}
                     >
                         {isVoiceEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
                     </button>
