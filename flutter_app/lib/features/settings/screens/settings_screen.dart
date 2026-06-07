@@ -93,7 +93,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     
     if (image != null) {
       final bytes = await image.readAsBytes();
-      final base64Image = 'data:image/jpeg;base64,\${base64Encode(bytes)}';
+      final base64Image = 'data:image/jpeg;base64,${base64Encode(bytes)}';
       
       setState(() => _photoURL = base64Image);
       await _saveProfileUpdate({'photoURL': base64Image});
@@ -341,6 +341,19 @@ class _ProfileTab extends ConsumerWidget {
     return '${name.substring(0, 2)}***@${parts[1]}';
   }
 
+  ImageProvider? _getProfileImage(String? url) {
+    if (url == null || url.isEmpty || url.contains(r'${')) return null;
+    try {
+      if (url.startsWith('data')) {
+        final data = url.split(',').last;
+        return MemoryImage(base64Decode(data));
+      }
+      return NetworkImage(url);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = auth_api.FirebaseAuth.instance.currentUser;
@@ -367,12 +380,8 @@ class _ProfileTab extends ConsumerWidget {
                         CircleAvatar(
                           radius: 36,
                           backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-                          backgroundImage: photoURL != null 
-                            ? (photoURL!.startsWith('data') 
-                                ? MemoryImage(base64Decode(photoURL!.split(',').last)) 
-                                : NetworkImage(photoURL!) as ImageProvider)
-                            : null,
-                          child: photoURL == null
+                          backgroundImage: _getProfileImage(photoURL),
+                          child: (photoURL == null || photoURL!.contains(r'${'))
                             ? Text(nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'U',
                                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primaryColor))
                             : null,
@@ -619,7 +628,7 @@ class _ProfileTab extends ConsumerWidget {
                   const SizedBox(height: 4),
                   ...ownedShared.map((ws) => Padding(
                     padding: const EdgeInsets.only(left: 8, bottom: 4),
-                    child: Text('• \${ws.name} (\${ws.members.length - 1} other members)', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                    child: Text('• ${ws.name} (${ws.members.length - 1} other members)', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
                   )),
                   const SizedBox(height: 8),
                   const Text('Action: Remove all members or delete these workspaces in the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
@@ -630,7 +639,7 @@ class _ProfileTab extends ConsumerWidget {
                   const SizedBox(height: 4),
                   ...memberOfOthers.map((ws) => Padding(
                     padding: const EdgeInsets.only(left: 8, bottom: 4),
-                    child: Text('• \${ws.name}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                    child: Text('• ${ws.name}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
                   )),
                   const SizedBox(height: 8),
                   const Text('Action: You must "Leave" these workspaces first from the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
@@ -742,7 +751,7 @@ class _ProfileTab extends ConsumerWidget {
         } else {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Deletion failed: \${e.toString()}'), backgroundColor: AppColors.danger),
+              SnackBar(content: Text('Deletion failed: ${e.toString()}'), backgroundColor: AppColors.danger),
             );
           }
         }
@@ -822,7 +831,7 @@ class _ProfileTab extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 4, left: 4),
                     child: Text(
-                      'Ends on: \${DateFormat(\'dd MMM yyyy\').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}',
+                      'Ends on: ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}',
                       style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -1816,7 +1825,17 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error: $e')),
-      data: (categories) {
+      data: (allCategories) {
+        // DEDUPLICATION LOGIC
+        final uniqueCategoriesMap = <String, CategoryType>{};
+        for (var c in allCategories) {
+          final key = '${c.transactionType}_${c.name.toLowerCase()}';
+          if (!uniqueCategoriesMap.containsKey(key)) {
+            uniqueCategoriesMap[key] = c;
+          }
+        }
+        final categories = uniqueCategoriesMap.values.toList();
+
         final incomeCats = categories.where((c) => c.transactionType == 'income').toList();
         final expenseCats = categories.where((c) => c.transactionType == 'expense').toList();
         final goalCats = categories.where((c) => c.transactionType == 'goal').toList();
