@@ -13,7 +13,7 @@ import {
     setDoc
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { Transaction, Category, CategoryTypeConfig, CategoryTypeLabel, UserProfile, Trip, RecurringTransaction, Loan } from '../types';
+import type { Transaction, Category, CategoryTypeConfig, CategoryTypeLabel, UserProfile, RecurringTransaction, Loan } from '../types';
 
 const USERS_COLLECTION = 'users';
 
@@ -277,72 +277,6 @@ export function subscribeToCategoryTypes(
     });
 }
 
-// ==================== TRIPS ====================
-
-export async function addTrip(
-    userId: string,
-    trip: Omit<Trip, 'id' | 'userId'>
-) {
-    const tripData = {
-        ...trip,
-        userId,
-        createdAt: Date.now()
-    };
-    const docRef = await addDoc(collection(db, 'trips'), tripData);
-    return { id: docRef.id, ...tripData };
-}
-
-export async function updateTrip(tripId: string, updates: Partial<Trip>) {
-    const tripRef = doc(db, 'trips', tripId);
-    await updateDoc(tripRef, updates);
-}
-
-export async function deleteTrip(tripId: string) {
-    const tripRef = doc(db, 'trips', tripId);
-    await deleteDoc(tripRef);
-}
-
-export async function getTrips(userId: string): Promise<Trip[]> {
-    const q = query(
-        collection(db, 'trips'),
-        where('userId', '==', userId)
-    );
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Trip));
-}
-
-export function subscribeToTrips(
-    userId: string,
-    callback: (trips: Trip[]) => void
-): Unsubscribe {
-    const q = query(
-        collection(db, 'trips'),
-        where('userId', '==', userId)
-    );
-
-    return onSnapshot(q, (snapshot) => {
-        const trips = snapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-        } as Trip));
-        // Sort by start date descending
-        trips.sort((a, b) => b.startDate - a.startDate);
-        callback(trips);
-    });
-}
-
-// Get transactions for a specific trip
-export async function getTripTransactions(userId: string, tripId: string): Promise<Transaction[]> {
-    const q = query(
-        collection(db, 'transactions'),
-        where('userId', '==', userId),
-        where('tripId', '==', tripId)
-    );
-    const snapshot = await getDocs(q);
-    const transactions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Transaction));
-    return transactions.sort((a, b) => b.date - a.date);
-}
-
 // ==================== LOANS ====================
 
 export async function addLoan(
@@ -395,6 +329,69 @@ export function subscribeToLoans(
         loans.sort((a, b) => b.startDate - a.startDate);
         callback(loans);
     });
+}
+
+// ==================== ACCOUNT DELETION ====================
+
+export async function deleteUserAccount(userId: string) {
+    // 1. Clean up pending invites sent by this user
+    const sentInvitesQ = query(collection(db, 'workspace_invites'), where('invitedBy', '==', userId));
+    const sentInvites = await getDocs(sentInvitesQ);
+    for (const d of sentInvites.docs) {
+        await deleteDoc(d.ref);
+    }
+
+    // 2. Clean up pending invites sent to this user email
+    const profile = await getUserProfile(userId);
+    if (profile?.email) {
+        const receivedInvitesQ = query(collection(db, 'workspace_invites'), where('email', '==', profile.email));
+        const receivedInvites = await getDocs(receivedInvitesQ);
+        for (const d of receivedInvites.docs) {
+            await deleteDoc(d.ref);
+        }
+    }
+
+    // 3. SAFE DATA WIPEOUT (Only delete from Personal Workspace)
+    const personalCollections = [
+        'transactions',
+        'categoryTypes',
+        'goals',
+        'loans',
+        'recurring_transactions',
+        'notifications'
+    ];
+
+    for (const coll of personalCollections) {
+        // Find docs where this IS the workspace (personal workspace)
+        const q = query(collection(db, coll), where('workspaceId', '==', userId));
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+            await deleteDoc(d.ref);
+        }
+
+        // Fallback for legacy data or user-centric docs
+        const q2 = query(collection(db, coll), where('userId', '==', userId));
+        const snap2 = await getDocs(q2);
+        for (const d of snap2.docs) {
+            const data = d.data();
+            if (!data.workspaceId || data.workspaceId === userId) {
+                await deleteDoc(d.ref);
+            }
+        }
+    }
+
+    // 4. Delete activity logs
+    const logsQ = query(collection(db, 'activity_logs'), where('userId', '==', userId));
+    const logsSnap = await getDocs(logsQ);
+    for (const d of logsSnap.docs) {
+        await deleteDoc(d.ref);
+    }
+
+    // 5. Delete personal workspace
+    await deleteDoc(doc(db, 'workspaces', userId));
+
+    // 6. Delete user document
+    await deleteDoc(doc(db, USERS_COLLECTION, userId));
 }
 
 // ==================== HELPERS ====================
