@@ -134,7 +134,7 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
 
   const inviterName = data.invitedByName || "A team member";
   const workspaceName = data.workspaceName || "Shared Workspace";
-  const inviteLink = `https://advanced-money-tracker.web.app/invite?id=${inviteId}`;
+  const inviteLink = `https://advancedmoneytracker.in/invite?id=${inviteId}`;
 
   const templateParams = {
     to_email: data.email,
