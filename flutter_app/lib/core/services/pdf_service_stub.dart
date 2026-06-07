@@ -1,6 +1,6 @@
 // Stub for dart:html to avoid compilation errors on mobile
 class Blob {
-  Blob(List<dynamic> bytes);
+  Blob(List<dynamic> bytes, [dynamic options]);
 }
 
 class Url {

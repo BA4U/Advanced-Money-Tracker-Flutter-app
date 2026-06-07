@@ -178,7 +178,7 @@ class ExportService {
                     pw.Text('FINANCIAL HEALTH', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
                     pw.SizedBox(height: 12),
                     pw.Text('Your top spending category is "${sortedCats.isNotEmpty ? sortedCats.first.key : 'N/A'}", which accounts for ${totalExpense > 0 ? ((sortedCats.first.value / totalExpense) * 100).toStringAsFixed(1) : 0}% of your expenses.',
-                      style: const pw.TextStyle(fontSize: 9, lineHeight: 1.5)),
+                      style: pw.TextStyle(fontSize: 9)),
                   ],
                 ),
               ),
