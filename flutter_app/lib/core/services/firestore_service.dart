@@ -89,22 +89,34 @@ class FirestoreService {
       }
     }
 
-    // 3. Delete data in sub-collections (Workspaces, Transactions, etc.)
-    final collections = [
+    // 3. SAFE DATA WIPEOUT (Only delete from Personal Workspace)
+    // We only delete data where the workspaceId is the user's own UID.
+    // Shared data in other workspaces is preserved for the remaining members.
+    final workspaceAwareCollections = [
       FirebaseConstants.transactionsCollection,
-      FirebaseConstants.categoriesCollection,
       FirebaseConstants.categoryTypesCollection,
       FirebaseConstants.goalsCollection,
       FirebaseConstants.loansCollection,
-      FirebaseConstants.tripsCollection,
       FirebaseConstants.recurringCollection,
       FirebaseConstants.notificationsCollection,
     ];
 
-    for (final collection in collections) {
-      final docs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
+    for (final collection in workspaceAwareCollections) {
+      // Find docs where this IS the workspace (personal workspace)
+      final docs = await _db.collection(collection).where('workspaceId', isEqualTo: uid).get();
       for (var doc in docs.docs) {
         batch.delete(doc.reference);
+      }
+      
+      // Fallback: Also check userId for collections that might not use workspaceId yet
+      final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
+      for (var doc in userDocs.docs) {
+        // Double check: if it has a different workspaceId, don't delete!
+        final data = doc.data() as Map<String, dynamic>;
+        final wsId = data['workspaceId'] as String?;
+        if (wsId == null || wsId == uid) {
+          batch.delete(doc.reference);
+        }
       }
     }
 
@@ -165,14 +177,6 @@ class FirestoreService {
   // Simplified query to avoid index requirements
   Query userTransactions(String userId) {
     return transactions.where('userId', isEqualTo: userId);
-  }
-
-  // Categories
-  CollectionReference get categories =>
-      _db.collection(FirebaseConstants.categoriesCollection);
-
-  Query userCategories(String userId) {
-    return categories.where('userId', isEqualTo: userId);
   }
 
   // Category Types
@@ -317,15 +321,24 @@ class FirestoreService {
   }
 
   Future<void> upgradeUserTier(String uid, String tierId) async {
+    final now = DateTime.now();
     final Map<String, dynamic> updates = {
       'tier': tierId,
-      'lastUpgradeAt': DateTime.now().millisecondsSinceEpoch,
+      'lastUpgradeAt': now.millisecondsSinceEpoch,
     };
     
     // Set specific capabilities based on tier
     if (tierId == 'premium' || tierId == 'pro') {
       updates['aiDailyLimit'] = tierId == 'pro' ? 999 : 50;
       updates['smartAdvisor'] = true;
+      
+      // Calculate expiry date (30 days for monthly)
+      // Note: If you add yearly plans, you'd check tier/cycle here
+      final expiryDate = now.add(const Duration(days: 30));
+      updates['planExpiresAt'] = expiryDate.millisecondsSinceEpoch;
+    } else {
+      // If downgraded to free
+      updates['planExpiresAt'] = null;
     }
 
     await userDoc(uid).update(updates);
@@ -419,23 +432,6 @@ class FirestoreService {
           if (count == threshold) {
             message = message.replaceAll('{{count}}', count.toString());
             showNotification("Upgrade Unlock 🔓", message);
-          }
-        }
-
-        // RULE: Budget Overspend
-        if (doc.id == 'budget_alert' && txData['type'] == 'expense') {
-          final category = txData['category'];
-          final amount = (txData['amount'] as num?)?.toDouble() ?? 0.0;
-          
-          final catSnap = await categories.where('userId', isEqualTo: userId).where('name', isEqualTo: category).limit(1).get();
-          if (catSnap.docs.isNotEmpty) {
-            final catData = catSnap.docs.first.data() as Map<String, dynamic>;
-            final limit = (catData['budgetLimit'] as num?)?.toDouble() ?? 0.0;
-            
-            if (limit > 0 && amount > (limit * 0.5)) {
-              message = message.replaceAll('{{category}}', category);
-              showNotification("Financial Insight 💡", message);
-            }
           }
         }
 
