@@ -67,26 +67,17 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // --- Budgets, Goals, Loans, Scheduled Transactions, Trips ---
+    // --- Goals, Loans, Scheduled Transactions ---
     // General pattern for owner or workspace member access
-    match /budgets/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
     match /goals/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
     match /loans/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
     match /recurring_transactions/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
-    match /trips/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
-    match /categories/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
 
     // --- Invites ---
     match /workspace_invites/{inviteId} {
       allow read: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
       allow create: if isSignedIn() && isWorkspaceMember(request.resource.data.workspaceId);
       allow delete: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
-    }
-
-    // --- Premium Waitlist ---
-    match /premium_waitlist/{id} {
-      allow create: if true;
-      allow read, write: if false; // Only accessible via Admin SDK
     }
   }
 }

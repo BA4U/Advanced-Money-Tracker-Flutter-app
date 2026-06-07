@@ -98,12 +98,14 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final userAsync = ref.watch(userProfileStreamProvider(userId));
   final recAsync = ref.watch(recurringStreamProvider(activeWorkspaceId));
 
-  if (txAsync.hasError) return AsyncValue.error('Transactions: ${txAsync.error}', txAsync.stackTrace!);
-  if (goalsAsync.hasError) return AsyncValue.error('Goals: ${goalsAsync.error}', goalsAsync.stackTrace!);
-  if (userAsync.hasError) return AsyncValue.error('Profile: ${userAsync.error}', userAsync.stackTrace!);
-  if (recAsync.hasError) return AsyncValue.error('Recurring: ${recAsync.error}', recAsync.stackTrace!);
+  // If critical user data is missing and we aren't loading, that's an error.
+  if (userAsync.hasError) return AsyncValue.error('Profile Error: ${userAsync.error}', userAsync.stackTrace!);
+  
+  // If we are still loading critical user data, show loading.
+  if (userAsync.isLoading && !userAsync.hasValue) return const AsyncValue.loading();
 
-  // COMPACT WEB OPTIMIZATION: Provide immediate empty state if first-load is slow
+  // For other streams, we are more lenient. If they error, we show empty lists
+  // instead of crashing the whole dashboard.
   final transactions = txAsync.value ?? [];
   final goals = goalsAsync.value ?? [];
   final userData = userAsync.value ?? {};
@@ -128,7 +130,11 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   Map<String, double> categoryBreakdown = {};
 
   final sortedTx = [...transactions];
-  sortedTx.sort((a, b) => b.date.compareTo(a.date));
+  try {
+    sortedTx.sort((a, b) => b.date.compareTo(a.date));
+  } catch (e) {
+    debugPrint('Sort error: $e');
+  }
 
   for (final tx in sortedTx) {
     if (tx.type == 'income') {
@@ -142,7 +148,9 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
         totalIncome += tx.amount;
       } else {
         totalExpense += tx.amount;
-        categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
+        if (tx.category.isNotEmpty) {
+          categoryBreakdown[tx.category] = (categoryBreakdown[tx.category] ?? 0) + tx.amount;
+        }
       }
     }
   }

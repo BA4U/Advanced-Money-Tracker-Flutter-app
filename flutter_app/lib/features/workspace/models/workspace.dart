@@ -1,14 +1,12 @@
 class WorkspacePermissions {
   final bool transactions;
   final bool goals;
-  final bool budgets;
   final bool loans;
   final Map<String, dynamic>? rawData;
 
   WorkspacePermissions({
     this.transactions = true,
     this.goals = true,
-    this.budgets = true,
     this.loans = true,
     this.rawData,
   });
@@ -23,7 +21,6 @@ class WorkspacePermissions {
     return WorkspacePermissions(
       transactions: _parse(map['transactions']),
       goals: _parse(map['goals']),
-      budgets: _parse(map['budgets']),
       loans: _parse(map['loans']),
       rawData: map,
     );
@@ -34,7 +31,6 @@ class WorkspacePermissions {
     return {
       'transactions': transactions,
       'goals': goals,
-      'budgets': budgets,
       'loans': loans,
     };
   }
