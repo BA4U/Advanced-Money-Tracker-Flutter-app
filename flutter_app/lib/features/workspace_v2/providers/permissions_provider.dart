@@ -114,12 +114,7 @@ WorkspacePermissionsV2 _migrateV1Permissions(WorkspacePermissions v1) {
       edit: v1.goals,
       delete: false,
     ),
-    budgets: FeatureAccess(
-      view: v1.budgets,
-      create: v1.budgets,
-      edit: v1.budgets,
-      delete: false,
-    ),
+    budgets: const FeatureAccess(view: false, create: false, edit: false, delete: false),
     loans: FeatureAccess(
       view: v1.loans,
       create: v1.loans,

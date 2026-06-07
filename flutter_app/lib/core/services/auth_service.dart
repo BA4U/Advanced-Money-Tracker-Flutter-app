@@ -80,12 +80,26 @@ class AuthService {
   Future<void> deleteAccount(WidgetRef ref) async {
     final user = _auth.currentUser;
     if (user == null) return;
-
-    // 1. Delete all Firestore data first
+    
+    final uid = user.uid; // Capture UID before deletion
     final firestore = ref.read(firestoreServiceProvider);
-    await firestore.deleteUserAccount(user.uid);
 
-    // 2. Delete the Auth account
+    // 1. Delete the Auth account first.
+    // This will throw 'requires-recent-login' if the session is too old.
     await user.delete();
+
+    // 2. If we reach here, Auth is gone. Now clean up Firestore.
+    // We don't need to be "logged in" for the service to call deleteUserAccount(uid)
+    // because the service uses the Admin-like logic on the client side (batch deletes).
+    try {
+      await firestore.deleteUserAccount(uid);
+    } catch (e) {
+      // If Firestore cleanup fails after Auth is already deleted, 
+      // we log it, but the user is already successfully signed out/deleted.
+      print('Firestore cleanup failed after auth deletion: $e');
+    }
+
+    // 3. Force sign out locally just to clear any cached tokens
+    await _auth.signOut();
   }
 }
