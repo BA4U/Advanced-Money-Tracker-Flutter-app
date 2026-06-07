@@ -182,7 +182,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                         IconButton(
                           icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
                           tooltip: 'Download Receipt',
-                          onPressed: () => ref.read(pdfServiceProvider).generateTransactionReceipt(widget.transaction!),
+                          onPressed: () => ref.read(exportServiceProvider).generateTransactionsReport([widget.transaction!], 'Transaction Receipt'),
                         ),
                       IconButton(
                         icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
