@@ -100,7 +100,7 @@ class ExportService {
   }
 
   void _downloadWeb(List<int> bytes, String fileName, String mimeType) {
-    final dynamic blob = html.Blob([bytes], mimeType);
+    final dynamic blob = html.Blob([bytes]);
     final dynamic url = html.Url.createObjectUrlFromBlob(blob);
     final dynamic anchor = html.document.createElement('a');
     anchor.href = url;
@@ -110,6 +110,74 @@ class ExportService {
     anchor.click();
     html.document.body!.children.remove(anchor);
     html.Url.revokeObjectUrl(url);
+  }
+
+  Future<void> generateTransactionReceipt(Transaction transaction) async {
+    final pdf = pw.Document();
+    final dateStr = DateFormat('MMM dd, yyyy - hh:mm a').format(
+      DateTime.fromMillisecondsSinceEpoch(transaction.date),
+    );
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        build: (pw.Context context) {
+          return pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _buildHeader('Transaction Receipt'),
+              pw.SizedBox(height: 40),
+              pw.Container(
+                padding: const pw.EdgeInsets.all(24),
+                decoration: pw.BoxDecoration(
+                  color: PdfColors.grey100,
+                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(12)),
+                ),
+                child: pw.Column(
+                  children: [
+                    _buildReceiptRow('Status', 'COMPLETED', color: incomeColor),
+                    pw.Divider(color: PdfColors.grey300),
+                    _buildReceiptRow('Transaction ID', transaction.id ?? 'N/A'),
+                    _buildReceiptRow('Date', dateStr),
+                    _buildReceiptRow('Category', transaction.category),
+                    _buildReceiptRow('Type', transaction.type.toUpperCase(), 
+                      color: transaction.type == 'income' ? incomeColor : expenseColor),
+                    pw.SizedBox(height: 20),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                        pw.Text(
+                          '${transaction.type == 'income' ? '+' : '-'}${transaction.amount.toStringAsFixed(2)}',
+                          style: pw.TextStyle(
+                            fontSize: 28, 
+                            fontWeight: pw.FontWeight.bold, 
+                            color: transaction.type == 'income' ? incomeColor : expenseColor
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (transaction.note.isNotEmpty) ...[
+                pw.SizedBox(height: 24),
+                pw.Text('NOTE', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: textMuted)),
+                pw.SizedBox(height: 8),
+                pw.Text(transaction.note, style: const pw.TextStyle(fontSize: 14)),
+              ],
+              pw.Spacer(),
+              _buildFooter(),
+            ],
+          );
+        },
+      ),
+    );
+
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat format) async => pdf.save(),
+      name: 'receipt_${transaction.id ?? 'new'}.pdf',
+    );
   }
 
   Future<void> generateTransactionsReport(
@@ -178,7 +246,7 @@ class ExportService {
                     pw.Text('FINANCIAL HEALTH', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
                     pw.SizedBox(height: 12),
                     pw.Text('Your top spending category is "${sortedCats.isNotEmpty ? sortedCats.first.key : 'N/A'}", which accounts for ${totalExpense > 0 ? ((sortedCats.first.value / totalExpense) * 100).toStringAsFixed(1) : 0}% of your expenses.',
-                      style: const pw.TextStyle(fontSize: 9, lineHeight: 1.5)),
+                      style: const pw.TextStyle(fontSize: 9, lineSpacing: 1.5)),
                   ],
                 ),
               ),

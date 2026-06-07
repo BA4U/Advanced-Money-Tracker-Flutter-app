@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../models/workspace.dart';
@@ -47,14 +48,26 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
   WorkspaceNotifier(this.ref) : super(WorkspaceState()) {
     _init();
-    ref.listen(currentUserProvider, (prev, next) {
-      if (next != null && (prev == null || prev.uid != next.uid)) {
-        _loadWorkspaces(next.uid, next.email ?? '');
+    
+    // EDGE CASE FIX: We now listen to the UserSync provider.
+    // This ensures we ONLY load workspaces once the profile is confirmed in Firestore.
+    ref.listen(userSyncProvider, (prev, next) {
+      if (next.value == true) {
+        final user = ref.read(currentUserProvider);
+        if (user != null) {
+          _loadWorkspaces(user.uid, user.email ?? '');
+        }
       }
     });
   }
 
   Future<void> _init() async {
+    final syncReady = ref.read(userSyncProvider).value ?? false;
+    if (!syncReady) {
+      // Still syncing profile, wait for the listener above
+      return;
+    }
+
     final user = ref.read(currentUserProvider);
     if (user == null) {
       state = WorkspaceState(loading: false);
@@ -121,8 +134,11 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         try {
           final wsDoc = await firestore.workspaces.doc(id).get();
           if (wsDoc.exists) {
-            loadedWorkspaces.add(Workspace.fromMap(wsDoc.data()! as Map<String, dynamic>, wsDoc.id));
-            seenIds.add(id);
+            final data = wsDoc.data();
+            if (data != null) {
+              loadedWorkspaces.add(Workspace.fromMap(data as Map<String, dynamic>, wsDoc.id));
+              seenIds.add(id);
+            }
           } else if (id == userId) {
             // Create personal workspace if it doesn't exist in Firestore but is the user's ID
             await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
@@ -133,13 +149,17 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
             }
           }
         } catch (e) {
-          print('Error loading workspace $id: $e');
+          // SAFE FALLBACK: If we can't load a specific workspace (e.g. permission denied)
+          // we just skip it instead of letting the whole load fail.
+          debugPrint('Skipping inaccessible workspace $id: $e');
         }
       }
 
       String? activeId = userData['lastActiveWorkspace'] as String?;
-      if (activeId == null || !workspaceIds.contains(activeId)) {
-        activeId = userId;
+      
+      // CRASH PROTECTION: Ensure activeId actually exists in our loaded list
+      if (activeId == null || !seenIds.contains(activeId)) {
+        activeId = userId; // Fallback to personal
       }
 
       state = state.copyWith(
@@ -228,6 +248,15 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     if (user == null) return;
 
     final firestore = ref.read(firestoreServiceProvider);
+    
+    // EDGE CASE FIX: Verify workspace still exists before accepting
+    final wsDoc = await firestore.workspaces.doc(invite.workspaceId).get();
+    if (!wsDoc.exists) {
+      // Cleanup the orphan invite
+      await firestore.db.collection('workspace_invites').doc(invite.id).delete();
+      throw Exception('This workspace no longer exists.');
+    }
+
     final batch = firestore.db.batch();
 
     final joinedAt = DateTime.now().millisecondsSinceEpoch;
@@ -447,8 +476,19 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         'workspaces': FieldValue.arrayRemove([workspaceId]),
       });
 
-      // 3. Delete associated data (Simplified for now, usually you'd want a cloud function for this)
-      // Delete transactions
+      // 3. EDGE CASE FIX: Clean up all pending invites for this workspace
+      final invitesSnap = await firestore.db
+          .collection('workspace_invites')
+          .where('workspaceId', isEqualTo: workspaceId)
+          .get();
+      
+      final inviteBatch = firestore.db.batch();
+      for (var doc in invitesSnap.docs) {
+        inviteBatch.delete(doc.reference);
+      }
+      await inviteBatch.commit();
+
+      // 4. Delete associated data
       final txs = await firestore.transactions.where('workspaceId', isEqualTo: workspaceId).get();
       for (var doc in txs.docs) {
         await doc.reference.delete();

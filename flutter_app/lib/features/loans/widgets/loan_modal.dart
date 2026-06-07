@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../models/loan.dart';
@@ -77,12 +78,19 @@ class _LoanModalState extends ConsumerState<LoanModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
+      final isOffline = ref.read(isOfflineProvider).value ?? false;
+
       if (widget.loan == null) {
-        final docRef = await firestore.loans.add(loan.toMap());
+        final saveFuture = firestore.loans.add(loan.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await saveFuture;
+        }
         
-        // Schedule Notification
-        await ref.read(localNotificationServiceProvider).scheduleLoanReminder(
-          loanId: docRef.id,
+        // Schedule Notification (non-blocking)
+        ref.read(localNotificationServiceProvider).scheduleLoanReminder(
+          loanId: 'offline_temp_${DateTime.now().millisecondsSinceEpoch}',
           loanName: loan.name,
           amount: loan.emiAmount,
           dayOfMonth: loan.nextPaymentDay,
@@ -98,10 +106,15 @@ class _LoanModalState extends ConsumerState<LoanModal> {
           details: {'totalAmount': loan.totalAmount, 'emiAmount': loan.emiAmount},
         );
       } else {
-        await firestore.loans.doc(loan.id).update(loan.toMap());
+        final updateFuture = firestore.loans.doc(loan.id).update(loan.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await updateFuture;
+        }
         
         // Re-schedule Notification
-        await ref.read(localNotificationServiceProvider).scheduleLoanReminder(
+        ref.read(localNotificationServiceProvider).scheduleLoanReminder(
           loanId: loan.id!,
           loanName: loan.name,
           amount: loan.emiAmount,
@@ -118,7 +131,8 @@ class _LoanModalState extends ConsumerState<LoanModal> {
           details: {'remainingAmount': loan.remainingAmount},
         );
       }
-      if (mounted) Navigator.pop(context);
+      
+      if (mounted && !isOffline) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -127,6 +141,19 @@ class _LoanModalState extends ConsumerState<LoanModal> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _handleOfflineSave(BuildContext context) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Loan details saved locally. Will sync when online.'),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.pop(context);
     }
   }
 

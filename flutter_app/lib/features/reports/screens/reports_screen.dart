@@ -67,6 +67,14 @@ final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
 });
 
 final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return ReportsData(
+    totalIncome: 0, totalExpense: 0, transactions: [], 
+    monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
+    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {}
+  );
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   final filter = ref.watch(reportsFilterProvider);
@@ -481,6 +489,7 @@ class _ExportOptionsModal extends ConsumerStatefulWidget {
 class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
   String _format = 'PDF';
   String _range = 'Last 30 Days';
+  DateTimeRange? _customExportRange;
   bool _includeProfile = true;
 
   @override
@@ -510,12 +519,62 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
           _buildChipRow(['PDF', 'Excel', 'CSV'], _format, (v) => setState(() => _format = v)),
           const SizedBox(height: 20),
           _buildOptionLabel('Date Range'),
-          _buildChipRow(['Last 7 Days', 'Last 30 Days', 'This Year'], _range, (v) => setState(() => _range = v)),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ...['Last 7 Days', 'Last 30 Days', 'This Year'].map((item) => ChoiceChip(
+                label: Text(item, style: TextStyle(color: _range == item ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                selected: _range == item,
+                onSelected: (selected) {
+                  if (selected) setState(() => _range = item);
+                },
+                selectedColor: AppColors.primaryColor,
+                backgroundColor: AppColors.bgDeep,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                side: BorderSide(color: _range == item ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+              )).toList(),
+              ChoiceChip(
+                label: Text(_range.startsWith('Custom') ? _range : 'Custom Range', 
+                  style: TextStyle(color: _range.startsWith('Custom') ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                selected: _range.startsWith('Custom'),
+                onSelected: (selected) async {
+                  if (selected) {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now(),
+                      builder: (context, child) => Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.dark(
+                            primary: AppColors.primaryColor,
+                            onPrimary: Colors.white,
+                            surface: AppColors.surface,
+                            onSurface: AppColors.textMain,
+                          ),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      setState(() => _range = 'Custom (${DateFormat('MM/dd').format(picked.start)} - ${DateFormat('MM/dd').format(picked.end)})');
+                      // We'll use these dates in _filterTransactions below
+                      _customExportRange = picked;
+                    }
+                  }
+                },
+                selectedColor: AppColors.primaryColor,
+                backgroundColor: AppColors.bgDeep,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                side: BorderSide(color: _range.startsWith('Custom') ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+              ),
+            ],
+          ),
           const SizedBox(height: 20),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Include My Details', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 14)),
-            subtitle: const Text('Name and Email only (Workspace hidden)', style: TextStyle(fontSize: 11)),
+            subtitle: const Text('Name and Email only', style: TextStyle(fontSize: 11)),
             value: _includeProfile,
             onChanged: (v) => setState(() => _includeProfile = v),
             activeColor: AppColors.primaryColor,
@@ -523,6 +582,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
           const SizedBox(height: 32),
           ElevatedButton(
             onPressed: () {
+              final currentFilter = ref.read(reportsFilterProvider);
               final List<Transaction> filtered = _filterTransactions();
               final profileInfo = _includeProfile ? {
                 'name': user?.displayName ?? 'Anonymous',
@@ -530,10 +590,14 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
               } : null;
 
               final exportService = ref.read(exportServiceProvider);
+              final reportTitle = currentFilter.timeRange == 'Custom' && currentFilter.customRange != null
+                  ? 'Financial Report (${DateFormat('MMM dd').format(currentFilter.customRange!.start)} - ${DateFormat('MMM dd').format(currentFilter.customRange!.end)})'
+                  : 'Financial Report ($_range)';
+
               if (_format == 'PDF') {
                 exportService.generateTransactionsReport(
                   filtered, 
-                  'Financial Report ($_range)',
+                  reportTitle,
                   profileInfo: profileInfo,
                   categoryTypes: categoryTypes,
                 );
@@ -584,13 +648,24 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
   List<Transaction> _filterTransactions() {
     final now = DateTime.now();
     DateTime threshold;
-    if (_range == 'Last 7 Days') threshold = now.subtract(const Duration(days: 7));
-    else if (_range == 'Last 30 Days') threshold = now.subtract(const Duration(days: 30));
-    else threshold = DateTime(now.year, 1, 1);
+    DateTime? endThreshold;
+
+    if (_range.startsWith('Custom') && _customExportRange != null) {
+      threshold = _customExportRange!.start;
+      endThreshold = _customExportRange!.end.add(const Duration(days: 1));
+    } else if (_range == 'Last 7 Days') {
+      threshold = now.subtract(const Duration(days: 7));
+    } else if (_range == 'Last 30 Days') {
+      threshold = now.subtract(const Duration(days: 30));
+    } else {
+      threshold = DateTime(now.year, 1, 1);
+    }
 
     return widget.data.transactions.where((t) {
       final date = DateTime.fromMillisecondsSinceEpoch(t.date);
-      return date.isAfter(threshold);
+      bool isAfter = date.isAfter(threshold);
+      bool isBefore = endThreshold == null || date.isBefore(endThreshold);
+      return isAfter && isBefore;
     }).toList();
   }
 }
@@ -808,7 +883,9 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
               getTooltipColor: (_) => AppColors.surface,
               getTooltipItem: (group, groupIndex, rod, rodIndex) {
                 final month = sortedMonths[groupIndex];
-                return BarTooltipItem('$month\n\${Formatters.currency(rod.toY)}', const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold));
+                final monthName = _getMonthName(month.split('-')[1]);
+                final year = month.split('-')[0];
+                return BarTooltipItem('$monthName $year\n${Formatters.currency(rod.toY)}', const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold));
               }
             ),
           ),
@@ -904,7 +981,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
       final d = DateTime.fromMillisecondsSinceEpoch(t.date);
       return '${d.year}-${d.month.toString().padLeft(2, '0')}' == monthKey;
     }).toList();
-    _showTxModal(monthKey, txns);
+    _showTxModal(DateFormat('MMMM yyyy').format(DateTime.parse('$monthKey-01')), txns);
   }
 
   void _showTxModal(String title, List<Transaction> txns) {
@@ -1107,7 +1184,8 @@ class _TransactionItem extends StatelessWidget {
             Text(tx.note.isNotEmpty ? tx.note : tx.category, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(tx.category, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
           ])),
-          Text('${isInc ? '+' : '-'}\${Formatters.compactCurrency(tx.amount)}', style: TextStyle(fontWeight: FontWeight.w900, color: col, fontSize: 13)),
+          const SizedBox(width: 8),
+          Text('${isInc ? '+' : '-'}${Formatters.compactCurrency(tx.amount)}', style: TextStyle(fontWeight: FontWeight.w900, color: col, fontSize: 13)),
         ],
       ),
     );
