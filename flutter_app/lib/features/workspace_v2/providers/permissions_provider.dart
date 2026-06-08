@@ -24,6 +24,10 @@ final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
   final user = ref.watch(currentUserProvider);
   if (workspace == null || user == null) return RolePresets.viewer;
 
+  // MASTER KEY: If the user is the owner, grant Owner permissions immediately.
+  // This prevents lockouts if the members map is inconsistent.
+  if (workspace.ownerId == user.uid) return RolePresets.owner;
+
   final member = workspace.members[user.uid];
   if (member == null) return RolePresets.viewer;
 
