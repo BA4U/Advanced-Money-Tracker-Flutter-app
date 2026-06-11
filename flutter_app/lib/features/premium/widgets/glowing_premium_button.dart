@@ -65,7 +65,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
                   Navigator.pop(context);
                 }
-                context.push('/premium');
+                context.push('/subscription');
               },
               borderRadius: BorderRadius.circular(16),
               child: Container(

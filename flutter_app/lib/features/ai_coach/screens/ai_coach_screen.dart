@@ -261,7 +261,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         final progress = (displayCount / limit).clamp(0.0, 1.0);
 
         return GestureDetector(
-          onTap: isPro ? null : () => context.push('/premium'),
+          onTap: isPro ? null : () => context.push('/subscription'),
           child: Container(
             margin: const EdgeInsets.only(right: 12),
             child: Column(

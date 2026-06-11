@@ -358,7 +358,8 @@ class _ProfileTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = auth_api.FirebaseAuth.instance.currentUser;
 
-    return Center(
+    return Align(
+      alignment: Alignment.topCenter,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 1000),
         child: SingleChildScrollView(
@@ -882,7 +883,8 @@ class _PreferencesTab extends ConsumerWidget {
         final tier = userData['tier'] ?? 'free';
         final isPremium = tier == 'premium' || tier == 'pro';
 
-        return Center(
+        return Align(
+          alignment: Alignment.topCenter,
           child: Container(
             constraints: const BoxConstraints(maxWidth: 800),
             child: SingleChildScrollView(
@@ -918,7 +920,7 @@ class _PreferencesTab extends ConsumerWidget {
                   const SizedBox(height: 8),
                   if (tier != 'pro')
                     GestureDetector(
-                      onTap: () => context.push('/premium'),
+                      onTap: () => context.push('/subscription'),
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -1463,7 +1465,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         color: canCreate ? Colors.transparent : AppColors.bgDeep.withOpacity(0.5),
       ),
       child: InkWell(
-        onTap: canCreate ? () => _showCreateWorkspaceDialog(context, ref) : () => context.push('/premium'),
+        onTap: canCreate ? () => _showCreateWorkspaceDialog(context, ref) : () => context.push('/subscription'),
         borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1487,7 +1489,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
 
     return ElevatedButton.icon(
       onPressed: isLocked 
-          ? () => context.push('/premium') 
+          ? () => context.push('/subscription')
           : () => _showInviteModal(context, ref, ws.id!, ws.name),
       icon: Icon(isLocked ? PhosphorIcons.lockKey() : PhosphorIcons.userPlus(), size: 14),
       label: Text(

@@ -594,22 +594,34 @@ class _NavItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
-        color: isActive ? AppColors.primaryColor : Colors.transparent,
+        color: isActive ? AppColors.primaryColor.withOpacity(0.12) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
+          hoverColor: AppColors.primaryColor.withOpacity(0.06),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: isActive ? Colors.white : AppColors.textMuted),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 3,
+                  height: 16,
+                  margin: const EdgeInsets.only(right: 11),
+                  decoration: BoxDecoration(
+                    color: isActive ? AppColors.primaryColor : Colors.transparent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Icon(icon, size: 20, color: isActive ? AppColors.primaryColor : AppColors.textMuted),
                 const SizedBox(width: 12),
                 Text(label,
                     style: TextStyle(
-                      fontSize: 13,
-                      color: isActive ? Colors.white : AppColors.textMuted,
+                      fontSize: 13.5,
+                      color: isActive ? AppColors.textMain : AppColors.textMuted,
                       fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                      letterSpacing: -0.1,
                     )),
               ],
             ),
