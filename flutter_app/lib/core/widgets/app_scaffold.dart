@@ -287,10 +287,7 @@ class _Sidebar extends ConsumerWidget {
                   );
                 }),
                 const SizedBox(height: 24),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: GlowingPremiumButton(),
-                ),
+                const GlowingPremiumButton(),
                 const SizedBox(height: 40),
               ],
             ),
@@ -329,7 +326,7 @@ class _Sidebar extends ConsumerWidget {
                   },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
                       color: AppColors.danger.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(10),
@@ -337,9 +334,9 @@ class _Sidebar extends ConsumerWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(PhosphorIcons.signOut(), size: 14, color: AppColors.danger),
-                        const SizedBox(width: 6),
-                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 12)),
+                        Icon(PhosphorIcons.signOut(), size: 16, color: AppColors.danger),
+                        const SizedBox(width: 8),
+                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 13)),
                       ],
                     ),
                   ),
