@@ -234,7 +234,7 @@ class _Sidebar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 260,
+      width: isDrawer ? null : 288,
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border, width: 0.5)),
@@ -287,10 +287,7 @@ class _Sidebar extends ConsumerWidget {
                   );
                 }),
                 const SizedBox(height: 24),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: GlowingPremiumButton(),
-                ),
+                const GlowingPremiumButton(),
                 const SizedBox(height: 40),
               ],
             ),
@@ -329,7 +326,7 @@ class _Sidebar extends ConsumerWidget {
                   },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
                       color: AppColors.danger.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(10),
@@ -337,9 +334,9 @@ class _Sidebar extends ConsumerWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(PhosphorIcons.signOut(), size: 14, color: AppColors.danger),
-                        const SizedBox(width: 6),
-                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 12)),
+                        Icon(PhosphorIcons.signOut(), size: 16, color: AppColors.danger),
+                        const SizedBox(width: 8),
+                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 13)),
                       ],
                     ),
                   ),
@@ -601,24 +598,24 @@ class _NavItem extends StatelessWidget {
           onTap: onTap,
           hoverColor: AppColors.primaryColor.withOpacity(0.06),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             child: Row(
               children: [
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   width: 3,
-                  height: 16,
+                  height: 18,
                   margin: const EdgeInsets.only(right: 11),
                   decoration: BoxDecoration(
                     color: isActive ? AppColors.primaryColor : Colors.transparent,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                Icon(icon, size: 20, color: isActive ? AppColors.primaryColor : AppColors.textMuted),
+                Icon(icon, size: 22, color: isActive ? AppColors.primaryColor : AppColors.textMuted),
                 const SizedBox(width: 12),
                 Text(label,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 15,
                       color: isActive ? AppColors.textMain : AppColors.textMuted,
                       fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
                       letterSpacing: -0.1,

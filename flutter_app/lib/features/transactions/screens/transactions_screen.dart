@@ -513,24 +513,99 @@ class _TransactionCard extends StatelessWidget {
     final isIncome = tx.type == 'income';
     final color = isIncome ? AppColors.income : AppColors.expense;
 
+    if (isWeb) {
+      // Table-like row for desktop: icon | title + category | creator | date | amount
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: AppColors.primaryColor.withOpacity(0.04),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border.withOpacity(0.2)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42, height: 42,
+                    decoration: BoxDecoration(
+                      color: color.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(_getIcon(tx.icon, isIncome), color: color, size: 22),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(tx.note.isNotEmpty ? tx.note : tx.category,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textMain, letterSpacing: -0.2),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 4),
+                        Text(tx.category,
+                          style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  if (tx.createdByName != null)
+                    Container(
+                      margin: const EdgeInsets.only(right: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text('By ${tx.createdByName}',
+                        style: const TextStyle(color: AppColors.primaryColor, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    ),
+                  SizedBox(
+                    width: 90,
+                    child: Text(Formatters.dateShort(tx.date),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  ),
+                  SizedBox(
+                    width: 130,
+                    child: Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 16)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(isWeb ? 16 : 24),
+        borderRadius: BorderRadius.circular(24),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(isWeb ? 16 : 24),
+          borderRadius: BorderRadius.circular(24),
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: isWeb ? 20 : 16, vertical: isWeb ? 14 : 16),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(isWeb ? 16 : 24),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
             ),
             child: Row(
               children: [
                 Container(
-                  width: isWeb ? 46 : 54, height: isWeb ? 46 : 54,
+                  width: 54, height: 54,
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(16),
@@ -547,7 +622,7 @@ class _TransactionCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: isWeb ? 18 : 16, color: AppColors.textMain),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 6),
                       Wrap(
@@ -566,37 +641,18 @@ class _TransactionCard extends StatelessWidget {
                           ),
                           Text(Formatters.dateShort(tx.date),
                               style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
-                          if (tx.createdByName != null && isWeb)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryColor.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'By ${tx.createdByName}',
-                                style: const TextStyle(color: AppColors.primaryColor, fontSize: 10, fontWeight: FontWeight.w800),
-                              ),
-                            ),
                         ],
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 20),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
-                      style: TextStyle(
-                        color: color,
-                        fontWeight: FontWeight.w900,
-                        fontSize: isWeb ? 22 : 18,
-                      )),
-                    if (isWeb)
-                      Text(tx.type.toUpperCase(), style: TextStyle(color: color.withOpacity(0.5), fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                  ],
-                ),
+                Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                  )),
               ],
             ),
           ),
