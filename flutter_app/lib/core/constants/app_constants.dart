@@ -4,7 +4,7 @@ import '../theme/colors.dart';
 class AppConstants {
   AppConstants._();
 
-  static const appVersion = '1.0.0';
+  static const appVersion = '2.6.6';
 
   static const String supportEmail = 'support@moneytracker.app';
 

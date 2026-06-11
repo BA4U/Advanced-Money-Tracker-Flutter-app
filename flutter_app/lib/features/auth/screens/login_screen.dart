@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -31,6 +32,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
+    
+    // OFFLINE CHECK
+    final isOffline = ref.read(isOfflineProvider).value ?? false;
+    if (isOffline) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Internet connection required to log in.'),
+          backgroundColor: AppColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     setState(() => _loading = true);
     try {
       await ref.read(authServiceProvider).signInWithEmail(
@@ -69,15 +84,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width > 900;
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
+            constraints: BoxConstraints(maxWidth: isWide ? 440 : 400),
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
-              child: Form(
+              child: Container(
+                padding: isWide ? const EdgeInsets.fromLTRB(40, 48, 40, 32) : EdgeInsets.zero,
+                decoration: isWide
+                    ? BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: AppColors.border.withOpacity(0.4)),
+                        boxShadow: [
+                          BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 32, offset: const Offset(0, 12)),
+                        ],
+                      )
+                    : null,
+                child: Form(
                 key: _formKey,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -131,24 +159,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       },
                     ),
                     const SizedBox(height: 24),
-                    ElevatedButton(
-                      onPressed: _loading ? null : _login,
-                      child: _loading
-                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Log In'),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: ElevatedButton(
+                        onPressed: _loading ? null : _login,
+                        child: _loading
+                            ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Text('Log In'),
+                      ),
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       height: 56,
-                      child: OutlinedButton.icon(
+                      child: OutlinedButton(
                         onPressed: _loading ? null : _googleLogin,
-                        icon: Icon(PhosphorIcons.googleLogo(), color: Colors.white),
-                        label: const Text('Continue with Google', 
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                         style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: AppColors.primaryColor.withOpacity(0.5)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          backgroundColor: Colors.white,
+                          side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Image.network(
+                              'https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg',
+                              height: 20,
+                              errorBuilder: (_, __, ___) => Icon(PhosphorIcons.googleLogo(), color: Colors.blue, size: 20),
+                            ),
+                            const SizedBox(width: 12),
+                            const Text('Sign in with Google', 
+                              style: TextStyle(
+                                color: Color(0xFF1F2937), 
+                                fontWeight: FontWeight.w600,
+                                fontSize: 16,
+                              )),
+                          ],
                         ),
                       ),
                     ),
@@ -159,6 +207,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         style: TextStyle(color: AppColors.primaryColor)),
                     ),
                   ],
+                ),
                 ),
               ),
             ),

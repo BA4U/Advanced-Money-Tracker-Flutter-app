@@ -19,6 +19,10 @@ enum GoalSort { date, targetAmount, savedAmount }
 final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -73,51 +77,88 @@ class GoalsScreen extends ConsumerWidget {
           final remaining = totalTarget - totalSaved;
           final overallPercent = totalTarget > 0 ? (totalSaved / totalTarget) : 0.0;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
-                const SizedBox(height: 40),
-                _buildSortToolbar(ref),
-                const SizedBox(height: 24),
-                if (isWeb)
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 20,
-                      mainAxisSpacing: 20,
-                      mainAxisExtent: 320,
-                    ),
-                    itemCount: goals.length,
-                    itemBuilder: (context, index) => GoalCard(
-                      goal: goals[index],
-                      compact: false,
-                      onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[index]) : null,
-                    ),
-                  )
-                else
-                  ...goals.map((goal) => GoalCard(
-                    goal: goal,
-                    compact: false,
-                    onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
-                  )),
-                const SizedBox(height: 100),
-              ],
+          return Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Savings Goals', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                    const SizedBox(height: 4),
+                    Text('Plan targets, track progress, and stay on pace to reach your milestones.', 
+                      style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 24),
+                    _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
+                    const SizedBox(height: 32),
+                    _buildSortToolbar(ref),
+                    const SizedBox(height: 20),
+                    if (isWeb)
+                      _buildWebGoalGrid(context, goals, perms)
+                    else
+                      ...goals.map((goal) => GoalCard(
+                        goal: goal,
+                        compact: false,
+                        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
+                      )),
+                    const SizedBox(height: 24),
+                    if (RbacHelper.canCreateGoals(perms))
+                      _buildAddGoalButton(context, isWeb),
+                    const SizedBox(height: 100),
+                  ],
+                ),
+              ),
             ),
           );
         },
       ),
-      floatingActionButton: (!isWeb && RbacHelper.canCreateGoals(perms))
-          ? FloatingActionButton(
-              onPressed: () => _showAddGoal(context),
-              backgroundColor: AppColors.primaryColor,
-              child: Icon(PhosphorIcons.plus(), color: Colors.white),
-            )
-          : null,
+    );
+  }
+
+  /// Two-column layout that lets each card keep its natural height,
+  /// avoiding the dead space caused by fixed aspect-ratio grid cells.
+  Widget _buildWebGoalGrid(BuildContext context, List<Goal> goals, dynamic perms) {
+    final left = <Widget>[];
+    final right = <Widget>[];
+    for (var i = 0; i < goals.length; i++) {
+      // GoalCard already applies a bottom margin in non-compact mode.
+      final card = GoalCard(
+        goal: goals[i],
+        compact: false,
+        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[i]) : null,
+      );
+      (i.isEven ? left : right).add(card);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Column(children: left)),
+        const SizedBox(width: 24),
+        Expanded(child: Column(children: right)),
+      ],
+    );
+  }
+
+  Widget _buildAddGoalButton(BuildContext context, bool isWeb) {
+    return Center(
+      child: Container(
+        width: double.infinity,
+        constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
+        child: ElevatedButton.icon(
+          onPressed: () => _showAddGoal(context),
+          icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
+          label: const Text('CREATE NEW GOAL', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primaryColor,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            elevation: 8,
+            shadowColor: AppColors.primaryColor.withOpacity(0.4),
+          ),
+        ),
+      ),
     );
   }
 
@@ -157,21 +198,21 @@ class GoalsScreen extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(child: _MiniSummaryCard(label: 'TOTAL TARGET', value: target, color: AppColors.textMain)),
-            const SizedBox(width: 16),
-            Expanded(child: _MiniSummaryCard(label: 'TOTAL SAVED', value: saved, color: AppColors.success)),
+            Expanded(child: _MiniSummaryCard(label: 'TARGET', value: target, color: AppColors.textMain)),
+            const SizedBox(width: 12),
+            Expanded(child: _MiniSummaryCard(label: 'SAVED', value: saved, color: AppColors.success)),
             if (isWeb) ...[
-              const SizedBox(width: 16),
-              Expanded(child: _MiniSummaryCard(label: 'REMAINING', value: remaining, color: AppColors.textMuted)),
+              const SizedBox(width: 12),
+              Expanded(child: _MiniSummaryCard(label: 'LEFT', value: remaining, color: AppColors.textMuted)),
             ]
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: AppColors.border.withOpacity(0.3)),
           ),
           child: Column(
@@ -179,27 +220,27 @@ class GoalsScreen extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('OVERALL PROGRESS', style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1)),
-                  Text('${(percent * 100).toInt()}%', style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 18)),
+                  const Text('PROGRESS', style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                  Text('${(percent * 100).toInt()}%', style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 16)),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(8),
                 child: LinearProgressIndicator(
                   value: percent,
-                  minHeight: 12,
+                  minHeight: 10,
                   backgroundColor: AppColors.bgDeep,
                   valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
                 ),
               ),
               if (!isWeb) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Remaining: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
-                    const Text('Keep pushing!', style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w900)),
+                    Text('Left: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+                    const Text('Keep pushing!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900)),
                   ],
                 ),
               ],
@@ -238,18 +279,21 @@ class _MiniSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
-          const SizedBox(height: 8),
-          Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w900)),
+          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1)),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w900)),
+          ),
         ],
       ),
     );

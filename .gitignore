@@ -55,3 +55,13 @@ build/
 website-out/
 test-results/
 .env*.local
+
+# Sensitive Keys
+ai_keys_backup.json
+*.p12
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+functions/.env
+*-firebase-adminsdk-*.json

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
+import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 import '../providers/invite_provider.dart';
 import 'permissions_editor.dart';
@@ -72,6 +73,8 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
 
   @override
   Widget build(BuildContext context) {
+    final isPro = ref.watch(isProProvider);
+
     return Container(
       padding: EdgeInsets.fromLTRB(
           24, 24, 24, MediaQuery.of(context).viewInsets.bottom + 32),
@@ -172,6 +175,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
               PermissionsEditor(
                 initialPermissions: _customPerms,
                 onChanged: (p) => _customPerms = p,
+                enabled: isPro,
               ),
               const SizedBox(height: 24),
               ElevatedButton(

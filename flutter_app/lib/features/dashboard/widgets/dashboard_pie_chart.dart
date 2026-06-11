@@ -2,17 +2,20 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../transactions/models/category_type.dart';
 
 class DashboardPieChart extends StatefulWidget {
   final Map<String, double> data;
   final String currency;
   final double totalIncome;
+  final List<CategoryType> categoryTypes;
 
   const DashboardPieChart({
     super.key,
     required this.data,
     required this.currency,
     required this.totalIncome,
+    required this.categoryTypes,
   });
 
   @override
@@ -44,81 +47,75 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16), // Trimmed padding
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          // Removed the internal "Expense Breakdown" header as requested
-          Row(
-            children: [
-              Expanded(
-                flex: 4,
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      PieChart(
-                        PieChartData(
-                          pieTouchData: PieTouchData(
-                            touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                              setState(() {
-                                if (!event.isInterestedForInteractions ||
-                                    pieTouchResponse == null ||
-                                    pieTouchResponse.touchedSection == null) {
-                                  touchedIndex = -1;
-                                  return;
-                                }
-                                touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                              });
-                            },
-                          ),
-                          sectionsSpace: 6,
-                          centerSpaceRadius: 50,
-                          sections: _buildSections(sortedEntries, totalExpense),
-                        ),
+          Expanded(
+            flex: 4,
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  PieChart(
+                    PieChartData(
+                      pieTouchData: PieTouchData(
+                        touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                          setState(() {
+                            if (!event.isInterestedForInteractions ||
+                                pieTouchResponse == null ||
+                                pieTouchResponse.touchedSection == null) {
+                              touchedIndex = -1;
+                              return;
+                            }
+                            touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                          });
+                        },
                       ),
-                      // Center Text: Total Expense
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          constraints: const BoxConstraints(maxWidth: 80),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text('TOTAL SPENT', 
-                                style: TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                              const SizedBox(height: 4),
-                              Text(
-                                Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
-                                style: const TextStyle(
-                                  color: AppColors.textMain, 
-                                  fontSize: 16, 
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.5
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                      sectionsSpace: 4,
+                      centerSpaceRadius: 35,
+                      sections: _buildSections(sortedEntries, totalExpense),
+                    ),
                   ),
-                ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      constraints: const BoxConstraints(maxWidth: 80),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('SPENT', 
+                            style: TextStyle(color: AppColors.textMuted, fontSize: 7, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                          const SizedBox(height: 2),
+                          Text(
+                            Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
+                            maxLines: 1,
+                            style: const TextStyle(
+                              color: AppColors.textMain, 
+                              fontSize: 14, 
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.5
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 32),
-              Expanded(
-                flex: 5,
-                child: _buildLegend(sortedEntries, totalExpense),
-              ),
-            ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(
+            flex: 5,
+            child: _buildLegend(sortedEntries, totalExpense),
           ),
         ],
       ),
@@ -126,14 +123,6 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
   }
 
   List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries, double total) {
-    final List<Color> colors = [
-      AppColors.primaryColor,
-      const Color(0xFF8B5CF6),
-      const Color(0xFFF59E0B),
-      const Color(0xFFEC4899),
-      const Color(0xFF06B6D4),
-    ];
-
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -143,11 +132,22 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
-      final radius = isTouched ? 35.0 : 30.0;
-      final color = colors[i % colors.length];
+      final radius = isTouched ? 28.0 : 24.0;
+      
+      final catType = widget.categoryTypes.firstWhere(
+        (c) => c.name.toLowerCase() == topEntries[i].key.toLowerCase(),
+        orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense')
+      );
+      
+      Color sliceColor;
+      try {
+        sliceColor = Color(int.parse(catType.color.replaceAll('#', '0xFF')));
+      } catch (_) {
+        sliceColor = AppColors.primaryColor;
+      }
       
       sections.add(PieChartSectionData(
-        color: color,
+        color: sliceColor,
         value: topEntries[i].value,
         title: '',
         radius: radius,
@@ -161,7 +161,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         color: AppColors.textMuted.withOpacity(0.2),
         value: otherValue,
         title: '',
-        radius: isTouched ? 35.0 : 30.0,
+        radius: isTouched ? 28.0 : 24.0,
         showTitle: false,
       ));
     }
@@ -170,14 +170,6 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
   }
 
   Widget _buildLegend(List<MapEntry<String, double>> entries, double total) {
-    final List<Color> colors = [
-      AppColors.primaryColor,
-      const Color(0xFF8B5CF6),
-      const Color(0xFFF59E0B),
-      const Color(0xFFEC4899),
-      const Color(0xFF06B6D4),
-    ];
-
     final topEntries = entries.take(4).toList();
     final hasOthers = entries.length > 4;
     final otherValue = hasOthers ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) : 0.0;
@@ -190,8 +182,21 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
           final i = e.key;
           final entry = e.value;
           final pct = (entry.value / total) * 100;
+          
+          final catType = widget.categoryTypes.firstWhere(
+            (c) => c.name.toLowerCase() == entry.key.toLowerCase(),
+            orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense')
+          );
+
+          Color itemColor;
+          try {
+            itemColor = Color(int.parse(catType.color.replaceAll('#', '0xFF')));
+          } catch (_) {
+            itemColor = AppColors.primaryColor;
+          }
+
           return _LegendItem(
-            color: colors[i % colors.length],
+            color: itemColor,
             label: entry.key,
             amount: Formatters.compactCurrency(entry.value, currencyCode: widget.currency),
             percent: '${pct.toStringAsFixed(0)}%',

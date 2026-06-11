@@ -11,6 +11,7 @@ import { Budget } from './pages/Budget';
 import { Reports } from './pages/Reports';
 import { AICoach } from './pages/AICoach';
 import { Settings } from './pages/Settings';
+import { InviteRedirect } from './pages/InviteRedirect';
 import { Profile } from './pages/Profile';
 import { Scheduled } from './pages/Scheduled';
 import { Goals } from './pages/Goals';
@@ -30,6 +31,7 @@ function App() {
               {/* Public Routes */}
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
+              <Route path="/invite" element={<InviteRedirect />} />
 
               {/* Protected Routes */}
               <Route

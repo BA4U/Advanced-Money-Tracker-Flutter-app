@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/suggestion_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
@@ -11,10 +13,16 @@ import '../widgets/loan_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../dashboard/screens/dashboard_screen.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 // Changed to StreamProvider for Real-time Syncing
 final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -45,6 +53,8 @@ class LoansScreen extends ConsumerWidget {
     final loansAsync = ref.watch(loansStreamProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
 
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: loansAsync.when(
@@ -56,25 +66,69 @@ class LoansScreen extends ConsumerWidget {
                 actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null, 
                 onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
               )
-            : ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: loans.length,
-                itemBuilder: (context, index) {
-                  final loan = loans[index];
-                  return _LoanCard(
-                    loan: loan,
-                    onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
-                  );
-                },
+            : Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: ListView(
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const Text('Loans & EMIs', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                      const SizedBox(height: 4),
+                      Text('Track your debts, manage interest rates, and plan your repayment journey.', 
+                        style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 24),
+                      if (isWeb)
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 24,
+                            mainAxisSpacing: 24,
+                            childAspectRatio: 1.5,
+                          ),
+                          itemCount: loans.length,
+                          itemBuilder: (context, index) => _LoanCard(
+                            loan: loans[index],
+                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
+                          ),
+                        )
+                      else
+                        ...loans.map((loan) => _LoanCard(
+                          loan: loan,
+                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
+                        )),
+                      const SizedBox(height: 24),
+                      if (RbacHelper.canCreateLoans(perms))
+                        _buildAddLoanButton(context, isWeb),
+                      const SizedBox(height: 100),
+                    ],
+                  ),
+                ),
               ),
       ),
-      floatingActionButton: RbacHelper.canCreateLoans(perms)
-          ? FloatingActionButton(
-              onPressed: () => _showAddLoan(context),
-              backgroundColor: AppColors.primaryColor,
-              child: Icon(PhosphorIcons.plus(), color: Colors.white),
-            )
-          : null,
+    );
+  }
+
+  Widget _buildAddLoanButton(BuildContext context, bool isWeb) {
+    return Center(
+      child: Container(
+        width: double.infinity,
+        constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
+        child: ElevatedButton.icon(
+          onPressed: () => _showAddLoan(context),
+          icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
+          label: const Text('ADD LOAN & EMI', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primaryColor,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            elevation: 8,
+            shadowColor: AppColors.primaryColor.withOpacity(0.4),
+          ),
+        ),
+      ),
     );
   }
 
@@ -97,13 +151,15 @@ class LoansScreen extends ConsumerWidget {
   }
 }
 
-class _LoanCard extends StatelessWidget {
+class _LoanCard extends ConsumerWidget {
   final Loan loan;
   final VoidCallback? onTap;
   const _LoanCard({required this.loan, this.onTap});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       child: Material(
@@ -176,6 +232,79 @@ class _LoanCard extends StatelessWidget {
                     const Spacer(),
                     _LoanInfo(label: 'Progress', value: '${(loan.progress * 100).toStringAsFixed(0)}%'),
                   ],
+                ),
+                
+                // --- LATE PAYMENT RISK SECTION ---
+                const SizedBox(height: 20),
+                StreamBuilder<Map<String, dynamic>>(
+                  stream: ref.read(suggestionServiceProvider).configStream,
+                  builder: (context, snapshot) {
+                    final config = snapshot.data ?? {};
+                    return FutureBuilder<DocumentSnapshot>(
+                      future: ref.read(firestoreServiceProvider).userDoc(user?.uid ?? '').get(),
+                      builder: (context, userSnap) {
+                        final userData = userSnap.data?.data() as Map<String, dynamic>? ?? {};
+                        final tier = userData['tier'] ?? 'free';
+                        
+                        final suggestion = ref.read(suggestionServiceProvider).getLoanSuggestion(
+                          config: config,
+                          tier: tier,
+                          impact: loan.singleMissedPaymentImpact,
+                          projectedBalance: loan.projectedBalanceAfterMiss,
+                        );
+
+                        return Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => context.push('/subscription'),
+                            borderRadius: BorderRadius.circular(16),
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger.withOpacity(0.05),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: AppColors.danger.withOpacity(0.1)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 16),
+                                          const SizedBox(width: 8),
+                                          const Text('If you miss this payment:', 
+                                            style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                      Text('+${Formatters.compactCurrency(loan.singleMissedPaymentImpact)}',
+                                        style: const TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.w900)),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          suggestion,
+                                          style: const TextStyle(color: AppColors.textMain, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(PhosphorIcons.caretRight(), color: AppColors.danger, size: 14),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                    );
+                  }
                 ),
               ],
             ),
