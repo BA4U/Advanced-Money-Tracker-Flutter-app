@@ -8,11 +8,26 @@ import { Button } from '../components/Button';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { InviteTeamModal } from '../components/InviteTeamModal';
-import { getUserProfile, updateUserProfile, createUserProfile, subscribeToCategoryTypes, initializeCategoryTypes, addCategoryType, updateCategoryType, deleteCategoryType } from '../services/firestore';
-import { updateProfile, sendPasswordResetEmail } from 'firebase/auth';
+import {
+    getUserProfile,
+    updateUserProfile,
+    createUserProfile,
+    subscribeToCategoryTypes,
+    initializeCategoryTypes,
+    addCategoryType,
+    updateCategoryType,
+    deleteCategoryType,
+    deleteUserAccount
+} from '../services/firestore';
+import { updateProfile, sendPasswordResetEmail, deleteUser, signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { useToast } from '../contexts/ToastContext';
-import { Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown, Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon, X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon, Users, Layers, Lock, Camera } from 'lucide-react';
+import {
+    Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown,
+    Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon,
+    X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon,
+    Users, Layers, Lock, Camera, LogOut
+} from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
 import type { WorkspaceInvite } from '../types/workspace';
@@ -21,12 +36,13 @@ import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
 
 export function Settings() {
-    const { i18n } = useTranslation();
+    const { i18n, t } = useTranslation();
     const location = useLocation();
     const navigate = useNavigate();
     const { user } = useAuth();
     const {
         activeWorkspace,
+        workspaces,
         currentUserRole,
         pendingWorkspaceInvites,
         sentWorkspaceInvites,
@@ -67,6 +83,18 @@ export function Settings() {
     const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
     const [memberSince, setMemberSince] = useState<string>('');
     const [hasChanges, setHasChanges] = useState(false);
+    const [planExpiresAt, setPlanExpiresAt] = useState<number | null>(null);
+    const [userTier, setUserTier] = useState<string>('free');
+
+    // Account Deletion States
+    const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [deleteConfirmationName, setDeleteConfirmationName] = useState('');
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [showSecurityModal, setShowSecurityModal] = useState(false);
+    const [deletionBlockedData, setDeletionBlockedData] = useState<{
+        ownedShared: any[],
+        memberOfOthers: any[]
+    } | null>(null);
 
     const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
         { id: 'profile', label: 'Profile', icon: <User size={18} /> },
@@ -89,6 +117,70 @@ export function Settings() {
         return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
     };
 
+    const handleLogout = async () => {
+        try {
+            await signOut(auth);
+            navigate('/login');
+        } catch (error) {
+            console.error('Logout failed:', error);
+        }
+    };
+
+    const handleDeleteAccountRequest = () => {
+        if (!user) return;
+
+        // 1. Strict Workspace Check
+        const ownedShared = workspaces.filter(ws =>
+            ws.ownerId === user.uid &&
+            ws.id !== user.uid &&
+            Object.keys(ws.members || {}).length > 1
+        );
+
+        const memberOfOthers = workspaces.filter(ws =>
+            ws.ownerId !== user.uid
+        );
+
+        if (ownedShared.length > 0 || memberOfOthers.length > 0) {
+            setDeletionBlockedData({ ownedShared, memberOfOthers });
+            return;
+        }
+
+        setShowDeleteModal(true);
+    };
+
+    const handleFinalDelete = async () => {
+        const targetName = displayName || user?.displayName || user?.email?.split('@')[0];
+        if (!user || deleteConfirmationName.trim() !== targetName) return;
+
+        setIsDeleting(true);
+        const uid = user.uid;
+
+        try {
+            // Delete Auth User First (Safety First)
+            await deleteUser(user);
+
+            // Success! Auth is gone, now clean up Firestore
+            try {
+                await deleteUserAccount(uid);
+            } catch (err) {
+                console.error("Firestore cleanup failed after auth deletion:", err);
+            }
+
+            showToast("Account and data deleted successfully.", "success");
+            navigate("/login");
+        } catch (error: any) {
+            console.error("Delete account error:", error);
+            setIsDeleting(false);
+            setShowDeleteModal(false);
+
+            if (error.code === 'auth/requires-recent-login') {
+                setShowSecurityModal(true);
+            } else {
+                showToast(`Deletion failed: ${error.message}`, "error");
+            }
+        }
+    };
+
     useEffect(() => {
         const loadVoices = () => {
             const voices = window.speechSynthesis.getVoices();
@@ -107,38 +199,23 @@ export function Settings() {
         
         const workspaceId = activeWorkspace?.id || user.uid;
         setCategoryTypesLoading(true);
-        console.log('[Settings] Initializing categories for:', workspaceId);
 
         const setupCategories = async () => {
             try {
-                // First, initialize default categories if they don't exist
                 await initializeCategoryTypes(workspaceId);
-                
                 if (cancelled) return;
-                
-                // Then set up real-time subscription
                 unsubscribe = subscribeToCategoryTypes(workspaceId, (types) => {
                     if (cancelled) return;
-                    console.log('[Settings] Received category types:', types.length, types);
-
-                    // Force a minimum set if somehow they are still empty
-                    if (types.length === 0) {
-                        console.warn('[Settings] No categories found even after init');
-                    }
-
                     setCategoryTypes(types);
                     setCategoryTypesLoading(false);
                 });
             } catch (error) {
                 console.error('[Settings] Failed to setup categories:', error);
-                if (!cancelled) {
-                    setCategoryTypesLoading(false);
-                }
+                if (!cancelled) setCategoryTypesLoading(false);
             }
         };
         
         setupCategories();
-        
         return () => {
             cancelled = true;
             if (unsubscribe) unsubscribe();
@@ -204,6 +281,8 @@ export function Settings() {
                 setLanguage(p.language || 'en');
                 setPreferredVoiceURI(p.preferredVoiceURI || '');
                 setMemberSince(formatMemberSince(p.createdAt || user.metadata?.creationTime || null));
+                setUserTier(p.tier || 'free');
+                setPlanExpiresAt(p.planExpiresAt || null);
                 if (p.language) i18n.changeLanguage(p.language);
             } else {
                 createUserProfile(user.uid, user.email || '', user.displayName || '').then(newProfile => {
@@ -238,17 +317,16 @@ export function Settings() {
     });
 
     useEffect(() => {
-        const hasChanges =
+        const changed =
             displayName !== initialValues.displayName ||
             photoURL !== initialValues.photoURL ||
             currency !== initialValues.currency ||
             budgetAlerts !== initialValues.budgetAlerts ||
             language !== initialValues.language ||
             preferredVoiceURI !== initialValues.preferredVoiceURI;
-        setHasChanges(hasChanges);
+        setHasChanges(changed);
     }, [displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI, initialValues]);
 
-    // Set initial values when profile loads
     useEffect(() => {
         if (displayName || photoURL || currency || language) {
             setInitialValues({
@@ -278,10 +356,6 @@ export function Settings() {
         setLoading(true);
         setSaved(false);
         try {
-            let currentProfile = await getUserProfile(user.uid);
-            if (!currentProfile) {
-                currentProfile = await createUserProfile(user.uid, user.email || '', displayName);
-            }
             await updateUserProfile(user.uid, {
                 displayName,
                 photoURL,
@@ -295,6 +369,7 @@ export function Settings() {
                 await updateProfile(user, { displayName });
             }
             setSaved(true);
+            setInitialValues({ displayName, photoURL, currency, budgetAlerts, language, preferredVoiceURI });
             setTimeout(() => setSaved(false), 3000);
         } catch (error) {
             console.error('Error saving settings:', error);
@@ -391,7 +466,7 @@ export function Settings() {
         switch (role) {
             case 'owner': return 'Full control including billing, invites, and workspace settings.';
             case 'admin': return 'Manage the team, resend invites, and edit all workspace data.';
-            case 'editor': return 'Create and edit transactions, goals, budgets, and loans.';
+            case 'editor': return 'Create and edit transactions, goals, and loans.';
             case 'viewer': return 'View-only access. Editing and inviting are disabled.';
             default: return 'Limited access.';
         }
@@ -484,9 +559,7 @@ export function Settings() {
                 {/* ===== PROFILE TAB ===== */}
                 {activeTab === 'profile' && (
                     <div className="settings-panel profile-v2">
-                        {/* Profile Hero Card */}
                         <Card className="settings-card profile-hero-card">
-                            {/* Profile Picture Row */}
                             <div className="profile-picture-section">
                                 <div className="hero-avatar-wrapper" onClick={() => fileInputRef.current?.click()}>
                                     {heroAvatar ? (
@@ -516,21 +589,31 @@ export function Settings() {
                                         className="name-input inline-name-input"
                                     />
                                     <p className="profile-email">{user?.email}</p>
+
+                                    <div className="tier-badge-container">
+                                        <div className={`tier-badge ${userTier}`}>
+                                            {userTier === 'pro' ? <Crown size={12} /> : userTier === 'premium' ? <Shield size={12} /> : <User size={12} />}
+                                            <span>{userTier.toUpperCase()} PLAN</span>
+                                        </div>
+                                        {planExpiresAt && userTier !== 'free' && (
+                                            <span className="expiry-text">
+                                                Ends on: {new Date(planExpiresAt).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                            </span>
+                                        )}
+                                    </div>
+
                                     {memberSinceDisplay && <p className="profile-member-since">Member since {memberSinceDisplay}</p>}
                                 </div>
                             </div>
 
-                            {/* Password Update */}
                             <div className="password-section">
                                 <Button variant="secondary" onClick={async () => {
-                                    const email = user?.email;
-                                    if (email) {
+                                    if (user?.email) {
                                         try {
-                                            await sendPasswordResetEmail(auth, email);
+                                            await sendPasswordResetEmail(auth, user.email);
                                             showToast('Password reset email sent!', 'success');
                                         } catch (error) {
-                                            console.error('Password reset error:', error);
-                                            showToast('Failed to send reset email. Please contact support.', 'error');
+                                            showToast('Failed to send reset email.', 'error');
                                         }
                                     }
                                 }} className="password-btn">
@@ -540,6 +623,28 @@ export function Settings() {
                             </div>
                         </Card>
 
+                        {/* Danger Zone */}
+                        <div className="danger-zone-section" style={{ marginTop: '2rem' }}>
+                            <h3 className="section-title text-red-500">Danger Zone</h3>
+                            <Card className="settings-card border-red-500/20 bg-red-500/5">
+                                <div className="flex items-center justify-between gap-4">
+                                    <div>
+                                        <h4 className="font-bold text-red-500 mb-1">Delete Account</h4>
+                                        <p className="text-sm text-gray-400">
+                                            Permanently remove your account and all personal data. Contributions to shared workspaces will be preserved.
+                                        </p>
+                                    </div>
+                                    <Button
+                                        variant="secondary"
+                                        className="border-red-500/50 text-red-500 hover:bg-red-500/10 whitespace-nowrap"
+                                        onClick={handleDeleteAccountRequest}
+                                    >
+                                        <Trash2 size={16} />
+                                        Delete My Account
+                                    </Button>
+                                </div>
+                            </Card>
+                        </div>
                     </div>
                 )}
 
@@ -644,7 +749,6 @@ export function Settings() {
                 {/* ===== WORKSPACE TAB ===== */}
                 {activeTab === 'workspace' && (
                     <div className="settings-panel">
-                        {/* Current workspace info */}
                         <Card className="settings-card">
                             <div className="card-icon-header">
                                 <div className="icon-circle"><Building2 size={22} /></div>
@@ -667,13 +771,11 @@ export function Settings() {
                             </div>
                         </Card>
 
-                        {/* Team Members - Invite section */}
                         <Card className="settings-card">
                             <div className="card-icon-header">
                                 <div className="icon-circle"><UserPlus size={22} /></div>
                                 <div><h2>Team Members</h2></div>
                             </div>
-
                             <div className="team-members-header">
                                 <p className="section-description">
                                     Manage who has access to this workspace and their permission levels.
@@ -689,7 +791,6 @@ export function Settings() {
                                     </Button>
                                 )}
                             </div>
-
                             {!canInviteMembers && (
                                 <div className="permission-banner">
                                     <Lock size={16} />
@@ -701,8 +802,6 @@ export function Settings() {
                                     </div>
                                 </div>
                             )}
-
-                            {/* Sent Invitations */}
                             {sentWorkspaceInvites.length > 0 && (
                                 <div className="sent-invites-section">
                                     <h3 className="section-subtitle">
@@ -733,14 +832,6 @@ export function Settings() {
                                                         <RefreshCw size={14} className={updatingInviteId === invite.id ? 'animate-spin' : ''} />
                                                     </button>
                                                     <button
-                                                        className="action-icon-btn"
-                                                        onClick={() => canInviteMembers && setEditingInvite(invite)}
-                                                        title={canInviteMembers ? 'Edit Role' : 'Only admins can edit'}
-                                                        disabled={!canInviteMembers || invite.status !== 'pending'}
-                                                    >
-                                                        <Edit3 size={14} />
-                                                    </button>
-                                                    <button
                                                         className="action-icon-btn delete"
                                                         onClick={() => canInviteMembers && setCancelingInvite(invite)}
                                                         title={canInviteMembers ? 'Cancel Invitation' : 'Only admins can cancel'}
@@ -757,7 +848,6 @@ export function Settings() {
                             )}
                         </Card>
 
-                        {/* Active Members List */}
                         {activeWorkspace && Object.keys(activeWorkspace.members || {}).filter(
                             uid => activeWorkspace.members[uid]?.status !== 'pending'
                         ).length > 0 && (
@@ -802,7 +892,6 @@ export function Settings() {
                                                                 <option value="admin">Admin</option>
                                                                 <option value="editor">Editor</option>
                                                                 <option value="viewer">Viewer</option>
-                                                                <option value="commenter">Commenter</option>
                                                             </select>
                                                         ) : (
                                                             <span className={`role-badge-pill role-${member.role}`}>
@@ -841,40 +930,6 @@ export function Settings() {
                                     </div>
                                 </Card>
                             )}
-
-                        {/* Pending Invitations for the current user */}
-                        {pendingWorkspaceInvites.length > 0 && (
-                            <Card className="settings-card">
-                                <div className="card-icon-header">
-                                    <div className="icon-circle"><UserPlus size={22} /></div>
-                                    <div><h2>Pending Collaborations</h2></div>
-                                </div>
-                                <div className="invitations-list">
-                                    {pendingWorkspaceInvites.map(invite => (
-                                        <div key={invite.id} className="invitation-card">
-                                            <div className="invitation-info">
-                                                <Building2 size={18} />
-                                                <div className="invitation-details">
-                                                    <span className="invitation-name">{invite.workspaceName}</span>
-                                                    <span className="invitation-meta">Invited by {invite.invitedByName}</span>
-                                                </div>
-                                            </div>
-                                            <div className="invitation-actions">
-                                                <span className="role-tag">{getRoleLabel(invite.role)}</span>
-                                                <Button
-                                                    size="sm"
-                                                    variant="primary"
-                                                    onClick={() => invite.id && handleAcceptInvitation(invite.id)}
-                                                    disabled={acceptingInviteId === invite.id}
-                                                >
-                                                    {acceptingInviteId === invite.id ? 'Accepting...' : 'Join Workspace'}
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </Card>
-                        )}
                     </div>
                 )}
 
@@ -886,289 +941,67 @@ export function Settings() {
                                 <div className="icon-circle"><Tag size={22} /></div>
                                 <div><h2>Category Management</h2></div>
                             </div>
-                            <p className="section-description">
-                                Customize your income and expense categories. Edit names, delete unused ones, or add new categories.
-                            </p>
-
                             <div className="category-types-list">
                                 <div className="category-type-group">
                                     <h4>Expense Categories</h4>
                                     {categoryTypesLoading ? (
-                                        <div className="loading-categories">
-                                            <div className="skeleton-line" />
-                                            <div className="skeleton-line" />
-                                            <p>Loading expense categories...</p>
-                                        </div>
-                                    ) : categoryTypes.filter(c => c.transactionType === 'expense').length === 0 ? (
-                                        <div className="empty-categories">
-                                            <p className="text-muted">No expense categories found.</p>
-                                            <Button variant="ghost" size="sm" onClick={() => user && initializeCategoryTypes(activeWorkspace?.id || user.uid)}>
-                                                Initialize Defaults
-                                            </Button>
-                                        </div>
+                                        <div className="loading-categories"><p>Loading...</p></div>
                                     ) : (
-                                        categoryTypes.filter(c => c.transactionType === 'expense').map(catType => {
-                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || {
-                                                icon: '📌',
-                                                label: catType.name
-                                            };
-                                            return (
-                                                <div key={catType.id} className="category-type-item">
-                                                    {editingCategoryTypeId === catType.id ? (
-                                                        <div className="category-type-edit">
-                                                            <Input
-                                                                value={editName}
-                                                                onChange={(e) => setEditName(e.target.value)}
-                                                                className="field-input"
-                                                                autoFocus
-                                                            />
-                                                            <div className="edit-actions">
-                                                                <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                                    <CheckIcon size={14} />
-                                                                </button>
-                                                                <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                                    <X size={14} />
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    ) : (
-                                                            <div className="category-row">
-                                                                <div className="category-type-info">
-                                                                    <span className="category-type-icon">{catInfo.icon}</span>
-                                                                    <div className="category-type-details">
-                                                                        <span className="category-type-name">{catType.name}</span>
-                                                                        <span className="category-type-tag">Custom</span>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="category-type-color-pill" style={{ backgroundColor: catType.color }} />
-                                                                <div className="category-type-actions">
-                                                                <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                                    <Edit size={14} />
-                                                                </button>
-                                                                <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                                    <Trash2 size={14} />
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    )}
+                                        categoryTypes.filter(c => c.transactionType === 'expense').map(catType => (
+                                            <div key={catType.id} className="category-type-item">
+                                                <div className="category-row">
+                                                    <div className="category-type-info">
+                                                        <span className="category-type-icon">📌</span>
+                                                        <span className="category-type-name">{catType.name}</span>
+                                                    </div>
+                                                    <div className="category-type-actions">
+                                                        <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete"><Trash2 size={14} /></button>
+                                                    </div>
                                                 </div>
-                                            );
-                                        })
-                                    )}
-                                </div>
-                                <div className="category-type-group">
-                                    <h4>Income Categories</h4>
-                                    {categoryTypesLoading ? (
-                                        <div className="loading-categories">
-                                            <div className="skeleton-line" />
-                                            <p>Loading income categories...</p>
-                                        </div>
-                                    ) : categoryTypes.filter(c => c.transactionType === 'income').length === 0 ? (
-                                        <div className="empty-categories">
-                                            <p className="text-muted">No income categories found.</p>
-                                        </div>
-                                    ) : (
-                                        categoryTypes.filter(c => c.transactionType === 'income').map(catType => {
-                                            const catInfo = CATEGORY_TYPE_INFO[catType.name.toLowerCase() as keyof typeof CATEGORY_TYPE_INFO] || {
-                                                icon: '💰',
-                                                label: catType.name
-                                            };
-                                            return (
-                                                <div key={catType.id} className="category-type-item">
-                                                    {editingCategoryTypeId === catType.id ? (
-                                                        <div className="category-type-edit">
-                                                            <Input
-                                                                value={editName}
-                                                                onChange={(e) => setEditName(e.target.value)}
-                                                                className="field-input"
-                                                                autoFocus
-                                                            />
-                                                            <div className="edit-actions">
-                                                                <button className="edit-btn save" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save" aria-label="Save category name">
-                                                                    <CheckIcon size={14} />
-                                                                </button>
-                                                                <button className="edit-btn cancel" onClick={() => setEditingCategoryTypeId(null)} title="Cancel" aria-label="Cancel editing">
-                                                                    <X size={14} />
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    ) : (
-                                                            <div className="category-row">
-                                                                <div className="category-type-info">
-                                                                    <span className="category-type-icon">{catInfo.icon}</span>
-                                                                    <div className="category-type-details">
-                                                                        <span className="category-type-name">{catType.name}</span>
-                                                                        <span className="category-type-tag">Custom</span>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="category-type-color-pill" style={{ backgroundColor: catType.color }} />
-                                                                <div className="category-type-actions">
-                                                                <button className="edit-btn" onClick={() => startEditing(catType)} title="Edit" aria-label="Edit category">
-                                                                    <Edit size={14} />
-                                                                </button>
-                                                                <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete" aria-label="Delete category">
-                                                                    <Trash2 size={14} />
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })
+                                            </div>
+                                        ))
                                     )}
                                 </div>
                             </div>
-
-                            {showAddCategoryType ? (
-                                <div className="add-category-type-form">
-                                    <div className="form-row">
-                                        <div className="form-group">
-                                            <label>Type</label>
-                                            <select
-                                                value={newCategoryTypeTransaction}
-                                                onChange={(e) => setNewCategoryTypeTransaction(e.target.value as 'income' | 'expense')}
-                                                className="settings-select"
-                                                title="Transaction type"
-                                                aria-label="Transaction type"
-                                            >
-                                                <option value="expense">Expense</option>
-                                                <option value="income">Income</option>
-                                            </select>
-                                        </div>
-                                        <div className="form-group flex-2">
-                                            <label>Category Name</label>
-                                            <Input
-                                                value={newCategoryTypeName}
-                                                onChange={(e) => setNewCategoryTypeName(e.target.value)}
-                                                placeholder="e.g., Marketing, Sales"
-                                                className="field-input"
-                                                title="New category name"
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="form-group">
-                                        <label>Selection Color</label>
-                                        <div className="color-picker-wrapper">
-                                            <input
-                                                type="color"
-                                                value={newCategoryTypeColor}
-                                                onChange={(e) => setNewCategoryTypeColor(e.target.value)}
-                                                className="native-color-input"
-                                                title="Pick a color"
-                                            />
-                                            <input
-                                                type="text"
-                                                value={newCategoryTypeColor}
-                                                onChange={(e) => {
-                                                    const val = e.target.value;
-                                                    if (/^#[0-9A-Fa-f]{0,6}$/.test(val)) {
-                                                        setNewCategoryTypeColor(val);
-                                                    }
-                                                }}
-                                                placeholder="#000000"
-                                                className="hex-input"
-                                                title="Enter hex color code"
-                                            />
-                                            <div className="color-preview" style={{ backgroundColor: newCategoryTypeColor }} />
-                                        </div>
-                                    </div>
-                                    <div className="form-actions">
-                                        <Button variant="secondary" size="sm" onClick={() => setShowAddCategoryType(false)}>
-                                            Cancel
-                                        </Button>
-                                        <Button variant="primary" size="sm" onClick={handleAddCategoryType}>
-                                            <Plus size={14} />
-                                            Create Category
-                                        </Button>
-                                    </div>
-                                </div>
-                            ) : (
-                                <Button variant="secondary" onClick={() => setShowAddCategoryType(true)} className="add-category-btn">
-                                    <Plus size={16} />
-                                    Register New Category
-                                </Button>
-                            )}
+                            <Button variant="secondary" onClick={() => setShowAddCategoryType(true)} className="add-category-btn">
+                                <Plus size={16} /> Register New Category
+                            </Button>
                         </Card>
                     </div>
                 )}
             </div>
 
-            {/* Modals */}
-            {showInviteModal && canInviteMembers && (
-                <InviteTeamModal onClose={() => setShowInviteModal(false)} />
-            )}
+            {/* MODALS */}
+            {showInviteModal && <InviteTeamModal onClose={() => setShowInviteModal(false)} />}
 
-            {editingInvite && (
-                <div className="modal-overlay" onClick={() => { setEditingInvite(null); setTempEditRole(null); }}>
+            {/* Account Deletion Modal */}
+            {showDeleteModal && (
+                <div className="modal-overlay" onClick={() => setShowDeleteModal(false)}>
                     <div className="modal-card mini-modal" onClick={e => e.stopPropagation()}>
                         <div className="modal-header">
-                            <h3>Edit Invitation Role</h3>
-                            <button className="modal-close" onClick={() => { setEditingInvite(null); setTempEditRole(null); }} title="Close modal" aria-label="Close modal">
-                                <X size={20} />
-                            </button>
+                            <h3 className="text-red-500">Confirm Deletion</h3>
+                            <button className="modal-close" onClick={() => setShowDeleteModal(false)}><X size={20} /></button>
                         </div>
-                        <div className="modal-body p-4">
-                            <p className="text-sm text-center mb-6 text-gray-400 font-mono">{editingInvite.email}</p>
-                            <div className="role-grid mb-8">
-                                {['viewer', 'editor', 'admin'].map(r => (
-                                    <button
-                                        key={r}
-                                        className={clsx('role-btn', (tempEditRole || editingInvite.role) === r && 'active')}
-                                        onClick={() => setTempEditRole(r)}
-                                        disabled={updatingInviteId === editingInvite.id}
-                                    >
-                                        {getRoleIcon(r)}
-                                        <span>{getRoleLabel(r)}</span>
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="modal-footer flex gap-3">
-                                <Button variant="secondary" className="flex-1" onClick={() => { setEditingInvite(null); setTempEditRole(null); }}>
-                                    Cancel
-                                </Button>
-                                <Button
-                                    variant="primary"
-                                    className="flex-1"
-                                    onClick={() => tempEditRole && handleUpdateInviteRole(editingInvite.id, tempEditRole)}
-                                    disabled={updatingInviteId === editingInvite.id || !tempEditRole || tempEditRole === editingInvite.role}
-                                >
-                                    {updatingInviteId === editingInvite.id ? 'Saving...' : 'Update Role'}
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {cancelingInvite && (
-                <div className="modal-overlay" onClick={() => { setCancelingInvite(null); }}>
-                    <div className="modal-card mini-modal" onClick={e => e.stopPropagation()}>
-                        <div className="modal-header">
-                            <h3>Cancel Invitation</h3>
-                            <button className="modal-close" onClick={() => { setCancelingInvite(null); }} title="Close modal" aria-label="Close modal">
-                                <X size={20} />
-                            </button>
-                        </div>
-                        <div className="modal-body p-6 text-center">
-                            <div className="warning-icon-circle mx-auto mb-4">
-                                <AlertTriangle size={32} className="text-red-500" />
-                            </div>
-                            <p className="text-lg font-medium mb-2">Are you sure?</p>
-                            <p className="text-gray-400 text-sm mb-6">
-                                This will revoke the invitation for <br />
-                                <span className="font-mono text-white">{cancelingInvite.email}</span>
+                        <div className="modal-body p-6">
+                            <p className="text-sm text-gray-400 mb-4">
+                                This is permanent. All your transactions and goals will be lost.
+                                To confirm, please type: <strong className="text-white">"{displayName || user?.displayName || user?.email?.split('@')[0]}"</strong>
                             </p>
-                            <div className="modal-footer flex gap-3">
-                                <Button variant="secondary" className="flex-1" onClick={() => { setCancelingInvite(null); }}>
-                                    No, Keep
-                                </Button>
+                            <Input
+                                value={deleteConfirmationName}
+                                onChange={e => setDeleteConfirmationName(e.target.value)}
+                                placeholder="Type your name here"
+                                className="mb-4"
+                            />
+                            <div className="flex gap-3">
+                                <Button variant="secondary" className="flex-1" onClick={() => setShowDeleteModal(false)}>Cancel</Button>
                                 <Button
                                     variant="primary"
                                     className="flex-1 danger-btn"
-                                    onClick={() => cancelingInvite.id && handleCancelInvite(cancelingInvite.id)}
-                                    disabled={updatingInviteId === cancelingInvite.id}
+                                    disabled={isDeleting || deleteConfirmationName.trim() !== (displayName || user?.displayName || user?.email?.split('@')[0])}
+                                    onClick={handleFinalDelete}
                                 >
-                                    {updatingInviteId === cancelingInvite.id ? 'Revoking...' : 'Yes, Revoke'}
+                                    {isDeleting ? 'Deleting...' : 'Permanently Delete'}
                                 </Button>
                             </div>
                         </div>
@@ -1176,15 +1009,71 @@ export function Settings() {
                 </div>
             )}
 
-            {/* Floating Save Button - Shows when changes detected */}
+            {/* Deletion Blocked Modal */}
+            {deletionBlockedData && (
+                <div className="modal-overlay" onClick={() => setDeletionBlockedData(null)}>
+                    <div className="modal-card" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <h3 className="text-yellow-500">Action Required</h3>
+                            <button className="modal-close" onClick={() => setDeletionBlockedData(null)}><X size={20} /></button>
+                        </div>
+                        <div className="modal-body p-6">
+                            <p className="text-sm text-gray-300 mb-4 font-bold">
+                                You must remove workspace associations before you can delete your account:
+                            </p>
+                            {deletionBlockedData.ownedShared.length > 0 && (
+                                <div className="mb-4">
+                                    <p className="text-xs uppercase text-primary font-bold mb-2">Workspaces you OWN:</p>
+                                    <ul className="text-sm text-gray-400 list-disc pl-5">
+                                        {deletionBlockedData.ownedShared.map(ws => (
+                                            <li key={ws.id}>{ws.name} ({Object.keys(ws.members).length - 1} other members)</li>
+                                        ))}
+                                    </ul>
+                                    <p className="text-xs text-red-400 mt-2 italic">Remove members or delete these workspaces first.</p>
+                                </div>
+                            )}
+                            {deletionBlockedData.memberOfOthers.length > 0 && (
+                                <div>
+                                    <p className="text-xs uppercase text-primary font-bold mb-2">Workspaces you JOINED:</p>
+                                    <ul className="text-sm text-gray-400 list-disc pl-5">
+                                        {deletionBlockedData.memberOfOthers.map(ws => (
+                                            <li key={ws.id}>{ws.name}</li>
+                                        ))}
+                                    </ul>
+                                    <p className="text-xs text-red-400 mt-2 italic">You must "Leave" these workspaces first.</p>
+                                </div>
+                            )}
+                            <Button variant="primary" className="w-full mt-6" onClick={() => { setDeletionBlockedData(null); setActiveTab('workspace'); }}>
+                                Go to Workspaces
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Security Verification Modal (requires-recent-login) */}
+            {showSecurityModal && (
+                <div className="modal-overlay">
+                    <div className="modal-card mini-modal">
+                        <div className="modal-header">
+                            <h3>Security Verification</h3>
+                        </div>
+                        <div className="modal-body p-6 text-center">
+                            <p className="text-sm text-gray-300 mb-6">
+                                For your security, please sign in again before deleting your account.
+                            </p>
+                            <Button variant="primary" className="w-full" onClick={handleLogout}>
+                                <LogOut size={18} />
+                                Sign In Again
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {hasChanges && (
                 <div className="floating-save-container">
-                    <Button
-                        variant="primary"
-                        onClick={handleSave}
-                        disabled={loading}
-                        className="floating-save-btn"
-                    >
+                    <Button variant="primary" onClick={handleSave} disabled={loading} className="floating-save-btn">
                         {saved ? <><Check size={18} /> Saved</> : loading ? 'Saving...' : <><Check size={18} /> Save Changes</>}
                     </Button>
                 </div>

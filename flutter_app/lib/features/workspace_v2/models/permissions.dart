@@ -261,11 +261,11 @@ class RolePresets {
   );
 
   static const editor = WorkspacePermissionsV2(
-    transactions: FeatureAccess(edit: false, delete: false, historyDays: 90),
-    goals: FeatureAccess(delete: false),
-    budgets: FeatureAccess(edit: false, delete: false),
-    loans: FeatureAccess(edit: false, delete: false),
-    scheduled: FeatureAccess(edit: false, delete: false),
+    transactions: FeatureAccess(edit: true, delete: false, historyDays: 90),
+    goals: FeatureAccess(edit: true, delete: false),
+    budgets: FeatureAccess(edit: true, delete: false),
+    loans: FeatureAccess(edit: true, delete: false),
+    scheduled: FeatureAccess(edit: true, delete: false),
     reports: FeatureAccess(view: true, create: false, edit: false, delete: false),
     activityLogs: FeatureAccess(view: true, create: false, edit: false, delete: false),
     viewAmounts: true,

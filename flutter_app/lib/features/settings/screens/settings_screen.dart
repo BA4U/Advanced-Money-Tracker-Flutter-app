@@ -5,14 +5,15 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-// import 'dart:io'; // REMOVED for Web compatibility
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/services/secure_storage_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -24,6 +25,7 @@ import '../../transactions/providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -35,6 +37,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _nameController = TextEditingController();
+  final _aboutMeController = TextEditingController();
   final _apiKeyController = TextEditingController();
   
   String _currency = 'INR';
@@ -58,16 +61,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    final prefs = await SharedPreferences.getInstance();
+    final secureStorage = ref.read(secureStorageServiceProvider);
     final firestore = ref.read(firestoreServiceProvider);
     
     try {
       final doc = await firestore.userDoc(user.uid).get();
       final data = doc.data() ?? {};
+      final apiKey = await secureStorage.read('gemini_api_key') ?? '';
 
       setState(() {
         _nameController.text = data['displayName'] as String? ?? user.displayName ?? '';
-        _apiKeyController.text = prefs.getString('gemini_api_key') ?? '';
+        _aboutMeController.text = data['aboutMe'] as String? ?? '';
+        _apiKeyController.text = apiKey;
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
@@ -103,10 +108,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       if (updates.containsKey('displayName')) {
         final newName = updates['displayName'] as String;
         final success = await _tryUpdateName(newName);
-        if (!success) return; // name update was blocked or cancelled
+        if (!success) return; 
       }
       
-      // Remove displayName from standard updates since we handled it
       final otherUpdates = Map<String, dynamic>.from(updates)..remove('displayName');
       if (otherUpdates.isNotEmpty) {
         await ref.read(firestoreServiceProvider).userDoc(user.uid).update(otherUpdates);
@@ -120,7 +124,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final user = ref.read(currentUserProvider);
     if (user == null) return false;
     
-    // 0. Name validation
     if (newName.trim().length < 2) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -148,7 +151,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final currentName = data['displayName'] as String? ?? '';
     if (currentName == newName) return true;
 
-    // 1. 30-day check
     final lastNameChangeAt = data['lastNameChangeAt'] as int? ?? 0;
     final lastChange = DateTime.fromMillisecondsSinceEpoch(lastNameChangeAt);
     if (DateTime.now().difference(lastChange).inDays < 30) {
@@ -162,38 +164,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       return false;
     }
 
-    // 2. Uniqueness check across workspaces
-    final workspaceIds = <String>{};
-    if (data['workspaces'] != null) {
-      for (final id in data['workspaces'] as List) workspaceIds.add(id as String);
-    }
-    if (data['acceptedWorkspaceInvites'] != null) {
-      for (final id in data['acceptedWorkspaceInvites'] as List) workspaceIds.add(id as String);
-    }
-    workspaceIds.add(user.uid);
-
-    for (final wsId in workspaceIds) {
-      final wsDoc = await firestore.workspaces.doc(wsId).get();
-      if (!wsDoc.exists) continue;
-      final wsData = wsDoc.data() as Map<String, dynamic>?;
-      final members = wsData?['members'] as Map<String, dynamic>? ?? {};
-      for (final entry in members.entries) {
-        if (entry.key != user.uid) {
-          final memberName = entry.value['displayName'] as String? ?? '';
-          if (memberName.trim().toLowerCase() == newName.toLowerCase()) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('This name is too similar to another member in your workspace.'),
-                backgroundColor: AppColors.warning,
-              ));
-            }
-            return false;
-          }
-        }
-      }
-    }
-
-    // 3. Confirmation Dialog
     bool confirm = false;
     if (mounted) {
       confirm = await showDialog<bool>(
@@ -219,7 +189,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     
     if (!confirm) return false;
 
-    // 4. Update using FirestoreService
     await firestore.updateUserName(user.uid, newName);
     await auth_api.FirebaseAuth.instance.currentUser?.updateDisplayName(newName);
     
@@ -235,15 +204,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     }
 
     final firestore = ref.read(firestoreServiceProvider);
-    final prefs = await SharedPreferences.getInstance();
 
     try {
       final newName = _nameController.text.trim();
       final success = await _tryUpdateName(newName);
       
       if (!success) {
-        // Name update failed or was cancelled, we can choose to save other settings or abort.
-        // Let's reset the name controller to the actual name and continue saving others.
         final userDoc = await firestore.userDoc(user.uid).get();
         _nameController.text = userDoc.data()?['displayName'] as String? ?? '';
       }
@@ -255,9 +221,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'smartAdvisor': _smartAdvisor,
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
+        'aboutMe': _aboutMeController.text.trim(),
       });
 
-      await prefs.setString('gemini_api_key', _apiKeyController.text.trim());
+      final secureStorage = ref.read(secureStorageServiceProvider);
+      await secureStorage.write('gemini_api_key', _apiKeyController.text.trim());
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -279,6 +247,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   void dispose() {
     _tabController.dispose();
     _nameController.dispose();
+    _aboutMeController.dispose();
     _apiKeyController.dispose();
     super.dispose();
   }
@@ -310,155 +279,485 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _ProfileTab(
-            nameController: _nameController,
-            photoURL: _photoURL,
-            onPickImage: _pickImage,
-            onSave: () => _saveProfileUpdate({'displayName': _nameController.text.trim()}),
+      body: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _ProfileTab(
+                nameController: _nameController,
+                aboutMeController: _aboutMeController,
+                photoURL: _photoURL,
+                onPickImage: _pickImage,
+                onSave: () => _saveProfileUpdate({
+                  'displayName': _nameController.text.trim(),
+                  'aboutMe': _aboutMeController.text.trim(),
+                }),
+              ),
+              _PreferencesTab(
+                currency: _currency,
+                language: _language,
+                budgetAlerts: _budgetAlerts,
+                smartAdvisor: _smartAdvisor,
+                apiKeyController: _apiKeyController,
+                onCurrencyChanged: (v) => setState(() => _currency = v!),
+                onLanguageChanged: (v) => setState(() => _language = v!),
+                onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
+                onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
+                onSave: _saveAllSettings,
+                isSaving: _isSaving,
+              ),
+              const _WorkspaceTab(),
+              const _CategoriesTab(),
+            ],
           ),
-          _PreferencesTab(
-            currency: _currency,
-            language: _language,
-            budgetAlerts: _budgetAlerts,
-            smartAdvisor: _smartAdvisor,
-            apiKeyController: _apiKeyController,
-            onCurrencyChanged: (v) => setState(() => _currency = v!),
-            onLanguageChanged: (v) => setState(() => _language = v!),
-            onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
-            onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
-            onSave: _saveAllSettings,
-            isSaving: _isSaving,
-          ),
-          const _WorkspaceTab(),
-          const _CategoriesTab(),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _ProfileTab extends StatelessWidget {
+class _ProfileTab extends ConsumerWidget {
   final TextEditingController nameController;
+  final TextEditingController aboutMeController;
   final String? photoURL;
   final VoidCallback onPickImage;
   final VoidCallback onSave;
 
   const _ProfileTab({
     required this.nameController,
+    required this.aboutMeController,
     this.photoURL,
     required this.onPickImage,
     required this.onSave,
   });
 
+  String _maskEmail(String? email) {
+    if (email == null || !email.contains('@')) return '';
+    final parts = email.split('@');
+    final name = parts[0];
+    if (name.length <= 2) return '${name[0]}***@${parts[1]}';
+    return '${name.substring(0, 2)}***@${parts[1]}';
+  }
+
+  ImageProvider? _getProfileImage(String? url) {
+    if (url == null || url.isEmpty || url.contains(r'${')) return null;
+    try {
+      if (url.startsWith('data')) {
+        final data = url.split(',').last;
+        return MemoryImage(base64Decode(data));
+      }
+      return NetworkImage(url);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final user = auth_api.FirebaseAuth.instance.currentUser;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Center(
-            child: Stack(
-              children: [
-                CircleAvatar(
-                  radius: 60,
-                  backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-                  backgroundImage: photoURL != null 
-                    ? (photoURL!.startsWith('data') 
-                        ? MemoryImage(base64Decode(photoURL!.split(',').last)) 
-                        : NetworkImage(photoURL!) as ImageProvider)
-                    : null,
-                  child: photoURL == null
-                    ? Text(nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'U',
-                        style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: AppColors.primaryColor))
-                    : null,
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 1000),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
                 ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: GestureDetector(
-                    onTap: onPickImage,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: const BoxDecoration(color: AppColors.primaryColor, shape: BoxShape.circle),
-                      child: Icon(PhosphorIcons.camera(), color: Colors.white, size: 20),
+                child: Row(
+                  children: [
+                    Stack(
+                      alignment: Alignment.bottomRight,
+                      children: [
+                        CircleAvatar(
+                          radius: 36,
+                          backgroundColor: AppColors.primaryColor.withOpacity(0.1),
+                          backgroundImage: _getProfileImage(photoURL),
+                          child: (photoURL == null || photoURL!.contains(r'${'))
+                            ? Text(nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'U',
+                                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primaryColor))
+                            : null,
+                        ),
+                        GestureDetector(
+                          onTap: onPickImage,
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryColor,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: AppColors.surface, width: 2),
+                            ),
+                            child: Icon(PhosphorIcons.camera(PhosphorIconsStyle.fill), color: Colors.white, size: 12),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(nameController.text.isNotEmpty ? nameController.text : 'Your Name',
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                          const SizedBox(height: 4),
+                          Text(_maskEmail(user?.email),
+                            style: TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                          const SizedBox(height: 8),
+                          _buildPlanBadge(user?.uid),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 32),
-          _buildTextField(
-            controller: nameController,
-            label: 'Display Name',
-            icon: PhosphorIcons.user(),
-          ),
-          const SizedBox(height: 8),
-          _buildPlanBadge(user?.uid),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border.withOpacity(0.3)),
-            ),
-            child: Row(
-              children: [
-                Icon(PhosphorIcons.envelope(), color: AppColors.textMuted, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Email Address', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                      Text(user?.email ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textMain)),
-                    ],
-                  ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 32),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: onSave,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryColor,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('PERSONAL DETAILS',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 1.5)),
+                    const SizedBox(height: 16),
+                    _buildTextField(
+                      controller: nameController,
+                      label: 'Full Name',
+                      icon: PhosphorIcons.user(),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: aboutMeController,
+                      maxLines: 3,
+                      maxLength: 150,
+                      style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+                      decoration: InputDecoration(
+                        labelText: 'More about you',
+                        hintText: 'e.g. Entrepreneur seeking to build wealth and manage business expenses efficiently.',
+                        hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 12),
+                        alignLabelWithHint: true,
+                        prefixIcon: Padding(
+                          padding: const EdgeInsets.only(bottom: 40),
+                          child: Icon(PhosphorIcons.info(), color: AppColors.textMuted, size: 20),
+                        ),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                        filled: true,
+                        fillColor: AppColors.bgDeep.withOpacity(0.5),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: const Text('Update Profile', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                if (user?.email != null) {
-                  await auth_api.FirebaseAuth.instance.sendPasswordResetEmail(email: user!.email!);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password reset email sent!')));
-                }
-              },
-              icon: Icon(PhosphorIcons.lockKey()),
-              label: const Text('Reset Password'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                side: const BorderSide(color: AppColors.border),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: onSave,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryColor,
+                  minimumSize: const Size(double.infinity, 54),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: 0,
+                ),
+                child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               ),
-            ),
+              const SizedBox(height: 24),
+              const Text('LEGAL & APP INFO',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 1.5)),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                ),
+                child: Column(
+                  children: [
+                    _buildLegalTile(
+                      context,
+                      title: 'Privacy Policy',
+                      icon: PhosphorIcons.shieldCheck(),
+                      url: 'https://advanced-money-tracker-website.vercel.app/privacy/',
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _buildLegalTile(
+                      context,
+                      title: 'Terms of Service',
+                      icon: PhosphorIcons.fileText(),
+                      url: 'https://advanced-money-tracker-website.vercel.app/terms/',
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      leading: Icon(PhosphorIcons.info(), color: AppColors.textMuted),
+                      title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      trailing: Text(AppConstants.appVersion, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text('ACCOUNT ACTIONS',
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 1.5)),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                ),
+                child: Column(
+                  children: [
+                    ListTile(
+                      onTap: () => _handleLogout(context, ref),
+                      leading: Icon(PhosphorIcons.signOut(), color: AppColors.warning),
+                      title: const Text('Log Out', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      onTap: () => _handleDeleteAccount(context, ref),
+                      leading: Icon(PhosphorIcons.trash(), color: AppColors.danger),
+                      title: const Text('Delete Account', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600, fontSize: 14)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 32),
+              TextButton(
+                onPressed: () async {
+                  if (user?.email != null) {
+                    await auth_api.FirebaseAuth.instance.sendPasswordResetEmail(email: user!.email!);
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Password reset email sent!')));
+                  }
+                },
+                child: const Text('Reset Password', style: TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold, fontSize: 13)),
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleLogout(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Log Out?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: const Text('Are you sure you want to log out? You will need to sign in again to access your data.', 
+          style: TextStyle(color: AppColors.textMuted)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true), 
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.bold))
           ),
         ],
       ),
     );
+
+    if (confirmed == true) {
+      await ref.read(authServiceProvider).signOut();
+    }
+  }
+
+  Widget _buildLegalTile(BuildContext context, {required String title, required IconData icon, required String url}) {
+    return ListTile(
+      leading: Icon(icon, color: AppColors.textMuted),
+      title: Text(title, style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+      trailing: Icon(PhosphorIcons.arrowSquareOut(), size: 16, color: AppColors.textMuted),
+      onTap: () async {
+        final uri = Uri.parse(url);
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      },
+    );
+  }
+
+  Future<void> _handleDeleteAccount(BuildContext context, WidgetRef ref) async {
+    final auth = ref.read(authServiceProvider);
+    final user = auth.currentUser;
+    if (user == null) return;
+
+    final workspaceState = ref.read(workspaceProvider);
+    final userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+    final userData = userDoc.data() ?? {};
+    final displayName = userData['displayName'] as String? ?? user.displayName ?? 'User';
+
+    // 1. Strict Workspace & Association Check
+    final ownedShared = workspaceState.workspaces.where((ws) => 
+      ws.ownerId == user.uid && !ws.isPersonal && ws.members.length > 1
+    ).toList();
+    
+    final memberOfOthers = workspaceState.workspaces.where((ws) => 
+      ws.ownerId != user.uid
+    ).toList();
+
+    if (ownedShared.isNotEmpty || memberOfOthers.isNotEmpty) {
+      if (context.mounted) {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            backgroundColor: AppColors.surface,
+            title: const Text('Account Deletion Blocked', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.warning)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('To protect shared data, you must remove all workspace associations before you can delete your account:', 
+                  style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 16),
+                if (ownedShared.isNotEmpty) ...[
+                  Text('Shared Workspaces you OWN:', style: TextStyle(color: AppColors.primaryColor, fontSize: 11, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  ...ownedShared.map((ws) => Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 4),
+                    child: Text('• ${ws.name} (${ws.members.length - 1} other members)', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                  )),
+                  const SizedBox(height: 8),
+                  const Text('Action: Remove all members or delete these workspaces in the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                ],
+                if (memberOfOthers.isNotEmpty) ...[
+                  Text('Workspaces you have JOINED:', style: TextStyle(color: AppColors.primaryColor, fontSize: 11, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  ...memberOfOthers.map((ws) => Padding(
+                    padding: const EdgeInsets.only(left: 8, bottom: 4),
+                    child: Text('• ${ws.name}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                  )),
+                  const SizedBox(height: 8),
+                  const Text('Action: You must "Leave" these workspaces first from the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
+                ],
+              ],
+            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Got it')),
+            ],
+          ),
+        );
+      }
+      return;
+    }
+
+    // 2. Name Confirmation Dialog
+    final confirmController = TextEditingController();
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Confirm Account Deletion', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.danger)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('This is permanent. All your transactions and goals will be lost. To confirm, please type your name: "$displayName"', 
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: confirmController,
+                onChanged: (v) => setModalState(() {}),
+                style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold),
+                decoration: InputDecoration(
+                  hintText: 'Enter name here',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: AppColors.bgDeep.withOpacity(0.5),
+                ),
+              ),
+            ],
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: confirmController.text.trim() == displayName.trim()
+                ? () => Navigator.pop(context, true)
+                : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.danger,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Delete Permanently', style: TextStyle(fontWeight: FontWeight.bold))
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        if (context.mounted) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => const Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        // The Fix: Delete the Auth user FIRST. 
+        // If this fails (due to recent login req), Firestore data remains safe.
+        // If it succeeds, we proceed to wipe the Firestore data.
+        await auth.deleteAccount(ref);
+        
+        if (context.mounted) {
+          Navigator.of(context, rootNavigator: true).pop(); // Remove loading
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Account and data deleted successfully.'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) Navigator.of(context, rootNavigator: true).pop(); // Remove loading
+        
+        if (e.toString().contains('requires-recent-login')) {
+          if (context.mounted) {
+            showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                backgroundColor: AppColors.surface,
+                title: const Text('Security Verification', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                content: const Text('For your security, you need to sign in again before deleting your account.', 
+                  style: TextStyle(color: AppColors.textMuted)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                actions: [
+                  TextButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await ref.read(authServiceProvider).signOut();
+                    }, 
+                    child: const Text('Sign In Again', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryColor))
+                  ),
+                ],
+              ),
+            );
+          }
+        } else {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Deletion failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+            );
+          }
+        }
+      }
+    }
   }
 
   Widget _buildTextField({required TextEditingController controller, required String label, required IconData icon}) {
@@ -466,7 +765,6 @@ class _ProfileTab extends StatelessWidget {
       controller: controller,
       maxLength: 30,
       keyboardType: TextInputType.name,
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
       style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         labelText: label,
@@ -474,7 +772,7 @@ class _ProfileTab extends StatelessWidget {
         prefixIcon: Icon(icon, color: AppColors.textMuted, size: 20),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: AppColors.bgDeep.withOpacity(0.5),
       ),
     );
   }
@@ -489,13 +787,14 @@ class _ProfileTab extends StatelessWidget {
           builder: (context, snapshot) {
             final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
             final tier = (data['tier'] ?? 'free').toString().toLowerCase();
+            final expiresAt = data['planExpiresAt'] as int?;
             
             Color badgeColor;
             String label;
             IconData icon;
 
             if (tier == 'pro') {
-              badgeColor = const Color(0xFF8B5CF6); // Purple
+              badgeColor = const Color(0xFF8B5CF6);
               label = 'PRO PLAN';
               icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
             } else if (tier == 'premium') {
@@ -508,22 +807,36 @@ class _ProfileTab extends StatelessWidget {
               icon = PhosphorIcons.user();
             }
 
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: badgeColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(100),
-                border: Border.all(color: badgeColor.withOpacity(0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, color: badgeColor, size: 14),
-                  const SizedBox(width: 6),
-                  Text(label, 
-                    style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-                ],
-              ),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(100),
+                    border: Border.all(color: badgeColor.withOpacity(0.3)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: badgeColor, size: 14),
+                      const SizedBox(width: 6),
+                      Text(label, 
+                        style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                    ],
+                  ),
+                ),
+                if (expiresAt != null && tier != 'free')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, left: 4),
+                    child: Text(
+                      'Ends on: ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}',
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -570,325 +883,336 @@ class _PreferencesTab extends ConsumerWidget {
         final tier = userData['tier'] ?? 'free';
         final isPremium = tier == 'premium' || tier == 'pro';
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-              const SizedBox(height: 16),
-              _buildDropdown(
-                label: 'Primary Currency',
-                value: currency,
-                icon: PhosphorIcons.currencyDollar(),
-                items: AppConstants.currencies.map((c) => DropdownMenuItem(
-                  value: c,
-                  child: Text('${AppConstants.currencySymbols[c] ?? c} - $c'),
-                )).toList(),
-                onChanged: onCurrencyChanged,
-              ),
-              const SizedBox(height: 16),
-              _buildDropdown(
-                label: 'App Language',
-                value: language,
-                icon: PhosphorIcons.translate(),
-                items: AppConstants.languages.map((l) => DropdownMenuItem(
-                  value: l,
-                  child: Text(AppConstants.languageNames[l] ?? l),
-                )).toList(),
-                onChanged: onLanguageChanged,
-              ),
-              const SizedBox(height: 24),
-              const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
-              const SizedBox(height: 8),
-              if (tier != 'pro')
-                GestureDetector(
-                  onTap: () => context.push('/premium'),
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.purple.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.purple.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.purple, size: 18),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text('Unlimited AI is a PRO feature. Upgrade to use your own Gemini API key and remove all limits.',
-                            style: TextStyle(color: Colors.purple, fontSize: 11, fontWeight: FontWeight.bold)),
+        return Align(
+          alignment: Alignment.topCenter,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+                  const SizedBox(height: 16),
+                  _buildDropdown(
+                    label: 'Primary Currency',
+                    value: currency,
+                    icon: PhosphorIcons.currencyDollar(),
+                    items: AppConstants.currencies.map((c) => DropdownMenuItem(
+                      value: c,
+                      child: Text('${AppConstants.currencySymbols[c] ?? c} - $c'),
+                    )).toList(),
+                    onChanged: onCurrencyChanged,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildDropdown(
+                    label: 'App Language',
+                    value: language,
+                    icon: PhosphorIcons.translate(),
+                    items: AppConstants.languages.map((l) => DropdownMenuItem(
+                      value: l,
+                      child: Text(AppConstants.languageNames[l] ?? l),
+                    )).toList(),
+                    onChanged: onLanguageChanged,
+                  ),
+                  const SizedBox(height: 24),
+                  const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+                  const SizedBox(height: 8),
+                  if (tier != 'pro')
+                    GestureDetector(
+                      onTap: () => context.push('/subscription'),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.purple.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.purple.withOpacity(0.3)),
                         ),
-                        Icon(PhosphorIcons.caretRight(), color: Colors.purple, size: 16),
-                      ],
+                        child: Row(
+                          children: [
+                            Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.purple, size: 18),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Text('Unlimited AI is a PRO feature. Upgrade to use your own Gemini API key and remove all limits.',
+                                style: TextStyle(color: Colors.purple, fontSize: 11, fontWeight: FontWeight.bold)),
+                            ),
+                            Icon(PhosphorIcons.caretRight(), color: Colors.purple, size: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  Opacity(
+                    opacity: tier == 'pro' ? 1.0 : 0.4,
+                    child: TextFormField(
+                      controller: apiKeyController,
+                      obscureText: true,
+                      enabled: tier == 'pro',
+                      style: const TextStyle(color: AppColors.textMain),
+                      decoration: InputDecoration(
+                        labelText: 'Enter your AI API Key',
+                        prefixIcon: Icon(PhosphorIcons.key(), color: tier == 'pro' ? AppColors.primaryColor : AppColors.textMuted),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                        filled: true,
+                        fillColor: AppColors.surface,
+                        hintText: tier == 'pro' ? 'Paste your Gemini API key here' : 'Locked Feature',
+                        suffixIcon: tier != 'pro' ? Icon(PhosphorIcons.lockKey(), size: 16) : null,
+                      ),
                     ),
                   ),
-                ),
-              const SizedBox(height: 16),
-              Opacity(
-                opacity: tier == 'pro' ? 1.0 : 0.4,
-                child: TextFormField(
-                  controller: apiKeyController,
-                  obscureText: true,
-                  enabled: tier == 'pro',
-                  style: const TextStyle(color: AppColors.textMain),
-                  decoration: InputDecoration(
-                    labelText: 'Enter your AI API Key',
-                    prefixIcon: Icon(PhosphorIcons.key(), color: tier == 'pro' ? AppColors.primaryColor : AppColors.textMuted),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                    filled: true,
-                    fillColor: AppColors.surface,
-                    hintText: tier == 'pro' ? 'Paste your Gemini API key here' : 'Locked Feature',
-                    suffixIcon: tier != 'pro' ? Icon(PhosphorIcons.lockKey(), size: 16) : null,
+                  const SizedBox(height: 24),
+                  SwitchListTile(
+                    title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
+                    value: budgetAlerts,
+                    onChanged: onBudgetAlertsChanged,
+                    activeColor: AppColors.primaryColor,
+                    contentPadding: EdgeInsets.zero,
                   ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              SwitchListTile(
-                title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
-                subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
-                value: budgetAlerts,
-                onChanged: onBudgetAlertsChanged,
-                activeColor: AppColors.primaryColor,
-                contentPadding: EdgeInsets.zero,
-              ),
-              const SizedBox(height: 12),
-              Opacity(
-                opacity: isPremium ? 1.0 : 0.5,
-                child: SwitchListTile(
-                  title: Row(
-                    children: [
-                      const Text('Smart AI Advisor', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
-                      if (!isPremium) ...[
-                        const SizedBox(width: 8),
-                        Icon(PhosphorIcons.lockKey(PhosphorIconsStyle.fill), size: 14, color: AppColors.warning),
-                      ],
-                    ],
+                  const SizedBox(height: 12),
+                  Opacity(
+                    opacity: isPremium ? 1.0 : 0.5,
+                    child: SwitchListTile(
+                      title: Row(
+                        children: [
+                          const Text('Smart AI Advisor', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                          if (!isPremium) ...[
+                            const SizedBox(width: 8),
+                            Icon(PhosphorIcons.lockKey(PhosphorIconsStyle.fill), size: 14, color: AppColors.warning),
+                          ],
+                        ],
+                      ),
+                      subtitle: const Text('Get advanced goal analysis and deal suggestions (Premium only)', style: TextStyle(fontSize: 11)),
+                      value: isPremium && smartAdvisor,
+                      onChanged: isPremium ? onSmartAdvisorChanged : null,
+                      activeColor: AppColors.primaryColor,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
-                  subtitle: const Text('Get advanced goal analysis and deal suggestions (Premium only)', style: TextStyle(fontSize: 11)),
-                  value: isPremium && smartAdvisor,
-                  onChanged: isPremium ? onSmartAdvisorChanged : null,
-                  activeColor: AppColors.primaryColor,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              const SizedBox(height: 40),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: isSaving ? null : onSave,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryColor,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  const SizedBox(height: 40),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: isSaving ? null : onSave,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryColor,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      ),
+                      child: isSaving 
+                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        : const Text('Save Preferences', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
                   ),
-                  child: isSaving 
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text('Save Preferences', style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         );
-      }
+      },
     );
   }
 
-  Widget _buildDropdown({required String label, required String value, required IconData icon, required List<DropdownMenuItem<String>> items, required ValueChanged<String?> onChanged}) {
-    return DropdownButtonFormField<String>(
-      value: value,
-      items: items,
-      onChanged: onChanged,
-      dropdownColor: AppColors.surface,
-      style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: AppColors.textMuted, size: 20),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-        filled: true,
-        fillColor: AppColors.surface,
-      ),
+  Widget _buildDropdown<T>({
+    required String label,
+    required T value,
+    required IconData icon,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<T>(
+              value: value,
+              isExpanded: true,
+              items: items,
+              onChanged: onChanged,
+              icon: Icon(PhosphorIcons.caretDown(), size: 18),
+              style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
+              dropdownColor: AppColors.surface,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _WorkspaceTab extends ConsumerWidget {
+class _WorkspaceTab extends ConsumerStatefulWidget {
   const _WorkspaceTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_WorkspaceTab> createState() => _WorkspaceTabState();
+}
+
+class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
+  final Set<String> _expandedWsIds = {};
+  
+  final List<Map<String, dynamic>> _workspaceIcons = [
+    {'name': 'buildings', 'icon': PhosphorIcons.buildings()},
+    {'name': 'user', 'icon': PhosphorIcons.user()},
+    {'name': 'users', 'icon': PhosphorIcons.users()},
+    {'name': 'briefcase', 'icon': PhosphorIcons.briefcase()},
+    {'name': 'house', 'icon': PhosphorIcons.house()},
+    {'name': 'storefront', 'icon': PhosphorIcons.storefront()},
+    {'name': 'globe', 'icon': PhosphorIcons.globe()},
+    {'name': 'heart', 'icon': PhosphorIcons.heart()},
+    {'name': 'graduationCap', 'icon': PhosphorIcons.graduationCap()},
+    {'name': 'palette', 'icon': PhosphorIcons.palette()},
+  ];
+
+  IconData _getWorkspaceIcon(String? name, bool isPersonal) {
+    if (name == null) return isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings();
+    try {
+      return _workspaceIcons.firstWhere((i) => i['name'] == name)['icon'] as IconData;
+    } catch (_) {
+      return isPersonal ? PhosphorIcons.user() : PhosphorIcons.buildings();
+    }
+  }
+
+  void _toggleExpanded(String id) {
+    setState(() {
+      if (_expandedWsIds.contains(id)) {
+        _expandedWsIds.remove(id);
+      } else {
+        _expandedWsIds.add(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final workspaceState = ref.watch(workspaceProvider);
-    final activeWs = workspaceState.activeWorkspace;
+    final workspaces = workspaceState.workspaces;
+    final activeWsId = workspaceState.activeWorkspaceId;
     final user = ref.watch(currentUserProvider);
 
     if (workspaceState.loading) {
       return const Center(child: CircularProgressIndicator(color: AppColors.primaryColor));
     }
 
-    if (activeWs == null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(PhosphorIcons.warningCircle(), size: 48, color: AppColors.textMuted),
-            const SizedBox(height: 16),
-            const Text('No active workspace found', style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            ElevatedButton.icon(
-              onPressed: () => ref.read(workspaceProvider.notifier).refresh(),
-              icon: Icon(PhosphorIcons.arrowClockwise()),
-              label: const Text('Refresh Data'),
-            ),
-          ],
-        ),
-      );
-    }
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance.collection('users').doc(user?.uid).snapshots(),
+      builder: (context, snapshot) {
+        final userData = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+        final tier = userData['tier'] ?? 'free';
+        final isFree = tier == 'free';
 
-    final isOwner = activeWs.ownerId == user?.uid;
-    final currentMember = user != null ? activeWs.members[user.uid] : null;
-    final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
-    final canInvite = ref.watch(canInviteMoreProvider);
-    final isAdmin = isOwner || userRole == 'admin';
-    final isWeb = MediaQuery.of(context).size.width > 900;
-    
-    // Safety check for ID
-    final workspaceId = activeWs.id;
-    if (workspaceId == null) {
-       return const Center(child: Text("Workspace error: Missing ID"));
-    }
-    
-    final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
-
-    return RefreshIndicator(
-      onRefresh: () => ref.read(workspaceProvider.notifier).refresh(),
-      child: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          // Elegant Workspace Card
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.all(isWeb ? 32 : 24),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(32),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10)),
-              ],
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+        if (workspaces.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  padding: EdgeInsets.all(isWeb ? 16 : 10),
-                  decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.15), borderRadius: BorderRadius.circular(16)),
-                  child: Icon(PhosphorIcons.buildings(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: isWeb ? 32 : 24),
+                Icon(PhosphorIcons.warningCircle(), size: 48, color: AppColors.textMuted),
+                const SizedBox(height: 16),
+                const Text('No workspaces found', style: TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () => ref.read(workspaceProvider.notifier).refresh(),
+                  icon: Icon(PhosphorIcons.arrowClockwise()),
+                  label: const Text('Refresh Data'),
                 ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      GestureDetector(
-                        onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, activeWs) : null,
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(activeWs.name,
-                                style: TextStyle(color: Colors.white, fontSize: isWeb ? 28 : 22, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-                            ),
-                            if (isAdmin) ...[
-                              const SizedBox(width: 8),
-                              Icon(PhosphorIcons.pencilSimple(), color: Colors.white.withOpacity(0.5), size: 16),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                            child: Text(isOwner ? 'OWNER' : userRole.toUpperCase(),
-                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                          ),
-                          const SizedBox(width: 12),
-                          Text('${activeWs.members.length} members', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12, fontWeight: FontWeight.w500)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (isAdmin)
-                  ElevatedButton.icon(
-                    onPressed: () => _showInviteModal(context, ref, workspaceId, activeWs.name),
-                    icon: Icon(PhosphorIcons.userPlus(), size: 18),
-                    label: const Text('Invite Member', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                  ),
               ],
             ),
-          ),
-          const SizedBox(height: 40),
-          
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Team Management', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-              if (!isOwner)
-                TextButton.icon(
-                  onPressed: () => _leaveWorkspace(context, ref, workspaceId, activeWs.name),
-                  icon: Icon(PhosphorIcons.signOut(), size: 16),
-                  label: const Text('Leave Space', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          
-          ...activeWs.members.entries.map((entry) {
-            final member = entry.value;
-            final isTargetOwner = entry.key == activeWs.ownerId;
-            final isSelf = entry.key == user?.uid;
-            
-            String initials = 'U';
-            try {
-              if (member.displayName != null && member.displayName!.trim().isNotEmpty) {
-                initials = member.displayName!.trim()[0].toUpperCase();
-              } else if (member.email.trim().isNotEmpty) {
-                initials = member.email.trim()[0].toUpperCase();
-              }
-            } catch (_) {}
+          );
+        }
 
-            final canManageThisMember = isAdmin && !isTargetOwner && !isSelf &&
-                !(userRole == 'admin' && member.role == 'admin');
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border.withOpacity(0.2)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        return RefreshIndicator(
+          onRefresh: () => ref.read(workspaceProvider.notifier).refresh(),
+          child: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: ListView(
+                padding: const EdgeInsets.all(24),
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      CircleAvatar(
-                        radius: 22,
-                        backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-                        child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 15)),
+                      const Text('Your Workspaces', 
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+                      if (isFree)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(color: AppColors.warning.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                          child: Row(
+                            children: [
+                              Icon(PhosphorIcons.lockKey(), size: 12, color: AppColors.warning),
+                              const SizedBox(width: 4),
+                              const Text('LIMIT: 1', style: TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  ...workspaces.map((ws) => _buildWorkspaceCard(ws, activeWsId == ws.id, user?.uid, isFree)).toList(),
+                  const SizedBox(height: 32),
+                  _buildCreateWorkspaceButton(isFree, workspaces.length),
+                  if (isFree && workspaces.length >= 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text('Upgrade to PREMIUM to create unlimited shared workspaces.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+    );
+  }
+
+  Widget _buildWorkspaceCard(Workspace ws, bool isActive, String? userId, bool isFree) {
+    final isOwner = ws.ownerId == userId;
+    final currentMember = userId != null ? ws.members[userId] : null;
+    final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
+    final isAdmin = isOwner || userRole == 'admin';
+    final isExpanded = _expandedWsIds.contains(ws.id);
+    
+    return GestureDetector(
+      onLongPress: isOwner ? () => _confirmDeleteWorkspace(ws) : null,
+      onTap: !isActive ? () => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!) : null,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 20),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: isActive ? AppColors.primaryColor.withOpacity(0.5) : AppColors.border.withOpacity(0.1), width: isActive ? 2 : 1),
+          boxShadow: isActive ? [BoxShadow(color: AppColors.primaryColor.withOpacity(0.1), blurRadius: 15, offset: const Offset(0, 5))] : [],
+        ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      GestureDetector(
+                        onTap: isAdmin ? () => _showIconPicker(ws) : null,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryColor.withOpacity(0.1), 
+                            borderRadius: BorderRadius.circular(16),
+                            border: isAdmin ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
+                          ),
+                          child: Icon(_getWorkspaceIcon(ws.icon, isOwner), color: AppColors.primaryColor, size: 24),
+                        ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
@@ -897,270 +1221,488 @@ class _WorkspaceTab extends ConsumerWidget {
                           children: [
                             Row(
                               children: [
-                                Expanded(
-                                  child: Text(member.displayName ?? member.email,
-                                    style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15),
-                                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                                Flexible(
+                                  child: GestureDetector(
+                                    onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
+                                    child: Text(ws.name,
+                                      style: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -0.5),
+                                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  ),
                                 ),
-                                if (isSelf)
+                                if (isAdmin && !isOwner) ...[
+                                  const SizedBox(width: 4),
+                                  GestureDetector(
+                                    onTap: () => _showRenameWorkspaceModal(context, ref, ws),
+                                    child: Icon(PhosphorIcons.pencilSimple(), color: AppColors.textMuted, size: 14),
+                                  ),
+                                ],
+                                if (isActive)
                                   Container(
-                                    margin: const EdgeInsets.only(left: 6),
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primaryColor.withOpacity(0.1),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text('You', style: TextStyle(fontSize: 10, color: AppColors.primaryColor, fontWeight: FontWeight.w900)),
+                                    margin: const EdgeInsets.only(left: 8),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(color: AppColors.income.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                                    child: const Text('ACTIVE', style: TextStyle(color: AppColors.income, fontSize: 9, fontWeight: FontWeight.w900)),
                                   ),
                               ],
                             ),
-                            if (member.displayName != null && member.email.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(member.email,
-                                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500),
-                                  maxLines: 1, overflow: TextOverflow.ellipsis),
-                              ),
+                            const SizedBox(height: 4),
+                            Text('${ws.members.length} members • ${userRole.toUpperCase()}',
+                              style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                           ],
+                        ),
+                      ),
+                      Switch(
+                        value: isActive,
+                        onChanged: !isActive ? (v) => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!) : null,
+                        activeColor: AppColors.income,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      if (isAdmin)
+                        Expanded(child: _buildInviteButton(ws, isFree)),
+                      const SizedBox(width: 12),
+                      IconButton(
+                        onPressed: () => _toggleExpanded(ws.id!),
+                        icon: Icon(isExpanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(), size: 20),
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.bgDeep,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      // Role badge with PopupMenu for management
-                      if (canManageThisMember)
-                        PopupMenuButton<String>(
-                          color: AppColors.surface,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                          offset: const Offset(0, 40),
-                          onSelected: (value) {
-                            if (value == 'remove') {
-                              _removeMember(context, ref, workspaceId, entry.key, member.displayName ?? member.email);
-                            } else {
-                              if (member.role != value) {
-                                ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, entry.key, value);
-                              }
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            const PopupMenuItem(
-                              value: 'admin',
-                              child: Text('Make Admin', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                            const PopupMenuItem(
-                              value: 'editor',
-                              child: Text('Make Editor', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                            const PopupMenuItem(
-                              value: 'viewer',
-                              child: Text('Make Viewer', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                            const PopupMenuDivider(),
-                            const PopupMenuItem(
-                              value: 'remove',
-                              child: Text('Remove Member', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w700, fontSize: 13)),
-                            ),
-                          ],
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.3),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  isTargetOwner ? 'OWNER' : member.role.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w900,
-                                    color: _roleColor(isTargetOwner ? 'owner' : member.role),
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(PhosphorIcons.caretDown(), size: 12, color: _roleColor(member.role).withOpacity(0.8)),
-                              ],
-                            ),
-                          ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: _roleColor(isTargetOwner ? 'owner' : member.role).withOpacity(0.3),
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Text(
-                            isTargetOwner ? 'OWNER' : member.role.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                              color: _roleColor(isTargetOwner ? 'owner' : member.role),
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
                 ],
               ),
-            );
-          }),
-
-          // Pending Invitations section — visible to workspace admins and owners
-          if (isAdmin)
-            sentInvitesAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (e, _) => const SizedBox.shrink(),
-              data: (invites) {
-                if (invites.isEmpty) return const SizedBox.shrink();
-                return Column(
+            ),
+            if (isExpanded) ...[
+              const Divider(height: 1),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(color: AppColors.bgDeep.withOpacity(0.5), borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24))),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 32),
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Pending Invitations',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.warning.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(8),
+                        const Text('Members', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
+                        if (!isOwner && isActive)
+                          TextButton.icon(
+                            onPressed: () => _leaveWorkspace(context, ref, ws.id!, ws.name),
+                            icon: Icon(PhosphorIcons.signOut(), size: 14),
+                            label: const Text('Leave', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                            style: TextButton.styleFrom(foregroundColor: AppColors.danger, padding: EdgeInsets.zero),
                           ),
-                          child: Text('${invites.length}',
-                              style: const TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.w900)),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ...invites.map((invite) => Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.warning.withOpacity(0.25)),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: AppColors.warning.withOpacity(0.1),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 18),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(invite.email,
-                                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 13),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis),
-                                    Text(invite.role.toUpperCase(),
-                                        style: const TextStyle(fontSize: 10, color: AppColors.textMuted, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
-                                  ],
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: invite.id != null
-                                    ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!)
-                                    : null,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: AppColors.danger,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                ),
-                                child: const Text('Revoke', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                              ),
-                            ],
-                          ),
-                        )),
+                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
+                    _buildPendingInvites(ws.id!, isAdmin),
                   ],
-                );
-              },
-            ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
+  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool currentIsAdmin, String? currentUserId, String currentUserRole) {
+    final isTargetOwner = memberId == ws.ownerId;
+    final isSelf = memberId == currentUserId;
+    final canManageThisMember = currentIsAdmin && !isTargetOwner && !isSelf &&
+        !(currentUserRole == 'admin' && member.role == 'admin');
+
+    String initials = member.displayName?.isNotEmpty == true ? member.displayName![0].toUpperCase() : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: AppColors.primaryColor.withOpacity(0.1),
+            child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(member.displayName ?? member.email,
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15),
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    if (isSelf)
+                      Container(
+                        margin: const EdgeInsets.only(left: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), borderRadius: BorderRadius.circular(6)),
+                        child: const Text('YOU', style: TextStyle(fontSize: 9, color: AppColors.primaryColor, fontWeight: FontWeight.w900)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(member.email, style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          if (canManageThisMember)
+            PopupMenuButton<String>(
+              color: AppColors.surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              offset: const Offset(0, 30),
+              onSelected: (value) {
+                if (value == 'remove') {
+                  _removeMember(context, ref, ws.id!, memberId, member.displayName ?? member.email);
+                } else if (member.role != value) {
+                  ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                }
+              },
+              itemBuilder: (context) => [
+                _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
+                _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
+                _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                const PopupMenuDivider(),
+                _buildPopupItem('remove', 'Remove', PhosphorIcons.userMinus()),
+              ],
+              child: _buildRoleBadge(isTargetOwner ? 'owner' : member.role, isManageable: true),
+            )
+          else
+            _buildRoleBadge(isTargetOwner ? 'owner' : member.role),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRoleBadge(String role, {bool isManageable = false}) {
+    final color = _roleColor(role);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withOpacity(0.3), width: 1.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(role.toUpperCase(),
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.8)),
+          if (isManageable) ...[
+            const SizedBox(width: 6),
+            Icon(PhosphorIcons.caretDown(), size: 12, color: color),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingInvites(String workspaceId, bool isAdmin) {
+    if (!isAdmin) return const SizedBox.shrink();
+    final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
+
+    return sentInvitesAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (invites) {
+        if (invites.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Pending Invites', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.textMuted)),
+            ),
+            ...invites.map((invite) => Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.warning.withOpacity(0.2))),
+              child: Row(
+                children: [
+                  Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 16),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(invite.role.toUpperCase(), style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(PhosphorIcons.x(), size: 16, color: AppColors.danger),
+                    onPressed: invite.id != null ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!) : null,
+                    constraints: const BoxConstraints(),
+                    padding: EdgeInsets.zero,
+                  ),
+                ],
+              ),
+            )),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCreateWorkspaceButton(bool isFree, int count) {
+    final bool canCreate = !isFree || count < 1;
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: canCreate ? AppColors.primaryColor.withOpacity(0.2) : AppColors.textMuted.withOpacity(0.1)),
+        color: canCreate ? Colors.transparent : AppColors.bgDeep.withOpacity(0.5),
+      ),
+      child: InkWell(
+        onTap: canCreate ? () => _showCreateWorkspaceDialog(context, ref) : () => context.push('/subscription'),
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(canCreate ? PhosphorIcons.plus() : PhosphorIcons.lockKey(), color: canCreate ? AppColors.primaryColor : AppColors.textMuted, size: 18),
+              const SizedBox(width: 10),
+              Text(canCreate ? 'Create New Workspace' : 'Unlock Multi-Workspaces', 
+                style: TextStyle(color: canCreate ? AppColors.primaryColor : AppColors.textMuted, fontWeight: FontWeight.w800, fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInviteButton(Workspace ws, bool isFree) {
+    final memberCount = ws.members.length;
+    final bool isLocked = isFree && memberCount > 1;
+
+    return ElevatedButton.icon(
+      onPressed: isLocked 
+          ? () => context.push('/subscription')
+          : () => _showInviteModal(context, ref, ws.id!, ws.name),
+      icon: Icon(isLocked ? PhosphorIcons.lockKey() : PhosphorIcons.userPlus(), size: 14),
+      label: Text(
+        isLocked ? 'Upgrade to invite more' : 'Invite Members',
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: isLocked ? AppColors.textMuted.withOpacity(0.1) : AppColors.primaryColor,
+        foregroundColor: isLocked ? AppColors.textMuted : Colors.white,
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  void _confirmDeleteWorkspace(Workspace ws) async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Delete Workspace?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Are you sure you want to delete "${ws.name}"? This action cannot be undone and all data within this workspace will be lost.', 
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+              const SizedBox(height: 20),
+              Text('Type "${ws.name}" to confirm:', 
+                style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 12)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold),
+                decoration: InputDecoration(
+                  hintText: ws.name,
+                  hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.3)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            TextButton(
+              onPressed: controller.text.trim() == ws.name 
+                  ? () => Navigator.pop(context, true) 
+                  : null, 
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                disabledForegroundColor: AppColors.textMuted.withOpacity(0.3),
+              ),
+              child: const Text('Delete Workspace', style: TextStyle(fontWeight: FontWeight.bold))
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true) {
+      await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+    }
+  }
+
+  void _showCreateWorkspaceDialog(BuildContext context, WidgetRef ref) {
+    final controller = TextEditingController();
+    String selectedIcon = 'buildings';
+    bool isCreating = false;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Text('New Workspace', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLength: 25,
+                enabled: !isCreating,
+                style: const TextStyle(color: AppColors.textMain),
+                decoration: InputDecoration(
+                  labelText: 'Workspace Name',
+                  hintText: 'e.g. Family, Business',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Select Icon', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 50,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _workspaceIcons.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (context, index) {
+                    final item = _workspaceIcons[index];
+                    final isSelected = selectedIcon == item['name'];
+                    return GestureDetector(
+                      onTap: isCreating ? null : () => setModalState(() => selectedIcon = item['name']),
+                      child: Container(
+                        width: 50,
+                        decoration: BoxDecoration(
+                          color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+                        ),
+                        child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 20),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isCreating ? null : () => Navigator.pop(context), 
+              child: const Text('Cancel')
+            ),
+            ElevatedButton(
+              onPressed: isCreating ? null : () async {
+                if (controller.text.trim().isNotEmpty) {
+                  setModalState(() => isCreating = true);
+                  try {
+                    await ref.read(workspaceProvider.notifier).createWorkspace(controller.text.trim(), icon: selectedIcon);
+                    if (context.mounted) Navigator.pop(context);
+                  } catch (e) {
+                    setModalState(() => isCreating = false);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+                      );
+                    }
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                minimumSize: const Size(100, 44),
+              ),
+              child: isCreating 
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showIconPicker(Workspace ws) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Change Icon', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: GridView.builder(
+            shrinkWrap: true,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 5,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+            ),
+            itemCount: _workspaceIcons.length,
+            itemBuilder: (context, index) {
+              final item = _workspaceIcons[index];
+              final isSelected = ws.icon == item['name'];
+              return GestureDetector(
+                onTap: () async {
+                  await ref.read(workspaceProvider.notifier).updateWorkspaceIcon(ws.id!, item['name']);
+                  if (context.mounted) Navigator.pop(context);
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+                  ),
+                  child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 20),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
 
   Color _roleColor(String role) {
     switch (role) {
-      case 'owner':  return AppColors.primaryColor;
+      case 'owner':  return const Color(0xFFFFD700);
       case 'admin':  return const Color(0xFFFF9800);
       case 'editor': return const Color(0xFF4CAF50);
       default:       return AppColors.textMuted;
     }
-  }
-
-  void _showRoleChangeDialog(BuildContext context, WidgetRef ref, String workspaceId, String memberId, String currentRole) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('Change Role', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.textMain)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Select a new role for this member.',
-                style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-            const SizedBox(height: 16),
-            _RoleOption(
-              role: 'admin', label: 'Admin', desc: 'Full access + can invite members',
-              isSelected: currentRole == 'admin',
-              onTap: () {
-                if (currentRole != 'admin') ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, memberId, 'admin');
-                Navigator.pop(ctx);
-              },
-            ),
-            const SizedBox(height: 8),
-            _RoleOption(
-              role: 'editor', label: 'Editor', desc: 'Can add & edit data, cannot delete',
-              isSelected: currentRole == 'editor',
-              onTap: () {
-                if (currentRole != 'editor') ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, memberId, 'editor');
-                Navigator.pop(ctx);
-              },
-            ),
-            const SizedBox(height: 8),
-            _RoleOption(
-              role: 'viewer', label: 'Viewer', desc: 'Read only access',
-              isSelected: currentRole == 'viewer',
-              onTap: () {
-                if (currentRole != 'viewer') ref.read(workspaceProvider.notifier).updateMemberRole(workspaceId, memberId, 'viewer');
-                Navigator.pop(ctx);
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
-          ),
-        ],
-      ),
-    );
   }
 
   PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon) {
@@ -1270,88 +1812,194 @@ class _WorkspaceTab extends ConsumerWidget {
   }
 }
 
-class _CategoriesTab extends ConsumerWidget {
+class _CategoriesTab extends ConsumerStatefulWidget {
   const _CategoriesTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CategoriesTab> createState() => _CategoriesTabState();
+}
+
+class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
+  @override
+  Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error: $e')),
-      data: (categories) => ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      data: (allCategories) {
+        // DEDUPLICATION LOGIC
+        final uniqueCategoriesMap = <String, CategoryType>{};
+        for (var c in allCategories) {
+          final key = '${c.transactionType}_${c.name.toLowerCase()}';
+          if (!uniqueCategoriesMap.containsKey(key)) {
+            uniqueCategoriesMap[key] = c;
+          }
+        }
+        final categories = uniqueCategoriesMap.values.toList();
+
+        final incomeCats = categories.where((c) => c.transactionType == 'income').toList();
+        final expenseCats = categories.where((c) => c.transactionType == 'expense').toList();
+        final goalCats = categories.where((c) => c.transactionType == 'goal').toList();
+        final scheduledCats = categories.where((c) => c.transactionType == 'scheduled').toList();
+        final loanCats = categories.where((c) => c.transactionType == 'loan').toList();
+
+        return Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                _buildAccordion(
+                  'Income',
+                  PhosphorIcons.trendUp(PhosphorIconsStyle.bold),
+                  AppColors.success,
+                  'income',
+                  incomeCats,
+                ),
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Spends',
+                  PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
+                  AppColors.expense,
+                  'expense',
+                  expenseCats,
+                ),
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Goals',
+                  PhosphorIcons.target(PhosphorIconsStyle.bold),
+                  AppColors.primaryColor,
+                  'goal',
+                  goalCats,
+                ),
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Scheduled',
+                  PhosphorIcons.calendarCheck(PhosphorIconsStyle.bold),
+                  AppColors.warning,
+                  'scheduled',
+                  scheduledCats,
+                ),
+                const SizedBox(height: 16),
+                _buildAccordion(
+                  'Loans & EMI',
+                  PhosphorIcons.bank(PhosphorIconsStyle.bold),
+                  const Color(0xFF6366F1),
+                  'loan',
+                  loanCats,
+                ),
+                if (categories.isEmpty) ...[
+                  const SizedBox(height: 40),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => _initializeDefaultCategories(ref),
+                      icon: Icon(PhosphorIcons.sparkle()),
+                      label: const Text('Initialize Defaults'),
+                    ),
+                  ),
+                ]
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAccordion(String title, IconData icon, Color color, String type, List<CategoryType> cats) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Custom Categories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
               IconButton(
-                icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor),
-                onPressed: () => _showAddCategoryModal(context, ref),
+                onPressed: () => _showCategoryEditor(context, ref, initialType: type),
+                icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor, size: 22),
               ),
+              Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
             ],
           ),
-          const SizedBox(height: 16),
-          if (categories.isEmpty)
-            Center(
-              child: Column(
-                children: [
-                  const SizedBox(height: 40),
-                  const Text('No custom categories yet', style: TextStyle(color: AppColors.textMuted)),
-                  const SizedBox(height: 16),
-                  TextButton.icon(
-                    onPressed: () => _initializeDefaultCategories(ref),
-                    icon: Icon(PhosphorIcons.sparkle()),
-                    label: const Text('Load Default Categories'),
-                  ),
-                ],
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            if (cats.isEmpty)
+              _buildEmptyHint('No categories added yet.')
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: MediaQuery.of(context).size.width > 900 ? 2 : 1,
+                  mainAxisExtent: 70,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 0,
+                ),
+                itemCount: cats.length,
+                itemBuilder: (context, index) => _CategoryTile(
+                  cat: cats[index],
+                  onTap: () => _showCategoryEditor(context, ref, category: cats[index]),
+                ),
               ),
-            ),
-          ...categories.map((cat) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(backgroundColor: Color(int.parse(cat.color.replaceAll('#', '0xFF'))), radius: 8),
-            title: Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textMain)),
-            subtitle: Text(cat.transactionType.toUpperCase(), style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
-            trailing: IconButton(
-              icon: Icon(PhosphorIcons.trash(), size: 20, color: AppColors.textMuted),
-              onPressed: () => FirebaseFirestore.instance.collection('categoryTypes').doc(cat.id).delete(),
-            ),
-          )),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildEmptyHint(String message) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      child: Text(message, style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
     );
   }
 
   void _initializeDefaultCategories(WidgetRef ref) async {
     final user = ref.read(currentUserProvider);
-    final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
-    if (workspaceId == null) return;
-
-    final defaults = [
-      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense'},
-      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense'},
-      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense'},
-      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense'},
-      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income'},
-      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income'},
-      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income'},
-    ];
-
-    for (final cat in defaults) {
-      await FirebaseFirestore.instance.collection('categoryTypes').add({
-        ...cat,
-        'userId': workspaceId,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
-      });
-    }
+    if (user == null) return;
+    await ref.read(firestoreServiceProvider).initializeDefaultCategories(user.uid);
   }
 
-  void _showAddCategoryModal(BuildContext context, WidgetRef ref) {
-    final nameController = TextEditingController();
-    String type = 'expense';
-    String color = '#3B82F6';
+  void _showCategoryEditor(BuildContext context, WidgetRef ref, {CategoryType? category, String? initialType}) {
+    final nameController = TextEditingController(text: category?.name ?? '');
+    String type = category?.transactionType ?? initialType ?? 'expense';
+    Color pickerColor = Color(int.parse((category?.color ?? '#3B82F6').replaceAll('#', '0xFF')));
+    String selectedIcon = category?.icon ?? 'tag';
+
+    final List<Map<String, dynamic>> iconOptions = [
+      {'name': 'money', 'icon': PhosphorIcons.money()},
+      {'name': 'briefcase', 'icon': PhosphorIcons.briefcase()},
+      {'name': 'bag', 'icon': PhosphorIcons.bag()},
+      {'name': 'gameController', 'icon': PhosphorIcons.gameController()},
+      {'name': 'piggyBank', 'icon': PhosphorIcons.piggyBank()},
+      {'name': 'chartLineUp', 'icon': PhosphorIcons.chartLineUp()},
+      {'name': 'target', 'icon': PhosphorIcons.target()},
+      {'name': 'calendarCheck', 'icon': PhosphorIcons.calendarCheck()},
+      {'name': 'pizza', 'icon': PhosphorIcons.pizza()},
+      {'name': 'car', 'icon': PhosphorIcons.car()},
+      {'name': 'house', 'icon': PhosphorIcons.house()},
+      {'name': 'lightning', 'icon': PhosphorIcons.lightning()},
+      {'name': 'tag', 'icon': PhosphorIcons.tag()},
+      {'name': 'heart', 'icon': PhosphorIcons.heart()},
+    ];
 
     showModalBottomSheet(
       context: context,
@@ -1362,54 +2010,215 @@ class _CategoriesTab extends ConsumerWidget {
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
           child: Container(
             padding: const EdgeInsets.all(24),
-            decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('New Category', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: nameController,
-                  maxLength: 20,
-                  keyboardType: TextInputType.name,
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
-                  decoration: InputDecoration(
-                    labelText: 'Category Name',
-                    counterText: "",
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(category == null ? 'New ${type.toUpperCase()} Category' : 'Edit Category',
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                      IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  value: type,
-                  items: const [
-                    DropdownMenuItem(value: 'expense', child: Text('Expense')),
-                    DropdownMenuItem(value: 'income', child: Text('Income')),
-                  ],
-                  onChanged: (v) => setModalState(() => type = v!),
-                  decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () async {
-                    if (nameController.text.isEmpty) return;
-                    final user = ref.read(currentUserProvider);
-                    final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: nameController,
+                    maxLength: 20,
+                    style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
+                    decoration: InputDecoration(
+                      labelText: 'Category Name',
+                      hintText: 'e.g. Coffee, Rent, Side Gig',
+                      counterText: "",
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Category Color', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                      GestureDetector(
+                        onTap: () {
+                          showDialog(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Pick a color'),
+                              content: SingleChildScrollView(
+                                child: ColorPicker(
+                                  pickerColor: pickerColor,
+                                  onColorChanged: (c) => setModalState(() => pickerColor = c),
+                                ),
+                              ),
+                              actions: [
+                                ElevatedButton(
+                                  child: const Text('Got it'),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        child: Container(
+                          width: 44, height: 44,
+                          decoration: BoxDecoration(
+                            color: pickerColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.border, width: 2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  const Text('Select Icon', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 60,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: iconOptions.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final item = iconOptions[index];
+                        final isSelected = selectedIcon == item['name'];
+                        return GestureDetector(
+                          onTap: () => setModalState(() => selectedIcon = item['name']),
+                          child: Container(
+                            width: 50,
+                            decoration: BoxDecoration(
+                              color: isSelected ? AppColors.primaryColor : AppColors.bgDeep,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: isSelected ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
+                            ),
+                            child: Icon(item['icon'], color: isSelected ? Colors.white : AppColors.textMuted, size: 24),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (nameController.text.isEmpty) return;
+                      final user = ref.read(currentUserProvider);
+                      final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
 
-                    await FirebaseFirestore.instance.collection('categoryTypes').add({
-                      'name': nameController.text.trim(),
-                      'transactionType': type,
-                      'color': color,
-                      'userId': workspaceId,
-                      'createdAt': DateTime.now().millisecondsSinceEpoch,
-                    });
-                    Navigator.pop(context);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      final colorHex = '#${pickerColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+
+                      final data = {
+                        'name': nameController.text.trim(),
+                        'transactionType': type,
+                        'color': colorHex,
+                        'icon': selectedIcon,
+                        'userId': workspaceId,
+                        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                      };
+
+                      if (category == null) {
+                        data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
+                        await FirebaseFirestore.instance.collection('categoryTypes').add(data);
+                      } else {
+                        await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).update(data);
+                      }
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      minimumSize: const Size(double.infinity, 56),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: Text(category == null ? 'Create Category' : 'Save Changes', style: const TextStyle(fontWeight: FontWeight.w900)),
                   ),
-                  child: const Text('Create Category'),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryTile extends StatelessWidget {
+  final CategoryType cat;
+  final VoidCallback onTap;
+  const _CategoryTile({required this.cat, required this.onTap});
+
+  IconData _getIcon(String? iconName) {
+    switch (iconName) {
+      case 'money': return PhosphorIcons.money();
+      case 'briefcase': return PhosphorIcons.briefcase();
+      case 'bag': return PhosphorIcons.bag();
+      case 'gameController': return PhosphorIcons.gameController();
+      case 'piggyBank': return PhosphorIcons.piggyBank();
+      case 'chartLineUp': return PhosphorIcons.chartLineUp();
+      case 'target': return PhosphorIcons.target();
+      case 'calendarCheck': return PhosphorIcons.calendarCheck();
+      case 'pizza': return PhosphorIcons.pizza();
+      case 'car': return PhosphorIcons.car();
+      case 'house': return PhosphorIcons.house();
+      case 'lightning': return PhosphorIcons.lightning();
+      case 'heart': return PhosphorIcons.heart();
+      default: return PhosphorIcons.tag();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Color itemColor;
+    try {
+      itemColor = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
+    } catch (_) {
+      itemColor = AppColors.primaryColor;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: AppColors.bgDeep.withOpacity(0.3),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border.withOpacity(0.05)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: itemColor.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(_getIcon(cat.icon), color: itemColor, size: 20),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(cat.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.textMain, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 2),
+                      Text(cat.transactionType.toUpperCase(), 
+                        style: TextStyle(fontSize: 9, color: itemColor.withOpacity(0.7), fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.danger.withOpacity(0.5)),
+                  onPressed: () => _confirmDelete(context),
+                  constraints: const BoxConstraints(),
+                  padding: EdgeInsets.zero,
                 ),
               ],
             ),
@@ -1417,6 +2226,29 @@ class _CategoriesTab extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  void _confirmDelete(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Delete Category?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+        content: Text('Are you sure you want to delete "${cat.name}"?', style: const TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true), 
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete')
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      FirebaseFirestore.instance.collection('categoryTypes').doc(cat.id).delete();
+    }
   }
 }
 

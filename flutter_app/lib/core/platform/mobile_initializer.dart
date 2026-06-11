@@ -7,33 +7,52 @@ import 'package:adapty_flutter/adapty_flutter.dart';
 import '../../features/workspace_v2/services/fcm_service.dart';
 import '../services/background_task_service.dart';
 import '../services/local_notification_service.dart';
+import '../services/firestore_service.dart';
+import '../services/auth_service.dart';
 import 'platform_initializer.dart';
 
 class MobileInitializer implements PlatformInitializer {
   @override
   Future<void> initMain() async {
-    try {
-      final localNotificationService = LocalNotificationService();
-      await localNotificationService.initialize();
-      await BackgroundTaskService.initialize();
-      
-      FirebasePerformance.instance.setPerformanceCollectionEnabled(true);
-      FlutterError.onError = (errorDetails) {
-        FirebaseCrashlytics.instance.recordFlutterFatalError(errorDetails);
-      };
-      PlatformDispatcher.instance.onError = (error, stack) {
-        FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-        return true;
-      };
-    } catch (e) {
-      debugPrint('Mobile service init failed: $e');
-    }
+    // We will initialize services in initAppState where we have access to 'ref'
+    // or use a global singleton pattern for notifications.
   }
 
   @override
   void initAppState(WidgetRef ref) {
     _initializeAdapty();
     ref.read(fcmServiceProvider).initialize();
+    
+    // Initialize Local Notifications using the Provider instance
+    final localNotif = ref.read(localNotificationServiceProvider);
+    localNotif.initialize().then((_) async {
+      final firestore = ref.read(firestoreServiceProvider);
+      
+      // Check Master Control in Firestore
+      final engagementConfig = await firestore.getDoc('notification_configs', 'engagement_config');
+      final isActive = engagementConfig?['isActive'] ?? true;
+
+      if (isActive) {
+        final user = ref.read(currentUserProvider);
+        if (user != null) {
+          // Fetch Daily Motivation specific config
+          final motivationConfig = await firestore.getDoc('notification_configs', 'daily_motivation');
+          
+          localNotif.scheduleSmartEngagement(
+            user.displayName ?? 'there',
+            dailyActive: motivationConfig?['isActive'] ?? true,
+            dailyMessage: motivationConfig?['message'],
+          );
+        }
+      } else {
+        debugPrint('[SmartNotification] Engagement is disabled by Admin. Cancelling existing notifications.');
+        localNotif.cancelNotification(2001); // Motivation
+        localNotif.cancelNotification(2002); // Nudge
+      }
+    });
+    
+    // Initialize Background Tasks - This will now explicitly CANCEL any old tasks causing debug notifications.
+    BackgroundTaskService.initialize();
   }
 
   Future<void> _initializeAdapty() async {

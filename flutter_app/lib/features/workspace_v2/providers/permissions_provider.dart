@@ -24,6 +24,10 @@ final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
   final user = ref.watch(currentUserProvider);
   if (workspace == null || user == null) return RolePresets.viewer;
 
+  // MASTER KEY: If the user is the owner, grant Owner permissions immediately.
+  // This prevents lockouts if the members map is inconsistent.
+  if (workspace.ownerId == user.uid) return RolePresets.owner;
+
   final member = workspace.members[user.uid];
   if (member == null) return RolePresets.viewer;
 
@@ -114,12 +118,7 @@ WorkspacePermissionsV2 _migrateV1Permissions(WorkspacePermissions v1) {
       edit: v1.goals,
       delete: false,
     ),
-    budgets: FeatureAccess(
-      view: v1.budgets,
-      create: v1.budgets,
-      edit: v1.budgets,
-      delete: false,
-    ),
+    budgets: const FeatureAccess(view: false, create: false, edit: false, delete: false),
     loans: FeatureAccess(
       view: v1.loans,
       create: v1.loans,

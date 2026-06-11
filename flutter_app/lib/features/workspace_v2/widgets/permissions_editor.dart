@@ -40,30 +40,50 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
-          onTap: widget.enabled ? () => setState(() => _expanded = !_expanded) : null,
+          onTap: widget.enabled ? () => setState(() => _expanded = !_expanded) : () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Granular Permissions are a PRO MAX feature. Upgrade to unlock.'),
+                backgroundColor: AppColors.primaryColor,
+              ),
+            );
+          },
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: widget.enabled ? AppColors.surface : AppColors.surface.withOpacity(0.5),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border.withOpacity(0.3)),
+              border: Border.all(color: widget.enabled ? AppColors.border.withOpacity(0.3) : AppColors.border.withOpacity(0.1)),
             ),
             child: Row(
               children: [
-                Icon(PhosphorIcons.shieldCheck(), color: AppColors.primaryColor, size: 20),
+                Icon(widget.enabled ? PhosphorIcons.shieldCheck() : PhosphorIcons.lockKey(), 
+                  color: widget.enabled ? AppColors.primaryColor : AppColors.textMuted, size: 20),
                 const SizedBox(width: 12),
-                const Text('Customize Permissions',
+                Text('Customize Permissions',
                     style: TextStyle(
-                        color: AppColors.textMain,
+                        color: widget.enabled ? AppColors.textMain : AppColors.textMuted,
                         fontWeight: FontWeight.w800,
                         fontSize: 14)),
+                if (!widget.enabled) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text('PRO', style: TextStyle(color: AppColors.primaryColor, fontSize: 9, fontWeight: FontWeight.w900)),
+                  ),
+                ],
                 const Spacer(),
-                Icon(
-                  _expanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(),
-                  color: AppColors.textMuted,
-                  size: 18,
-                ),
+                if (widget.enabled)
+                  Icon(
+                    _expanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(),
+                    color: AppColors.textMuted,
+                    size: 18,
+                  ),
               ],
             ),
           ),
@@ -80,9 +100,11 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
           const SizedBox(height: 12),
           _buildSection('Scheduled', _perms.scheduled, (v) => _update(_perms.copyWith(scheduled: v))),
           const SizedBox(height: 12),
-          _buildSection('Reports', _perms.reports, (v) => _update(_perms.copyWith(reports: v))),
+          _buildSection('Reports', _perms.reports, (v) => _update(_perms.copyWith(reports: v)), 
+            allowedActions: ['View']),
           const SizedBox(height: 12),
-          _buildSection('Activity Logs', _perms.activityLogs, (v) => _update(_perms.copyWith(activityLogs: v))),
+          _buildSection('Activity Logs', _perms.activityLogs, (v) => _update(_perms.copyWith(activityLogs: v)), 
+            allowedActions: ['View']),
           const SizedBox(height: 16),
           _buildGlobalToggles(),
         ],
@@ -90,7 +112,9 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
     );
   }
 
-  Widget _buildSection(String label, FeatureAccess access, ValueChanged<FeatureAccess> onChanged) {
+  Widget _buildSection(String label, FeatureAccess access, ValueChanged<FeatureAccess> onChanged, {List<String>? allowedActions}) {
+    final actions = allowedActions ?? ['View', 'Create', 'Edit', 'Delete'];
+    
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -109,33 +133,40 @@ class _PermissionsEditorState extends State<PermissionsEditor> {
           const SizedBox(height: 8),
           Row(
             children: [
-              _ToggleChip(
-                label: 'View',
-                value: access.view,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(view: v)),
-              ),
-              const SizedBox(width: 6),
-              _ToggleChip(
-                label: 'Create',
-                value: access.create,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(create: v)),
-              ),
-              const SizedBox(width: 6),
-              _ToggleChip(
-                label: 'Edit',
-                value: access.edit,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(edit: v)),
-              ),
-              const SizedBox(width: 6),
-              _ToggleChip(
-                label: 'Delete',
-                value: access.delete,
-                enabled: widget.enabled,
-                onChanged: (v) => onChanged(access.copyWith(delete: v)),
-              ),
+              if (actions.contains('View'))
+                _ToggleChip(
+                  label: 'View',
+                  value: access.view,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(view: v)),
+                ),
+              if (actions.contains('Create')) ...[
+                const SizedBox(width: 6),
+                _ToggleChip(
+                  label: 'Create',
+                  value: access.create,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(create: v)),
+                ),
+              ],
+              if (actions.contains('Edit')) ...[
+                const SizedBox(width: 6),
+                _ToggleChip(
+                  label: 'Edit',
+                  value: access.edit,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(edit: v)),
+                ),
+              ],
+              if (actions.contains('Delete')) ...[
+                const SizedBox(width: 6),
+                _ToggleChip(
+                  label: 'Delete',
+                  value: access.delete,
+                  enabled: widget.enabled,
+                  onChanged: (v) => onChanged(access.copyWith(delete: v)),
+                ),
+              ],
             ],
           ),
         ],

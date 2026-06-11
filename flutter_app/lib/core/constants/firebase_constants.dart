@@ -13,16 +13,13 @@ class FirebaseConstants {
 
   static const String usersCollection = 'users';
   static const String transactionsCollection = 'transactions';
-  static const String categoriesCollection = 'categories';
   static const String categoryTypesCollection = 'categoryTypes';
   static const String goalsCollection = 'goals';
   static const String loansCollection = 'loans';
-  static const String tripsCollection = 'trips';
   static const String recurringCollection = 'recurring_transactions';
   static const String workspacesCollection = 'workspaces';
   static const String workspaceInvitesCollection = 'workspace_invites';
   static const String notificationsCollection = 'notifications';
-  static const String waitlistCollection = 'premium_waitlist';
 }
 
 class _FirebaseConfig {

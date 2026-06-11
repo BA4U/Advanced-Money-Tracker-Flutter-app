@@ -5,20 +5,21 @@ import '../../workspace/providers/workspace_provider.dart';
 import '../models/activity_log.dart';
 
 final activityLogsProvider = StreamProvider.family<List<ActivityLog>, String>((ref, userId) {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.value != true) return const Stream.empty();
+
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  // Professional SaaS Pattern: Use a simple, non-filtered stream for speed
-  // and handle logic in the mapping layer to prevent PERMISSION_DENIED on index builds.
+  // FIXED: Filter by workspaceId in the query to respect security rules and performance
   return firestore.logs
+      .where('workspaceId', isEqualTo: activeWorkspaceId)
       .limit(100)
       .snapshots()
       .map((snapshot) {
-        // Filter in memory to bypass Firestore index requirements during development
-        // This ensures the user ALWAYS sees their data immediately.
         final logs = snapshot.docs
           .map((doc) => ActivityLog.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .where((log) => log.workspaceId == activeWorkspaceId || log.userId == userId)
           .toList();
 
         logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));

@@ -6,47 +6,210 @@ import '../constants/firebase_constants.dart';
 final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
 
 class FirestoreService {
+  FirestoreService() {
+    // Enable offline persistence
+    _db.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+    );
+  }
+
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   FirebaseFirestore get db => _db;
 
   // --- FUTURE-PROOF USER SYNC ---
-  Future<void> syncUserProfile(auth_api.User user) async {
-    final docRef = userDoc(user.uid);
-    final doc = await docRef.get();
-    
-    // Master Template: Add any new tier-based features here in the future
-    final Map<String, dynamic> masterTemplate = {
-      'uid': user.uid,
-      'email': user.email,
-      'displayName': user.displayName ?? user.email?.split('@').first,
-      'tier': 'free',            // free, premium, pro
-      'aiDailyLimit': 5,        // Default for free
-      'smartAdvisor': false,     // Default for free
-      'currency': 'INR',
-      'language': 'en',
-      'createdAt': FieldValue.serverTimestamp(),
-      'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
-    };
-
-    if (!doc.exists) {
-      // New User: Create with full template
-      await docRef.set(masterTemplate);
-    } else {
-      // Existing User: Check for missing "New Features"
-      final data = doc.data()!;
-      Map<String, dynamic> updates = {};
+  Future<bool> syncUserProfile(auth_api.User user) async {
+    try {
+      final docRef = userDoc(user.uid);
+      final doc = await docRef.get();
       
-      masterTemplate.forEach((key, value) {
-        if (!data.containsKey(key)) {
-          updates[key] = value; // Found a new feature! Patch the old user.
-        }
-      });
+      // Master Template: Add any new tier-based features here in the future
+      final Map<String, dynamic> masterTemplate = {
+        'uid': user.uid,
+        'email': user.email,
+        'displayName': user.displayName ?? user.email?.split('@').first ?? 'User',
+        'tier': 'free',            // free, premium, pro
+        'aiDailyLimit': 5,        // Default for free
+        'smartAdvisor': false,     // Default for free
+        'currency': 'INR',
+        'language': 'en',
+        'createdAt': FieldValue.serverTimestamp(),
+        'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
+      };
 
-      if (updates.isNotEmpty) {
-        await docRef.update(updates);
+      if (!doc.exists) {
+        // New User: Create with full template
+        await docRef.set(masterTemplate);
+        await initializeDefaultCategories(user.uid);
+      } else {
+        // Existing User: Check for missing "New Features"
+        final data = doc.data()!;
+        Map<String, dynamic> updates = {};
+        
+        masterTemplate.forEach((key, value) {
+          if (!data.containsKey(key)) {
+            updates[key] = value; // Found a new feature! Patch the old user.
+          }
+        });
+
+        if (updates.isNotEmpty) {
+          await docRef.update(updates);
+        }
+        
+        // Patch categories if none exist (for older users)
+        final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
+        if (cats.docs.isEmpty) {
+          await initializeDefaultCategories(user.uid);
+        } else {
+          // CLEANUP EXISTING DUPLICATES
+          await cleanupDuplicateCategories(user.uid);
+        }
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Sync Error: $e');
+      return false;
+    }
+  }
+
+  Future<void> cleanupDuplicateCategories(String userId) async {
+    try {
+      final snapshot = await categoryTypes.where('userId', isEqualTo: userId).get();
+      final Map<String, String> seenKeys = {}; // "type_name" -> docId
+      final List<String> toDelete = [];
+
+      for (var doc in snapshot.docs) {
+        final data = doc.data() as Map<String, dynamic>;
+        final name = (data['name'] ?? '').toString().toLowerCase().trim();
+        final type = (data['transactionType'] ?? '').toString();
+        final key = '${type}_$name';
+
+        if (seenKeys.containsKey(key)) {
+          // Duplicate found! Mark for deletion.
+          toDelete.add(doc.id);
+        } else {
+          seenKeys[key] = doc.id;
+        }
+      }
+
+      if (toDelete.isNotEmpty) {
+        final batch = _db.batch();
+        for (final id in toDelete) {
+          batch.delete(categoryTypes.doc(id));
+        }
+        await batch.commit();
+        debugPrint('[Cleanup] Removed ${toDelete.length} duplicate categories for $userId');
+      }
+    } catch (e) {
+      debugPrint('[Cleanup] Error: $e');
+    }
+  }
+
+  Future<void> deleteUserAccount(String uid) async {
+    final batch = _db.batch();
+    
+    // 1. Clean up pending invites sent by this user
+    final sentInvites = await _db.collection('workspace_invites').where('invitedBy', isEqualTo: uid).get();
+    for (var doc in sentInvites.docs) {
+      batch.delete(doc.reference);
+    }
+
+    // 2. Clean up pending invites sent to this user email
+    final userDocSnap = await userDoc(uid).get();
+    final email = userDocSnap.data()?['email'];
+    if (email != null) {
+      final receivedInvites = await _db.collection('workspace_invites').where('email', isEqualTo: email).get();
+      for (var doc in receivedInvites.docs) {
+        batch.delete(doc.reference);
       }
     }
+
+    // 3. SAFE DATA WIPEOUT (Only delete from Personal Workspace)
+    // We only delete data where the workspaceId is the user's own UID.
+    // Shared data in other workspaces is preserved for the remaining members.
+    final workspaceAwareCollections = [
+      FirebaseConstants.transactionsCollection,
+      FirebaseConstants.categoryTypesCollection,
+      FirebaseConstants.goalsCollection,
+      FirebaseConstants.loansCollection,
+      FirebaseConstants.recurringCollection,
+      FirebaseConstants.notificationsCollection,
+    ];
+
+    for (final collection in workspaceAwareCollections) {
+      // Find docs where this IS the workspace (personal workspace)
+      final docs = await _db.collection(collection).where('workspaceId', isEqualTo: uid).get();
+      for (var doc in docs.docs) {
+        batch.delete(doc.reference);
+      }
+      
+      // Fallback: Also check userId for collections that might not use workspaceId yet
+      final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
+      for (var doc in userDocs.docs) {
+        // Double check: if it has a different workspaceId, don't delete!
+        final data = doc.data() as Map<String, dynamic>;
+        final wsId = data['workspaceId'] as String?;
+        if (wsId == null || wsId == uid) {
+          batch.delete(doc.reference);
+        }
+      }
+    }
+
+    // 4. Delete activity logs
+    final logsSnapshot = await logs.where('userId', isEqualTo: uid).get();
+    for (final doc in logsSnapshot.docs) {
+      batch.delete(doc.reference);
+    }
+
+    // 5. Delete personal workspace
+    batch.delete(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
+    
+    // 6. Delete user document
+    batch.delete(userDoc(uid));
+
+    await batch.commit();
+  }
+
+  Future<void> initializeDefaultCategories(String userId) async {
+    final defaults = [
+      {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income', 'icon': 'money'},
+      {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income', 'icon': 'briefcase'},
+      {'name': 'Other', 'color': '#64748B', 'transactionType': 'income', 'icon': 'tag'},
+      {'name': 'Food', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'pizza'},
+      {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'bag'},
+      {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense', 'icon': 'gameController'},
+      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'piggyBank'},
+      {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense', 'icon': 'chartLineUp'},
+      {'name': 'Emergency', 'color': '#EF4444', 'transactionType': 'goal', 'icon': 'heart'},
+      {'name': 'Retirement', 'color': '#8B5CF6', 'transactionType': 'goal', 'icon': 'piggyBank'},
+      {'name': 'Home', 'color': '#3B82F6', 'transactionType': 'goal', 'icon': 'house'},
+      {'name': 'Rent', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'house'},
+      {'name': 'Internet', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'lightning'},
+      {'name': 'Home Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'house'},
+      {'name': 'Personal Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'money'},
+    ];
+
+    // GET EXISTING CATEGORIES TO PREVENT DUPLICATES
+    final existingSnap = await categoryTypes.where('userId', isEqualTo: userId).get();
+    final existingNames = existingSnap.docs
+        .map((d) => (d.data() as Map<String, dynamic>)['name']?.toString().toLowerCase())
+        .toSet();
+
+    final batch = _db.batch();
+    bool hasNew = false;
+    for (final cat in defaults) {
+      if (!existingNames.contains(cat['name']!.toLowerCase())) {
+        final docRef = categoryTypes.doc();
+        batch.set(docRef, {
+          ...cat,
+          'userId': userId,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        });
+        hasNew = true;
+      }
+    }
+    if (hasNew) await batch.commit();
   }
 
   DocumentReference<Map<String, dynamic>> userDoc(String uid) {
@@ -60,14 +223,6 @@ class FirestoreService {
   // Simplified query to avoid index requirements
   Query userTransactions(String userId) {
     return transactions.where('userId', isEqualTo: userId);
-  }
-
-  // Categories
-  CollectionReference get categories =>
-      _db.collection(FirebaseConstants.categoriesCollection);
-
-  Query userCategories(String userId) {
-    return categories.where('userId', isEqualTo: userId);
   }
 
   // Category Types
@@ -212,17 +367,140 @@ class FirestoreService {
   }
 
   Future<void> upgradeUserTier(String uid, String tierId) async {
+    final now = DateTime.now();
     final Map<String, dynamic> updates = {
       'tier': tierId,
-      'lastUpgradeAt': DateTime.now().millisecondsSinceEpoch,
+      'lastUpgradeAt': now.millisecondsSinceEpoch,
     };
     
     // Set specific capabilities based on tier
     if (tierId == 'premium' || tierId == 'pro') {
       updates['aiDailyLimit'] = tierId == 'pro' ? 999 : 50;
       updates['smartAdvisor'] = true;
+      
+      // Calculate expiry date (30 days for monthly)
+      // Note: If you add yearly plans, you'd check tier/cycle here
+      final expiryDate = now.add(const Duration(days: 30));
+      updates['planExpiresAt'] = expiryDate.millisecondsSinceEpoch;
+    } else {
+      // If downgraded to free
+      updates['planExpiresAt'] = null;
     }
 
     await userDoc(uid).update(updates);
+  }
+
+  // --- MARKETING NOTIFICATION LOGIC (SPARK PLAN FRIENDLY) ---
+
+  Future<void> initializeNotificationConfigs() async {
+    final configRef = _db.collection('notification_configs');
+    
+    // Use a batch to initialize all if they don't exist
+    final batch = _db.batch();
+    
+    final configs = {
+      'budget_alert': {
+        'isActive': true,
+        'message': "Hey {{name}}, you are about to overspend in {{category}}. Please purchase our plan so that you can stay on track!",
+      },
+      'savings_milestone': {
+        'isActive': true,
+        'threshold': 50000,
+        'message': "Hey {{name}}, you achieved a great total balance of ₹{{amount}}! Now, for next month, would you actually want to achieve your goals? Purchase this plan.",
+      },
+      'conversion_pitch': {
+        'isActive': true,
+        'threshold': 5,
+        'message': "Hey {{name}}, you've logged {{count}} transactions! 🚀 Our Premium users save 20% more on average by using AI insights. Ready to level up?",
+      },
+      'engagement_config': {
+        'isActive': true,
+        'message': "Master control for all background background activities.",
+      },
+      'daily_motivation': {
+        'isActive': true,
+        'message': "Good morning {{name}}! Ready to take one step closer to your financial freedom today? ☀️",
+      },
+      'report_reminder': {
+        'isActive': true,
+        'message': "Happy Sunday {{name}}! 📊 Your weekly financial summary is ready. Check your trends to plan a better week ahead!",
+      }
+    };
+
+    for (var entry in configs.entries) {
+      final doc = await configRef.doc(entry.key).get();
+      if (!doc.exists) {
+        batch.set(configRef.doc(entry.key), {
+          ...entry.value,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    }
+    
+    await batch.commit();
+  }
+
+  Future<void> processMarketingRules(String userId, Map<String, dynamic> txData, Function(String title, String body) showNotification) async {
+    try {
+      debugPrint('[Marketing] Processing rules for user: $userId');
+      // 1. Ensure configs exist (Auto-Setup)
+      await initializeNotificationConfigs();
+
+      // 2. Get User Info for Name
+      final userSnapshot = await userDoc(userId).get();
+      final userData = userSnapshot.data();
+      final userName = userData?['displayName'] ?? 'there';
+      final isPremium = userData?['tier'] != 'free';
+
+      if (isPremium) {
+        debugPrint('[Marketing] User is already premium. Skipping marketing rules.');
+        return;
+      }
+
+      // 3. Get Rules
+      final configs = await _db.collection('notification_configs').get();
+      
+      for (var doc in configs.docs) {
+        final data = doc.data();
+        if (data['isActive'] != true) continue;
+
+        String message = data['message'] ?? '';
+        message = message.replaceAll('{{name}}', userName);
+
+        // ... (keep budget_alert and savings_milestone logic)
+        
+        // RULE: Conversion Pitch (Usage-based)
+        if (doc.id == 'conversion_pitch') {
+          final allTx = await userTransactions(userId).get();
+          final count = allTx.docs.length;
+          final threshold = data['threshold'] ?? 5;
+
+          if (count == threshold) {
+            message = message.replaceAll('{{count}}', count.toString());
+            showNotification("Upgrade Unlock 🔓", message);
+          }
+        }
+
+        // RULE: Savings Milestone
+        if (doc.id == 'savings_milestone' && txData['type'] == 'income') {
+          final threshold = (data['threshold'] as num?)?.toDouble() ?? 50000.0;
+          
+          final allTx = await userTransactions(userId).get();
+          double totalBalance = 0;
+          for (var t in allTx.docs) {
+            final d = t.data() as Map<String, dynamic>;
+            final amt = (d['amount'] as num?)?.toDouble() ?? 0.0;
+            totalBalance += (d['type'] == 'income' ? amt : -amt);
+          }
+
+          if (totalBalance >= threshold) {
+            message = message.replaceAll('{{amount}}', totalBalance.toStringAsFixed(0));
+            showNotification("Goal Achieved! 🏆", message);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[Marketing] Error: $e');
+    }
   }
 }

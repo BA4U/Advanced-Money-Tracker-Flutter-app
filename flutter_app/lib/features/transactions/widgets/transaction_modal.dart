@@ -5,11 +5,14 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/pdf_service.dart';
+import '../../../core/services/local_notification_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../models/transaction.dart';
+import '../models/category_type.dart';
 import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -58,6 +61,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
+    final categories = ref.read(categoryTypesProvider).value ?? [];
+    final selectedCat = categories.firstWhere((c) => c.name == _category, orElse: () => categories.firstWhere((c) => true, orElse: () => CategoryType(id: '', name: 'General', color: '#3B82F6', transactionType: 'expense', icon: 'tag')));
+
     final txn = Transaction(
       id: widget.transaction?.id,
       amount: double.parse(_amountController.text),
@@ -67,6 +73,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       note: _noteController.text,
       type: _type,
       userId: workspaceId,
+      icon: selectedCat.icon,
       createdBy: widget.transaction?.createdBy ?? user.uid,
       createdByName: widget.transaction?.createdByName ??
           (user.displayName ?? user.email?.split('@')[0] ?? 'User'),
@@ -75,10 +82,33 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     );
 
     try {
+      final firestore = ref.read(firestoreServiceProvider);
+      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      
       if (widget.transaction == null) {
-        await ref.read(firestoreServiceProvider).transactions.add(txn.toMap());
+        // In offline mode, Firestore.add returns a Future that only completes 
+        // when the data is written to the SERVER. To avoid hanging, we don't 'await' it if offline.
+        final saveFuture = firestore.transactions.add(txn.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await saveFuture;
+        }
         
-        await ref.read(firestoreServiceProvider).recordLog(
+        // Trigger Free Marketing Rules Logic (non-blocking)
+        firestore.processMarketingRules(
+          user.uid, 
+          txn.toMap(), 
+          (title, body) {
+            ref.read(localNotificationServiceProvider).showNotification(
+              id: DateTime.now().millisecondsSinceEpoch.hashCode,
+              title: title,
+              body: body,
+            );
+          }
+        );
+
+        await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -88,7 +118,12 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
         );
       } else {
-        await ref.read(firestoreServiceProvider).transactions.doc(txn.id).update(txn.toMap());
+        final updateFuture = ref.read(firestoreServiceProvider).transactions.doc(txn.id).update(txn.toMap());
+        if (isOffline) {
+          _handleOfflineSave(context);
+        } else {
+          await updateFuture;
+        }
         
         await ref.read(firestoreServiceProvider).recordLog(
           workspaceId: workspaceId,
@@ -100,7 +135,8 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
         );
       }
-      if (mounted) Navigator.pop(context);
+      
+      if (mounted && !isOffline) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -149,7 +185,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                         IconButton(
                           icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
                           tooltip: 'Download Receipt',
-                          onPressed: () => ref.read(pdfServiceProvider).generateTransactionReceipt(widget.transaction!),
+                          onPressed: () => ref.read(exportServiceProvider).generateTransactionReceipt(widget.transaction!),
                         ),
                       IconButton(
                         icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
@@ -304,6 +340,19 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         ),
       ),
     );
+  }
+
+  void _handleOfflineSave(BuildContext context) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Saved locally. Will sync when online.'),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.pop(context);
+    }
   }
 
   Future<void> _delete() async {

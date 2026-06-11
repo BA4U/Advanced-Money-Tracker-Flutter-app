@@ -9,6 +9,7 @@ class Loan {
   final double interestRate;
   final int startDate;
   final int endDate;
+  final int nextPaymentDay; // Day of month (1-28)
   final String? bankName;
   final String? notes;
   final int createdAt;
@@ -24,6 +25,7 @@ class Loan {
     required this.interestRate,
     required this.startDate,
     required this.endDate,
+    this.nextPaymentDay = 1,
     this.bankName,
     this.notes,
     required this.createdAt,
@@ -41,6 +43,7 @@ class Loan {
       interestRate: (map['interestRate'] as num?)?.toDouble() ?? 0,
       startDate: map['startDate'] as int? ?? 0,
       endDate: map['endDate'] as int? ?? 0,
+      nextPaymentDay: map['nextPaymentDay'] as int? ?? 1,
       bankName: map['bankName'] as String?,
       notes: map['notes'] as String?,
       createdAt: map['createdAt'] as int? ?? 0,
@@ -58,6 +61,7 @@ class Loan {
       'interestRate': interestRate,
       'startDate': startDate,
       'endDate': endDate,
+      'nextPaymentDay': nextPaymentDay,
       if (bankName != null) 'bankName': bankName,
       if (notes != null) 'notes': notes,
       'createdAt': createdAt,
@@ -65,4 +69,18 @@ class Loan {
   }
 
   double get progress => totalAmount > 0 ? ((totalAmount - remainingAmount) / totalAmount).clamp(0, 1) : 0;
+
+  // --- LATE PAYMENT LOGIC ---
+  
+  /// Calculates the estimated late fee for a single missed EMI (2% of EMI).
+  double get estimatedLateFee => emiAmount * 0.02;
+
+  /// Calculates the monthly penalty interest (approx 2% per month on remaining balance).
+  double get monthlyPenaltyInterest => remainingAmount * (0.24 / 12);
+
+  /// Total financial impact of missing ONE payment.
+  double get singleMissedPaymentImpact => estimatedLateFee + monthlyPenaltyInterest;
+
+  /// Projected new remaining amount if the next payment is missed.
+  double get projectedBalanceAfterMiss => remainingAmount + singleMissedPaymentImpact;
 }

@@ -13,9 +13,21 @@ import 'features/workspace_v2/services/email_service.dart';
 // This ensures Vercel never even SEES the mobile-only packages like Adapty/Workmanager.
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
+import 'core/widgets/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // --- GLOBAL CRASH PROTECTION ---
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('Global Flutter Error: \${details.exception}');
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Global Platform Error: \$error');
+    return true; // Prevents the "Gray Screen of Death"
+  };
 
   try {
     await Firebase.initializeApp(
@@ -56,6 +68,8 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 }
 
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+  bool _showSplash = true;
+
   @override
   void initState() {
     super.initState();
@@ -67,6 +81,16 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
 
   @override
   Widget build(BuildContext context) {
+    if (_showSplash) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme,
+        home: SplashScreen(onFinish: () {
+          setState(() => _showSplash = false);
+        }),
+      );
+    }
+
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
