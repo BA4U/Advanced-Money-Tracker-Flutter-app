@@ -95,22 +95,7 @@ class GoalsScreen extends ConsumerWidget {
                     _buildSortToolbar(ref),
                     const SizedBox(height: 20),
                     if (isWeb)
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 24,
-                          mainAxisSpacing: 24,
-                          childAspectRatio: 1.4, // Control the proportional look
-                        ),
-                        itemCount: goals.length,
-                        itemBuilder: (context, index) => GoalCard(
-                          goal: goals[index],
-                          compact: false,
-                          onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[index]) : null,
-                        ),
-                      )
+                      _buildWebGoalGrid(context, goals, perms)
                     else
                       ...goals.map((goal) => GoalCard(
                         goal: goal,
@@ -128,6 +113,30 @@ class GoalsScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+
+  /// Two-column layout that lets each card keep its natural height,
+  /// avoiding the dead space caused by fixed aspect-ratio grid cells.
+  Widget _buildWebGoalGrid(BuildContext context, List<Goal> goals, dynamic perms) {
+    final left = <Widget>[];
+    final right = <Widget>[];
+    for (var i = 0; i < goals.length; i++) {
+      // GoalCard already applies a bottom margin in non-compact mode.
+      final card = GoalCard(
+        goal: goals[i],
+        compact: false,
+        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[i]) : null,
+      );
+      (i.isEven ? left : right).add(card);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Column(children: left)),
+        const SizedBox(width: 24),
+        Expanded(child: Column(children: right)),
+      ],
     );
   }
 

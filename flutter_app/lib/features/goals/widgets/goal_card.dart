@@ -199,7 +199,7 @@ class GoalCard extends ConsumerWidget {
                             return Material(
                               color: Colors.transparent,
                               child: InkWell(
-                                onTap: () => context.push('/premium'),
+                                onTap: () => context.push('/subscription'),
                                 borderRadius: BorderRadius.circular(16),
                                 child: Container(
                                   padding: const EdgeInsets.all(12),

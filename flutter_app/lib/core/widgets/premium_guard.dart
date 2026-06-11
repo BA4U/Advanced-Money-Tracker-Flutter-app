@@ -69,7 +69,7 @@ class PremiumGuard extends ConsumerWidget {
                         style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
                       const SizedBox(height: 20),
                       ElevatedButton(
-                        onPressed: () => context.push('/premium'),
+                        onPressed: () => context.push('/subscription'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.orange,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

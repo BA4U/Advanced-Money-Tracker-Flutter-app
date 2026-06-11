@@ -517,20 +517,20 @@ class _TransactionCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(isWeb ? 16 : 24),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(isWeb ? 16 : 24),
           child: Container(
-            padding: EdgeInsets.all(isWeb ? 24 : 16),
+            padding: EdgeInsets.symmetric(horizontal: isWeb ? 20 : 16, vertical: isWeb ? 14 : 16),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(isWeb ? 16 : 24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
             ),
             child: Row(
               children: [
                 Container(
-                  width: 54, height: 54,
+                  width: isWeb ? 46 : 54, height: isWeb ? 46 : 54,
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(16),

@@ -289,7 +289,7 @@ class _DashboardView extends ConsumerWidget {
                   children: [
                     RichText(
                       text: TextSpan(
-                        style: const TextStyle(fontSize: 24, letterSpacing: -0.5),
+                        style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
                         children: [
                           const TextSpan(
                             text: 'Hello, ',
@@ -483,7 +483,7 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textMain, letterSpacing: -0.3)),
         if (onAction != null && actionLabel.isNotEmpty)
           TextButton(
             onPressed: onAction,
@@ -542,16 +542,90 @@ class _TotalBalanceCard extends ConsumerWidget {
     final isWeb = MediaQuery.of(context).size.width > 900;
     final diff = projected - balance;
 
+    final balanceBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('NET BALANCE',
+                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+            if (!isWeb)
+              _TimeRangeDropdown(
+                current: range,
+                onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(Formatters.compactCurrency(balance, currencyCode: currency),
+              style: TextStyle(color: Colors.white, fontSize: isWeb ? 52 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5, height: 1.05)),
+        ),
+
+        if (diff.abs() > 0.01) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.05),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Est. end of month: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.6),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
+                  style: TextStyle(
+                    color: diff > 0 ? AppColors.success : AppColors.danger,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final incomeStat = _MiniStat(
+      label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME',
+      amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E),
+      large: isWeb,
+    );
+    final expenseStat = _MiniStat(
+      label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT',
+      amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444),
+      large: isWeb,
+    );
+
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.all(isWeb ? 32 : 24),
+      padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 24, vertical: isWeb ? 32 : 24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(isWeb ? 24 : 32),
         border: Border.all(color: Colors.white.withOpacity(0.05)),
         boxShadow: [
           BoxShadow(
@@ -561,85 +635,32 @@ class _TotalBalanceCard extends ConsumerWidget {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('NET BALANCE',
-                  style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
-              if (!isWeb)
-                _TimeRangeDropdown(
-                  current: range,
-                  onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
+      child: isWeb
+          ? Row(
+              children: [
+                Expanded(flex: 5, child: balanceBlock),
+                Container(width: 1, height: 84, margin: const EdgeInsets.symmetric(horizontal: 32), color: Colors.white.withOpacity(0.08)),
+                Expanded(flex: 2, child: incomeStat),
+                Container(width: 1, height: 84, margin: const EdgeInsets.symmetric(horizontal: 32), color: Colors.white.withOpacity(0.08)),
+                Expanded(flex: 2, child: expenseStat),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                balanceBlock,
+                const SizedBox(height: 32),
+                Row(
+                  children: [
+                    Expanded(child: incomeStat),
+                    const SizedBox(width: 16),
+                    Container(width: 1, height: 32, color: Colors.white.withOpacity(0.1)),
+                    const SizedBox(width: 16),
+                    Expanded(child: expenseStat),
+                  ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(Formatters.compactCurrency(balance, currencyCode: currency),
-                style: TextStyle(color: Colors.white, fontSize: isWeb ? 48 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5)),
-          ),
-          
-          if (diff.abs() > 0.01) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.05),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Est. end of month: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.6), 
-                      fontSize: 11, 
-                      fontWeight: FontWeight.w600
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
-                    style: TextStyle(
-                      color: diff > 0 ? AppColors.success : AppColors.danger, 
-                      fontSize: 11, 
-                      fontWeight: FontWeight.w900
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
-          ],
-
-          const SizedBox(height: 32),
-          Row(
-            children: [
-              Expanded(
-                child: _MiniStat(
-                  label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME', 
-                  amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E)
-                ),
-              ),
-              const SizedBox(width: 16),
-              Container(width: 1, height: 32, color: Colors.white.withOpacity(0.1)),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _MiniStat(
-                  label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT', 
-                  amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444)
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 
@@ -723,6 +744,7 @@ class _MiniStat extends StatelessWidget {
   final String currency;
   final IconData icon;
   final Color color;
+  final bool large;
 
   const _MiniStat({
     required this.label,
@@ -730,26 +752,37 @@ class _MiniStat extends StatelessWidget {
     required this.currency,
     required this.icon,
     required this.color,
+    this.large = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, color: color, size: 16),
-        const SizedBox(width: 8),
+        Container(
+          padding: EdgeInsets.all(large ? 10 : 0),
+          decoration: large
+              ? BoxDecoration(
+                  color: color.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                )
+              : null,
+          child: Icon(icon, color: color, size: large ? 20 : 16),
+        ),
+        SizedBox(width: large ? 14 : 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(label, style: const TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                child: Text(label, style: TextStyle(color: Colors.white60, fontSize: large ? 11 : 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
               ),
+              SizedBox(height: large ? 4 : 0),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(Formatters.compactCurrency(amount, currencyCode: currency),
-                    style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w900)),
+                    style: TextStyle(color: color, fontSize: large ? 24 : 16, fontWeight: FontWeight.w900)),
               ),
             ],
           ),
