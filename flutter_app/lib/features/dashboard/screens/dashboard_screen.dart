@@ -17,6 +17,7 @@ import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 // Time range state
 enum TimeRange { week, month, all }
@@ -291,9 +292,9 @@ class _DashboardView extends ConsumerWidget {
                       text: TextSpan(
                         style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
                         children: [
-                          const TextSpan(
-                            text: 'Hello, ',
-                            style: TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                          TextSpan(
+                            text: '${context.l10n.hello}, ',
+                            style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
                           ),
                           TextSpan(
                             text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
@@ -325,7 +326,7 @@ class _DashboardView extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
+                            _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                             const SizedBox(height: 12),
                             SmartAiInput(currency: data.currency),
                             const SizedBox(height: 32),
@@ -339,7 +340,7 @@ class _DashboardView extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
+                            _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                             const SizedBox(height: 12),
                             DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
                             const SizedBox(height: 32),
@@ -353,11 +354,11 @@ class _DashboardView extends ConsumerWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const _SectionHeader(title: 'Quick Log', actionLabel: '', onAction: null),
+                      _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       SmartAiInput(currency: data.currency),
                       const SizedBox(height: 32),
-                      const _SectionHeader(title: 'Expense Distribution', actionLabel: '', onAction: null),
+                      _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
                       const SizedBox(height: 32),
@@ -400,7 +401,7 @@ class _TimeRangeSelector extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                r == TimeRange.week ? 'Weekly' : r == TimeRange.month ? 'Monthly' : 'All Time',
+                r == TimeRange.week ? context.l10n.weekly : r == TimeRange.month ? context.l10n.monthly : context.l10n.allTime,
                 style: TextStyle(
                   color: isSelected ? Colors.white : AppColors.textMuted,
                   fontSize: 12,
@@ -424,10 +425,10 @@ class _RecentActivitySection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionHeader(title: 'Recent Activity', actionLabel: 'View All', onAction: () => context.push('/transactions')),
+        _SectionHeader(title: context.l10n.recentActivity, actionLabel: context.l10n.viewAll, onAction: () => context.push('/transactions')),
         const SizedBox(height: 16),
         if (data.transactions.isEmpty)
-          _EmptyDashboardState(message: 'No transactions yet', icon: PhosphorIcons.ghost())
+          _EmptyDashboardState(message: context.l10n.noTransactions, icon: PhosphorIcons.ghost())
         else
           ...data.transactions.take(5).map((tx) => _TransactionItem(
             tx: tx,
@@ -453,10 +454,10 @@ class _GoalsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionHeader(title: 'Savings Goals', actionLabel: 'View All', onAction: () => context.push('/goals')),
+        _SectionHeader(title: context.l10n.savingsGoals, actionLabel: context.l10n.viewAll, onAction: () => context.push('/goals')),
         const SizedBox(height: 16),
         if (data.goals.isEmpty)
-          _EmptyDashboardState(message: 'Set your first goal!', icon: PhosphorIcons.target())
+          _EmptyDashboardState(message: context.l10n.setFirstGoal, icon: PhosphorIcons.target())
         else
           ...data.goals.take(3).map((goal) => Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -549,8 +550,8 @@ class _TotalBalanceCard extends ConsumerWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('NET BALANCE',
-                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
+            Text(context.l10n.netBalance.toUpperCase(),
+                style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
             if (!isWeb)
               _TimeRangeDropdown(
                 current: range,
@@ -580,7 +581,7 @@ class _TotalBalanceCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    'Est. end of month: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
+                    '${context.l10n.estEndOfMonth}: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.6),
@@ -606,12 +607,12 @@ class _TotalBalanceCard extends ConsumerWidget {
     );
 
     final incomeStat = _MiniStat(
-      label: range == TimeRange.all ? 'TOTAL INCOME' : '${_rangeLabel(range).toUpperCase()} INCOME',
+      label: '${_rangeLabel(context, range).toUpperCase()} ${context.l10n.income.toUpperCase()}',
       amount: income, currency: currency, icon: PhosphorIcons.trendUp(), color: const Color(0xFF22C55E),
       large: isWeb,
     );
     final expenseStat = _MiniStat(
-      label: range == TimeRange.all ? 'TOTAL SPENT' : '${_rangeLabel(range).toUpperCase()} SPENT',
+      label: '${_rangeLabel(context, range).toUpperCase()} ${context.l10n.spent.toUpperCase()}',
       amount: expense, currency: currency, icon: PhosphorIcons.trendDown(), color: const Color(0xFFEF4444),
       large: isWeb,
     );
@@ -664,11 +665,11 @@ class _TotalBalanceCard extends ConsumerWidget {
     );
   }
 
-  String _rangeLabel(TimeRange range) {
+  String _rangeLabel(BuildContext context, TimeRange range) {
     switch (range) {
-      case TimeRange.week: return 'Weekly';
-      case TimeRange.month: return 'Monthly';
-      case TimeRange.all: return 'Total';
+      case TimeRange.week: return context.l10n.weekly;
+      case TimeRange.month: return context.l10n.monthly;
+      case TimeRange.all: return context.l10n.total;
     }
   }
 }
@@ -696,7 +697,7 @@ class _TimeRangeDropdown extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_getLabel(current),
+            Text(_getLabel(context, current),
               style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
             const SizedBox(width: 4),
             Icon(PhosphorIcons.caretDown(), size: 12, color: Colors.white70),
@@ -704,17 +705,17 @@ class _TimeRangeDropdown extends StatelessWidget {
         ),
       ),
       itemBuilder: (context) => [
-        _buildItem(TimeRange.week, 'Weekly'),
-        _buildItem(TimeRange.month, 'Monthly'),
-        _buildItem(TimeRange.all, 'All Time'),
+        _buildItem(TimeRange.week, context.l10n.weekly),
+        _buildItem(TimeRange.month, context.l10n.monthly),
+        _buildItem(TimeRange.all, context.l10n.allTime),
       ],
     );
   }
 
-  String _getLabel(TimeRange range) {
-    if (range == TimeRange.week) return 'Weekly';
-    if (range == TimeRange.month) return 'Monthly';
-    return 'All Time';
+  String _getLabel(BuildContext context, TimeRange range) {
+    if (range == TimeRange.week) return context.l10n.weekly;
+    if (range == TimeRange.month) return context.l10n.monthly;
+    return context.l10n.allTime;
   }
 
   PopupMenuItem<TimeRange> _buildItem(TimeRange value, String label) {

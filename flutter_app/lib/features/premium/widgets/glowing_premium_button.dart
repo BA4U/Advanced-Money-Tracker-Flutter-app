@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../providers/premium_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 class GlowingPremiumButton extends ConsumerStatefulWidget {
   const GlowingPremiumButton({super.key});
@@ -92,12 +93,12 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(isPremium ? 'Upgrade to Pro' : 'Go Premium',
+                          Text(isPremium ? context.l10n.upgradeToPro : context.l10n.goPremium,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: -0.2)),
                           const SizedBox(height: 2),
-                          Text(isPremium ? 'Unlock Pro Max features' : 'Unlock AI Coach & more',
+                          Text(isPremium ? context.l10n.unlockProMax : context.l10n.unlockAICoach,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600)),

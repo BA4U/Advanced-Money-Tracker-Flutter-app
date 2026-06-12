@@ -14,6 +14,8 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
+import '../../../core/providers/locale_provider.dart';
+import '../../../core/utils/l10n_ext.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -259,7 +261,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w900)),
+        title: Text(context.l10n.settings, style: const TextStyle(fontWeight: FontWeight.w900)),
         backgroundColor: Colors.transparent,
         elevation: 0,
         bottom: TabBar(
@@ -272,10 +274,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
           unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
           tabs: [
-            Tab(text: 'Profile', icon: Icon(PhosphorIcons.user(), size: 20)),
-            Tab(text: 'Preferences', icon: Icon(PhosphorIcons.sliders(), size: 20)),
-            Tab(text: 'Workspace', icon: Icon(PhosphorIcons.users(), size: 20)),
-            Tab(text: 'Categories', icon: Icon(PhosphorIcons.tag(), size: 20)),
+            Tab(text: context.l10n.profile, icon: Icon(PhosphorIcons.user(), size: 20)),
+            Tab(text: context.l10n.preferences, icon: Icon(PhosphorIcons.sliders(), size: 20)),
+            Tab(text: context.l10n.workspace, icon: Icon(PhosphorIcons.users(), size: 20)),
+            Tab(text: context.l10n.categories, icon: Icon(PhosphorIcons.tag(), size: 20)),
           ],
         ),
       ),
@@ -302,7 +304,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 smartAdvisor: _smartAdvisor,
                 apiKeyController: _apiKeyController,
                 onCurrencyChanged: (v) => setState(() => _currency = v!),
-                onLanguageChanged: (v) => setState(() => _language = v!),
+                onLanguageChanged: (v) {
+                  setState(() => _language = v!);
+                  // Apply the new language across the whole app immediately.
+                  ref.read(localeProvider.notifier).setLocale(v!);
+                },
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
                 onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
                 onSave: _saveAllSettings,
@@ -470,7 +476,7 @@ class _ProfileTab extends ConsumerWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                child: Text(context.l10n.saveChanges, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               ),
               const SizedBox(height: 24),
               const Text('LEGAL & APP INFO',
@@ -895,7 +901,7 @@ class _PreferencesTab extends ConsumerWidget {
                   const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                   const SizedBox(height: 16),
                   _buildDropdown(
-                    label: 'Primary Currency',
+                    label: context.l10n.currency,
                     value: currency,
                     icon: PhosphorIcons.currencyDollar(),
                     items: AppConstants.currencies.map((c) => DropdownMenuItem(
@@ -906,7 +912,7 @@ class _PreferencesTab extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   _buildDropdown(
-                    label: 'App Language',
+                    label: context.l10n.language,
                     value: language,
                     icon: PhosphorIcons.translate(),
                     items: AppConstants.languages.map((l) => DropdownMenuItem(
