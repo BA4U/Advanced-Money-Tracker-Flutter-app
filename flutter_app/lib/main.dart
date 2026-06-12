@@ -68,7 +68,10 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 }
 
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
-  bool _showSplash = true;
+  // PERF: on web the browser already shows a loading screen while the engine
+  // downloads, so the extra 1.5s branded splash only delays the app. Mobile
+  // keeps the splash animation.
+  bool _showSplash = !kIsWeb;
 
   @override
   void initState() {
