@@ -30,6 +30,11 @@ class AiConfig {
   final String coachPromptTemplate;
   final String parserPromptTemplate;
 
+  /// Prompt for the once-a-day proactive insight on the dashboard.
+  /// Placeholders: {snapshot} {language}
+  final String insightPromptTemplate;
+  final bool insightEnabled;
+
   const AiConfig({
     this.coachModel = 'gemini-2.5-flash',
     this.parserModel = 'gemini-2.5-flash-lite',
@@ -39,6 +44,8 @@ class AiConfig {
     this.extraCoachInstructions = '',
     this.coachPromptTemplate = '',
     this.parserPromptTemplate = '',
+    this.insightPromptTemplate = '',
+    this.insightEnabled = true,
   });
 
   factory AiConfig.fromMap(Map<String, dynamic> data) {
@@ -52,6 +59,8 @@ class AiConfig {
       extraCoachInstructions: data['extraCoachInstructions'] as String? ?? def.extraCoachInstructions,
       coachPromptTemplate: data['coachPromptTemplate'] as String? ?? def.coachPromptTemplate,
       parserPromptTemplate: data['parserPromptTemplate'] as String? ?? def.parserPromptTemplate,
+      insightPromptTemplate: data['insightPromptTemplate'] as String? ?? def.insightPromptTemplate,
+      insightEnabled: data['insightEnabled'] as bool? ?? def.insightEnabled,
     );
   }
 }
@@ -94,6 +103,9 @@ class GeminiService {
     String userId, {
     required String modelName,
     GenerationConfig? generationConfig,
+    // When false, the call neither checks nor consumes the user's daily chat
+    // quota (used by the once-a-day insight, which is capped by its own cache).
+    bool countUsage = true,
   }) async {
     try {
       // 1. Fetch User Tier and Local API Key
@@ -128,7 +140,7 @@ class GeminiService {
 
       if (lastUsageDate != today) currentUsage = 0;
 
-      if (currentUsage >= dailyLimit) {
+      if (countUsage && currentUsage >= dailyLimit) {
         throw Exception('Daily AI limit reached ($dailyLimit requests). Upgrade to PRO to use your own API key for unlimited access!');
       }
 
@@ -148,10 +160,12 @@ class GeminiService {
           final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
           final result = await task(model);
 
-          await _db.collection('users').doc(userId).update({
-            'aiUsageCount': currentUsage + 1,
-            'lastAiUsageDate': today,
-          });
+          if (countUsage) {
+            await _db.collection('users').doc(userId).update({
+              'aiUsageCount': currentUsage + 1,
+              'lastAiUsageDate': today,
+            });
+          }
 
           return result;
         } catch (e) {
@@ -358,6 +372,90 @@ Return ONLY valid JSON:
       return []; // Or some mock parsed data
     } catch (e) {
       return [];
+    }
+  }
+
+  /// Generates ONE personalized recommendation per user per day.
+  ///
+  /// The model walks a priority ladder (urgent risks -> goal pace -> spending
+  /// anomalies vs the user's own history -> savings habits -> positive
+  /// reinforcement) and returns the single highest-impact suggestion.
+  /// Cached in the user document so it costs at most one AI call per day
+  /// and does NOT consume the user's chat quota.
+  Future<Map<String, dynamic>?> getDailyInsight(
+    String userId,
+    Future<String> Function() snapshotBuilder, {
+    String languageCode = 'en',
+  }) async {
+    try {
+      final config = await getConfig();
+      if (!config.insightEnabled) return null;
+
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final cached = userDoc.data()?['aiInsight'] as Map<String, dynamic>?;
+      if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
+        return cached;
+      }
+
+      final snapshot = await snapshotBuilder();
+
+      const defaultTemplate = '''
+You are the proactive financial advisor inside the "Advanced Money Tracker" app.
+
+User's financial snapshot:
+{snapshot}
+
+Task: choose the SINGLE most valuable recommendation for this user today.
+
+Decision framework, walk it in this order and stop at the first level that applies:
+1. Urgent risk: upcoming scheduled payments or EMIs the current balance cannot cover, or spending exceeding income this month.
+2. Goal pace: a savings goal that is behind schedule for its target date. Suggest the most impactful concrete adjustment.
+3. Spending anomaly: a category clearly above THIS USER'S own recent months (compare this month vs last month in the snapshot). Generic thresholds don't apply; their history is the baseline.
+4. No goals set: suggest one realistic saving step sized to their actual income and spending.
+5. Everything healthy: point out their strongest positive habit with a real number, so they keep it up.
+
+Rules:
+- Use only numbers that appear in the snapshot. Never invent data.
+- Exactly one recommendation, specific and achievable within a week.
+- Message: 2 sentences maximum. Friendly, direct, no lecture.
+- Respond in language: {language}.
+
+Return ONLY JSON: {"title": "short title", "message": "the recommendation", "type": "warning|saving|goal|positive"}
+''';
+
+      final template = config.insightPromptTemplate.trim().isNotEmpty
+          ? config.insightPromptTemplate
+          : defaultTemplate;
+      final prompt = renderPromptTemplate(template, {
+        'snapshot': snapshot,
+        'language': languageCode,
+      });
+
+      final result = await _callWithRotation(
+        modelName: config.coachModel,
+        generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+        countUsage: false,
+        (model) async {
+          final response = await model.generateContent([Content.text(prompt)]);
+          String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
+          return Map<String, dynamic>.from(jsonDecode(jsonStr));
+        },
+        userId,
+      );
+
+      final insight = {
+        'title': result['title'] ?? '',
+        'message': result['message'] ?? '',
+        'type': result['type'] ?? 'saving',
+        'date': today,
+        'lang': languageCode,
+      };
+      await _db.collection('users').doc(userId).update({'aiInsight': insight});
+      return insight;
+    } catch (_) {
+      // No insight today (no keys, offline, etc.) — the card simply hides.
+      return null;
     }
   }
 

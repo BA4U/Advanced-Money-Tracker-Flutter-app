@@ -15,6 +15,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:go_router/go_router.dart';
 import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
+import '../widgets/ai_insight_card.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
@@ -309,12 +310,13 @@ class _DashboardView extends ConsumerWidget {
                 const SizedBox(height: 24),
                 
                 _TotalBalanceCard(
-                  balance: data.balance, 
+                  balance: data.balance,
                   projected: data.projectedBalance,
-                  currency: data.currency, 
-                  income: data.totalIncome, 
+                  currency: data.currency,
+                  income: data.totalIncome,
                   expense: data.totalExpense
                 ),
+                const AiInsightCard(),
                 const SizedBox(height: 24),
 
                 if (isWeb)
