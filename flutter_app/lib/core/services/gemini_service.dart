@@ -22,6 +22,14 @@ class AiConfig {
   final int contextTransactionCount;
   final String extraCoachInstructions;
 
+  /// Full prompt templates, editable from Firestore. When set, these REPLACE
+  /// the built-in prompts. Placeholders are substituted at call time:
+  ///   Coach:  {snapshot} {history} {query} {currency} {language}
+  ///   Parser: {input}
+  /// Leave empty ('' or missing) to use the app's built-in prompt.
+  final String coachPromptTemplate;
+  final String parserPromptTemplate;
+
   const AiConfig({
     this.coachModel = 'gemini-2.5-flash',
     this.parserModel = 'gemini-2.5-flash-lite',
@@ -29,6 +37,8 @@ class AiConfig {
     this.premiumDailyLimit = 20,
     this.contextTransactionCount = 25,
     this.extraCoachInstructions = '',
+    this.coachPromptTemplate = '',
+    this.parserPromptTemplate = '',
   });
 
   factory AiConfig.fromMap(Map<String, dynamic> data) {
@@ -40,8 +50,19 @@ class AiConfig {
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
       extraCoachInstructions: data['extraCoachInstructions'] as String? ?? def.extraCoachInstructions,
+      coachPromptTemplate: data['coachPromptTemplate'] as String? ?? def.coachPromptTemplate,
+      parserPromptTemplate: data['parserPromptTemplate'] as String? ?? def.parserPromptTemplate,
     );
   }
+}
+
+/// Replaces {placeholder} tokens in a prompt template.
+String renderPromptTemplate(String template, Map<String, String> vars) {
+  var out = template;
+  vars.forEach((key, value) {
+    out = out.replaceAll('{$key}', value);
+  });
+  return out;
 }
 
 class GeminiService {
@@ -196,28 +217,42 @@ class GeminiService {
           ? ''
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
+      // Built-in prompt, used unless a remote template overrides it.
+      final defaultTemplate = '''
+You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
+
+User's financial snapshot:
+{snapshot}
+
+{history}
+User Query: "{query}"
+User Currency: {currency}
+User App Language: {language}
+
+Guidelines:
+1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
+2. Respond in the user's app language ({language}).
+3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
+4. If the user asks for suggestions, give 3 actionable points.
+5. Be encouraging but professionally accurate. Keep answers concise.
+${config.extraCoachInstructions}
+
+Format responses using clean Markdown.
+''';
+
+      final template = config.coachPromptTemplate.trim().isNotEmpty
+          ? config.coachPromptTemplate
+          : defaultTemplate;
+
+      final prompt = renderPromptTemplate(template, {
+        'snapshot': context,
+        'history': historyText,
+        'query': query,
+        'currency': currency,
+        'language': languageCode,
+      });
+
       return await _callWithRotation(modelName: config.coachModel, (model) async {
-        final prompt = '''
-        You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
-
-        User's financial snapshot:
-        $context
-
-        $historyText
-        User Query: "$query"
-        User Currency: $currency
-        User App Language: $languageCode
-
-        Guidelines:
-        1. Always use $currency as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
-        2. Respond in the user's app language ($languageCode).
-        3. Base advice on the snapshot above. Reference real numbers from it.
-        4. If the user asks for suggestions, give 3 actionable points.
-        5. Be encouraging but professionally accurate. Keep answers concise.
-        ${config.extraCoachInstructions}
-
-        Format responses using clean Markdown.
-        ''';
         final response = await model.generateContent([Content.text(prompt)]);
         return response.text ?? 'Error';
       }, userId);
@@ -237,31 +272,37 @@ class GeminiService {
   Future<Map<String, dynamic>> parseTransaction(String userId, String text) async {
     try {
       final config = await getConfig();
+      const defaultTemplate = '''
+You are a financial transaction parser. Extract data from this input: "{input}"
+The input might be in English, Hindi, Hinglish, Spanish, French, German, or Portuguese.
+
+Rules:
+1. If an amount is found, return it as a number.
+2. Identify the type: "income" or "expense".
+3. Assign a logical category.
+4. Create a clean note/title in English.
+5. If no amount is found or input is unclear, return status: "error".
+
+Return ONLY valid JSON:
+{
+  "amount": number or null,
+  "category": "string",
+  "type": "income|expense",
+  "note": "English description",
+  "status": "success|error",
+  "message": "reason if error"
+}
+''';
+
+      final template = config.parserPromptTemplate.trim().isNotEmpty
+          ? config.parserPromptTemplate
+          : defaultTemplate;
+      final prompt = renderPromptTemplate(template, {'input': text});
+
       return await _callWithRotation(
           modelName: config.parserModel,
           generationConfig: GenerationConfig(responseMimeType: 'application/json'),
           (model) async {
-        final prompt = '''
-        You are a financial transaction parser. Extract data from this input: "$text"
-        The input might be in English, Hindi, or Hinglish.
-        
-        Rules:
-        1. If an amount is found, return it as a number.
-        2. Identify the type: "income" or "expense".
-        3. Assign a logical category.
-        4. Create a clean note/title in English.
-        5. If no amount is found or input is unclear, return status: "error".
-        
-        Return ONLY valid JSON:
-        {
-          "amount": number or null,
-          "category": "string",
-          "type": "income|expense",
-          "note": "English description",
-          "status": "success|error",
-          "message": "reason if error"
-        }
-        ''';
         final response = await model.generateContent([Content.text(prompt)]);
         String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
         return jsonDecode(jsonStr);
