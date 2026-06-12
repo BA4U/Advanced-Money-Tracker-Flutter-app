@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/financial_snapshot_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -146,126 +147,16 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
-  /// Builds a compact, token-efficient financial snapshot instead of dumping
-  /// raw Firestore documents into the prompt. Covers the whole account
-  /// (balance, monthly flows, category breakdown, goals) plus recent activity.
+  /// Compact financial snapshot, shared with the daily insight feature.
   Future<String> _buildFinancialSnapshot() async {
     final user = ref.read(currentUserProvider);
     if (user == null) return '';
-
-    final firestore = ref.read(firestoreServiceProvider);
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-
-    // Pull everything the coach should know about, in parallel.
-    final results = await Future.wait([
-      firestore.transactions.where('userId', isEqualTo: workspaceId).limit(500).get(),
-      firestore.userGoals(workspaceId).limit(10).get(),
-      firestore.recurring.where('userId', isEqualTo: workspaceId).limit(20).get(),
-      firestore.loans.where('userId', isEqualTo: workspaceId).limit(10).get(),
-    ]);
-    final txSnap = results[0];
-    final goalsSnap = results[1];
-    final recurringSnap = results[2];
-    final loansSnap = results[3];
-
-    final txs = txSnap.docs.map((d) => d.data() as Map<String, dynamic>).toList();
-    txs.sort((a, b) => ((b['date'] ?? 0) as num).compareTo((a['date'] ?? 0) as num));
-
-    final now = DateTime.now();
-    final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
-    final prevMonthStart = DateTime(now.year, now.month - 1, 1).millisecondsSinceEpoch;
-    final twoMonthsAgoStart = DateTime(now.year, now.month - 2, 1).millisecondsSinceEpoch;
-
-    double balance = 0, monthIncome = 0, monthExpense = 0;
-    double prevMonthIncome = 0, prevMonthExpense = 0, twoMonthsAgoExpense = 0;
-    final Map<String, double> monthCategories = {};
-
-    for (final tx in txs) {
-      final amount = ((tx['amount'] ?? 0) as num).toDouble();
-      final isIncome = tx['type'] == 'income';
-      final date = ((tx['date'] ?? 0) as num).toInt();
-
-      balance += isIncome ? amount : -amount;
-
-      if (date >= monthStart) {
-        if (isIncome) {
-          monthIncome += amount;
-        } else {
-          monthExpense += amount;
-          final cat = (tx['category'] ?? 'Other').toString();
-          monthCategories[cat] = (monthCategories[cat] ?? 0) + amount;
-        }
-      } else if (date >= prevMonthStart) {
-        if (isIncome) {
-          prevMonthIncome += amount;
-        } else {
-          prevMonthExpense += amount;
-        }
-      } else if (date >= twoMonthsAgoStart && !isIncome) {
-        twoMonthsAgoExpense += amount;
-      }
-    }
-
-    // Upcoming scheduled payments (next 30 days)
-    final in30Days = now.add(const Duration(days: 30)).millisecondsSinceEpoch;
-    final scheduledLines = recurringSnap.docs.map((d) {
-      final r = d.data() as Map<String, dynamic>;
-      if (r['active'] != true) return null;
-      final due = ((r['nextDueDate'] ?? 0) as num).toInt();
-      if (due <= 0 || due > in30Days) return null;
-      final dueDate = DateTime.fromMillisecondsSinceEpoch(due);
-      final sign = r['type'] == 'income' ? '+' : '-';
-      return '${r['description'] ?? r['category']} $sign${((r['amount'] ?? 0) as num).toStringAsFixed(0)} (${r['frequency']}, due ${dueDate.month}/${dueDate.day})';
-    }).whereType<String>().join('; ');
-
-    // Loans / EMIs
-    final loanLines = loansSnap.docs.map((d) {
-      final l = d.data() as Map<String, dynamic>;
-      final remaining = ((l['remainingAmount'] ?? 0) as num).toDouble();
-      final total = ((l['totalAmount'] ?? 0) as num).toDouble();
-      final emi = ((l['emiAmount'] ?? 0) as num).toDouble();
-      return '${l['name']}: ${remaining.toStringAsFixed(0)} left of ${total.toStringAsFixed(0)}, EMI ${emi.toStringAsFixed(0)}/month (day ${l['nextPaymentDay'] ?? '?'})';
-    }).join('; ');
-
-    final topCategories = monthCategories.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final categoryLines = topCategories
-        .take(8)
-        .map((e) => '${e.key}: ${e.value.toStringAsFixed(0)}')
-        .join(', ');
-
-    final goalLines = goalsSnap.docs.map((d) {
-      final g = d.data() as Map<String, dynamic>;
-      final target = ((g['targetAmount'] ?? 0) as num).toDouble();
-      final saved = ((g['currentSaved'] ?? 0) as num).toDouble();
-      final dateMs = ((g['targetDate'] ?? 0) as num).toInt();
-      final dateStr = dateMs > 0
-          ? DateTime.fromMillisecondsSinceEpoch(dateMs).toIso8601String().split('T').first
-          : 'no date';
-      return '${g['name']}: saved ${saved.toStringAsFixed(0)} of ${target.toStringAsFixed(0)} (by $dateStr)';
-    }).join('; ');
-
     final config = await ref.read(geminiServiceProvider).getConfig();
-    final recentLines = txs.take(config.contextTransactionCount).map((tx) {
-      final date = DateTime.fromMillisecondsSinceEpoch(((tx['date'] ?? 0) as num).toInt());
-      final sign = tx['type'] == 'income' ? '+' : '-';
-      final note = (tx['note'] ?? tx['category'] ?? '').toString();
-      return '${date.month}/${date.day} $note (${tx['category']}) $sign${((tx['amount'] ?? 0) as num).toStringAsFixed(0)}';
-    }).join('\n');
-
-    return '''
-Current balance: ${balance.toStringAsFixed(0)}
-This month: income ${monthIncome.toStringAsFixed(0)}, spent ${monthExpense.toStringAsFixed(0)}
-Last month: income ${prevMonthIncome.toStringAsFixed(0)}, spent ${prevMonthExpense.toStringAsFixed(0)}
-Two months ago spent: ${twoMonthsAgoExpense.toStringAsFixed(0)}
-Top spending categories this month: ${categoryLines.isEmpty ? 'none yet' : categoryLines}
-Savings goals: ${goalLines.isEmpty ? 'none' : goalLines}
-Scheduled payments next 30 days: ${scheduledLines.isEmpty ? 'none' : scheduledLines}
-Loans/EMIs: ${loanLines.isEmpty ? 'none' : loanLines}
-Total transactions on record: ${txs.length}
-Recent transactions:
-$recentLines
-''';
+    return ref.read(financialSnapshotServiceProvider).build(
+          workspaceId,
+          recentCount: config.contextTransactionCount,
+        );
   }
 
   Future<void> _sendMessage() async {
