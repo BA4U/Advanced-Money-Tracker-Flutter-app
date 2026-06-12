@@ -9,6 +9,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 /// Official multi-color Google "G" mark (standard sign-in branding).
 const String kGoogleLogoSvg = '''
@@ -133,14 +134,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     const Text('Advanced Money Tracker',
                       style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                     const SizedBox(height: 8),
-                    const Text('Track your finances smarter',
-                      style: TextStyle(color: AppColors.textMuted)),
+                    Text(context.l10n.tagline,
+                      style: const TextStyle(color: AppColors.textMuted)),
                     const SizedBox(height: 48),
                     TextFormField(
                       controller: _emailController,
                       maxLength: 50,
                       decoration: InputDecoration(
-                        labelText: 'Email',
+                        labelText: context.l10n.email,
                         counterText: "",
                         prefixIcon: Icon(PhosphorIcons.envelope()),
                       ),
@@ -155,7 +156,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       controller: _passwordController,
                       maxLength: 32,
                       decoration: InputDecoration(
-                        labelText: 'Password',
+                        labelText: context.l10n.password,
                         counterText: "",
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
@@ -177,7 +178,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         onPressed: _loading ? null : _login,
                         child: _loading
                             ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Text('Log In'),
+                            : Text(context.l10n.login),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -201,9 +202,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               width: 20,
                             ),
                             const SizedBox(width: 12),
-                            const Text('Sign in with Google', 
-                              style: TextStyle(
-                                color: Color(0xFF1F2937), 
+                            Text(context.l10n.signInWithGoogle,
+                              style: const TextStyle(
+                                color: Color(0xFF1F2937),
                                 fontWeight: FontWeight.w600,
                                 fontSize: 16,
                               )),
@@ -214,8 +215,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     const SizedBox(height: 24),
                     TextButton(
                       onPressed: () => context.push('/signup'),
-                      child: const Text("Don't have an account? Sign Up",
-                        style: TextStyle(color: AppColors.primaryColor)),
+                      child: Text(context.l10n.noAccountSignUp,
+                        style: const TextStyle(color: AppColors.primaryColor)),
                     ),
                   ],
                 ),

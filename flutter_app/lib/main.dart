@@ -6,6 +6,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
+import 'core/providers/locale_provider.dart';
+import 'l10n/gen/app_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 
@@ -95,21 +97,21 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     }
 
     final router = ref.watch(routerProvider);
+    final locale = ref.watch(localeProvider);
 
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       routerConfig: router,
+      locale: locale,
       localizationsDelegates: const [
+        AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [
-        Locale('en'),
-        Locale('hi'),
-      ],
+      supportedLocales: AppLocalizations.supportedLocales,
     );
   }
 }

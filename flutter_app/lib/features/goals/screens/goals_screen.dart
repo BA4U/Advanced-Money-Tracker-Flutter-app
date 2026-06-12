@@ -13,6 +13,7 @@ import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 enum GoalSort { date, targetAmount, savedAmount }
 
@@ -85,12 +86,12 @@ class GoalsScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Savings Goals', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                    Text(context.l10n.savingsGoals, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
                     const SizedBox(height: 4),
-                    Text('Plan targets, track progress, and stay on pace to reach your milestones.', 
+                    Text(context.l10n.goalsSubtitle,
                       style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
                     const SizedBox(height: 24),
-                    _buildSummarySection(totalTarget, totalSaved, remaining, overallPercent, isWeb),
+                    _buildSummarySection(context, totalTarget, totalSaved, remaining, overallPercent, isWeb),
                     const SizedBox(height: 32),
                     _buildSortToolbar(ref),
                     const SizedBox(height: 20),
@@ -148,7 +149,7 @@ class GoalsScreen extends ConsumerWidget {
         child: ElevatedButton.icon(
           onPressed: () => _showAddGoal(context),
           icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
-          label: const Text('CREATE NEW GOAL', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+          label: Text(context.l10n.createNewGoal.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primaryColor,
             foregroundColor: Colors.white,
@@ -167,7 +168,7 @@ class GoalsScreen extends ConsumerWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text('Active Goals', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+        Text(ref.context.l10n.activeGoals, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain)),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(
@@ -180,10 +181,10 @@ class GoalsScreen extends ConsumerWidget {
               value: sortMode,
               icon: Icon(PhosphorIcons.caretDown(), size: 14, color: AppColors.textMuted),
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMain),
-              items: const [
-                DropdownMenuItem(value: GoalSort.date, child: Text('Soonest First')),
-                DropdownMenuItem(value: GoalSort.targetAmount, child: Text('Highest Target')),
-                DropdownMenuItem(value: GoalSort.savedAmount, child: Text('Most Saved')),
+              items: [
+                DropdownMenuItem(value: GoalSort.date, child: Text(ref.context.l10n.soonestFirst)),
+                DropdownMenuItem(value: GoalSort.targetAmount, child: Text(ref.context.l10n.highestTarget)),
+                DropdownMenuItem(value: GoalSort.savedAmount, child: Text(ref.context.l10n.mostSaved)),
               ],
               onChanged: (v) => ref.read(goalSortProvider.notifier).state = v!,
             ),
@@ -193,17 +194,17 @@ class GoalsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildSummarySection(double target, double saved, double remaining, double percent, bool isWeb) {
+  Widget _buildSummarySection(BuildContext context, double target, double saved, double remaining, double percent, bool isWeb) {
     return Column(
       children: [
         Row(
           children: [
-            Expanded(child: _MiniSummaryCard(label: 'TARGET', value: target, color: AppColors.textMain)),
+            Expanded(child: _MiniSummaryCard(label: context.l10n.goalTarget.toUpperCase(), value: target, color: AppColors.textMain)),
             const SizedBox(width: 12),
-            Expanded(child: _MiniSummaryCard(label: 'SAVED', value: saved, color: AppColors.success)),
+            Expanded(child: _MiniSummaryCard(label: context.l10n.goalCurrent.toUpperCase(), value: saved, color: AppColors.success)),
             if (isWeb) ...[
               const SizedBox(width: 12),
-              Expanded(child: _MiniSummaryCard(label: 'LEFT', value: remaining, color: AppColors.textMuted)),
+              Expanded(child: _MiniSummaryCard(label: context.l10n.left.toUpperCase(), value: remaining, color: AppColors.textMuted)),
             ]
           ],
         ),
@@ -220,7 +221,7 @@ class GoalsScreen extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('PROGRESS', style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                  Text(context.l10n.goalProgress.toUpperCase(), style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
                   Text('${(percent * 100).toInt()}%', style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 16)),
                 ],
               ),
@@ -239,7 +240,7 @@ class GoalsScreen extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Left: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+                    Text('${context.l10n.left}: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
                     const Text('Keep pushing!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900)),
                   ],
                 ),
