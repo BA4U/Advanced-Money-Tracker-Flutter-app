@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,8 +63,9 @@ class FirestoreService {
         if (cats.docs.isEmpty) {
           await initializeDefaultCategories(user.uid);
         } else {
-          // CLEANUP EXISTING DUPLICATES
-          await cleanupDuplicateCategories(user.uid);
+          // CLEANUP EXISTING DUPLICATES — non-critical housekeeping,
+          // run in the background so startup doesn't wait on it.
+          unawaited(cleanupDuplicateCategories(user.uid));
         }
       }
       return true;
