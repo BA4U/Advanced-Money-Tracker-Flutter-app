@@ -13,6 +13,7 @@ import '../../dashboard/screens/dashboard_screen.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../transactions/models/category_type.dart';
 import '../models/goal.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 class GoalCard extends ConsumerWidget {
   final Goal goal;
@@ -137,7 +138,7 @@ class GoalCard extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Progress', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textMain)),
+                        Text(context.l10n.goalProgress, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textMain)),
                         Text('${(goal.progress * 100).toInt()}%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.primaryColor)),
                       ],
                     ),
@@ -155,7 +156,7 @@ class GoalCard extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Remaining: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
+                        Text('${context.l10n.remaining}: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
                           style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
                         if (goal.progress >= 1)
                           const Text('ACHIEVED!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),

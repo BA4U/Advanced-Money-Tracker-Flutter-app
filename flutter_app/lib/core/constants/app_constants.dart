@@ -17,10 +17,14 @@ class AppConstants {
     'JPY': '¥', 'AUD': 'A\$', 'CAD': 'C\$', 'CNY': '¥',
   };
 
-  static const List<String> languages = ['en', 'hi'];
+  static const List<String> languages = ['en', 'hi', 'es', 'fr', 'de', 'pt'];
   static const Map<String, String> languageNames = {
     'en': 'English',
     'hi': 'हिन्दी',
+    'es': 'Español',
+    'fr': 'Français',
+    'de': 'Deutsch',
+    'pt': 'Português',
   };
 
   static const Map<String, Color> categoryColors = {

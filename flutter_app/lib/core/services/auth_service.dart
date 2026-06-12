@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'firestore_service.dart';
 
 final authServiceProvider = Provider<AuthService>((ref) => AuthService());
@@ -14,15 +16,42 @@ final currentUserProvider = Provider<User?>((ref) {
   return ref.watch(authStateProvider).valueOrNull;
 });
 
-/// NEW: Provider that ensures the user profile is synced with Firestore
+/// Provider that ensures the user profile is synced with Firestore
 /// before other providers start querying data.
+///
+/// PERF: the blocking sync only happens the FIRST time a user signs in on a
+/// device (when their profile/categories may not exist yet). After one
+/// successful sync we remember it locally and refresh in the background, so
+/// returning users go straight to the app with no "Initializing" screen.
 final userSyncProvider = FutureProvider<bool>((ref) async {
   final user = ref.watch(currentUserProvider);
   if (user == null) return false;
-  
-  // Call the sync service and wait for it to finish
+
   final firestore = ref.read(firestoreServiceProvider);
-  return await firestore.syncUserProfile(user);
+
+  SharedPreferences? prefs;
+  try {
+    prefs = await SharedPreferences.getInstance();
+  } catch (_) {
+    prefs = null; // Fall back to blocking sync if local storage unavailable
+  }
+
+  final syncedKey = 'profile_synced_${user.uid}';
+  if (prefs?.getBool(syncedKey) == true) {
+    // Already synced on this device before: don't block the UI.
+    unawaited(firestore.syncUserProfile(user));
+    return true;
+  }
+
+  // First sign-in on this device: wait so profile + categories exist
+  // before data providers start querying (prevents permission errors).
+  final ok = await firestore.syncUserProfile(user);
+  if (ok) {
+    try {
+      await prefs?.setBool(syncedKey, true);
+    } catch (_) {}
+  }
+  return ok;
 });
 
 class AuthService {

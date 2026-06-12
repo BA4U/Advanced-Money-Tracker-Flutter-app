@@ -16,6 +16,7 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../transactions/models/category_type.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 class ReportsFilter {
   final String timeRange;
@@ -260,8 +261,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Reports', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                Text('Your financial insights at a glance', 
+                Text(context.l10n.reports, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                Text(context.l10n.reportsSubtitle,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted.withOpacity(0.7)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -274,7 +275,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ElevatedButton.icon(
               onPressed: () => _showExportModal(context, data),
               icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
-              label: const Text('Export', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              label: Text(context.l10n.export, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFFFD60A),
                 foregroundColor: Colors.black,
@@ -463,13 +464,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       child: Row(
         children: [
           _ToggleBtn(
-            label: 'Calendar', 
-            isSelected: _viewIndex == 0, 
+            label: context.l10n.calendar,
+            isSelected: _viewIndex == 0,
             onTap: () => setState(() => _viewIndex = 0),
           ),
           _ToggleBtn(
-            label: 'Trends', 
-            isSelected: _viewIndex == 1, 
+            label: context.l10n.trends,
+            isSelected: _viewIndex == 1,
             onTap: () => setState(() => _viewIndex = 1),
           ),
         ],
@@ -736,7 +737,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
                 children: [
                   Icon(PhosphorIcons.chartBar(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 20),
                   const SizedBox(width: 12),
-                  const Text('Spending Analysis', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                  Text(context.l10n.spendingAnalysis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
                   const Spacer(),
                   _buildChartToggle(),
                 ],
@@ -758,11 +759,11 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
   Widget _buildSummaryRow() {
     return Row(
       children: [
-        _SmallSummaryCard(label: 'INCOME', value: widget.data.totalIncome, color: AppColors.income),
+        _SmallSummaryCard(label: context.l10n.income.toUpperCase(), value: widget.data.totalIncome, color: AppColors.income),
         const SizedBox(width: 12),
-        _SmallSummaryCard(label: 'SPENDS', value: widget.data.totalExpense, color: AppColors.expense),
+        _SmallSummaryCard(label: context.l10n.expense.toUpperCase(), value: widget.data.totalExpense, color: AppColors.expense),
         const SizedBox(width: 12),
-        _SmallSummaryCard(label: 'SAVINGS', value: widget.data.netSavings, color: AppColors.success),
+        _SmallSummaryCard(label: context.l10n.savings.toUpperCase(), value: widget.data.netSavings, color: AppColors.success),
       ],
     );
   }
@@ -1118,7 +1119,7 @@ class _CalendarReport extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(icon: Icon(PhosphorIcons.caretLeft(), size: 20, color: AppColors.textMuted), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month - 1))),
-          Text(DateFormat('MMMM yyyy').format(initialDate), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.3)),
+          Builder(builder: (context) => Text(DateFormat('MMMM yyyy', Localizations.localeOf(context).toString()).format(initialDate), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.3))),
           IconButton(icon: Icon(PhosphorIcons.caretRight(), size: 20, color: AppColors.textMuted), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month + 1))),
         ],
       ),
