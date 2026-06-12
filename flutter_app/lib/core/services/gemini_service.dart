@@ -8,35 +8,89 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
 
+/// Remote-configurable AI settings.
+///
+/// Stored in Firestore at `system_config/ai_config` so models, limits, and
+/// prompt extras can be changed WITHOUT shipping an app update. Every field
+/// has a safe default baked into the app, so a missing/partial document can
+/// never break AI.
+class AiConfig {
+  final String coachModel;
+  final String parserModel;
+  final int freeDailyLimit;
+  final int premiumDailyLimit;
+  final int contextTransactionCount;
+  final String extraCoachInstructions;
+
+  const AiConfig({
+    this.coachModel = 'gemini-2.5-flash',
+    this.parserModel = 'gemini-2.5-flash-lite',
+    this.freeDailyLimit = 5,
+    this.premiumDailyLimit = 20,
+    this.contextTransactionCount = 25,
+    this.extraCoachInstructions = '',
+  });
+
+  factory AiConfig.fromMap(Map<String, dynamic> data) {
+    const def = AiConfig();
+    return AiConfig(
+      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel'] : def.coachModel,
+      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel'] : def.parserModel,
+      freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
+      premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
+      contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
+      extraCoachInstructions: data['extraCoachInstructions'] as String? ?? def.extraCoachInstructions,
+    );
+  }
+}
+
 class GeminiService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  Future<bool> _isRateLimited() async {
-    final user = _db.collection('users').doc(); // In real usage, you'd pass the UID
-    // But for this service, we fetch current user UID from Auth
-    return false; // Placeholder for logic below
+  // Config cache so we don't read Firestore on every single AI call.
+  AiConfig? _cachedConfig;
+  DateTime? _configFetchedAt;
+
+  Future<AiConfig> getConfig() async {
+    final now = DateTime.now();
+    if (_cachedConfig != null &&
+        _configFetchedAt != null &&
+        now.difference(_configFetchedAt!).inMinutes < 5) {
+      return _cachedConfig!;
+    }
+    try {
+      final doc = await _db.collection('system_config').doc('ai_config').get();
+      _cachedConfig = AiConfig.fromMap(doc.data() ?? {});
+    } catch (_) {
+      _cachedConfig = const AiConfig();
+    }
+    _configFetchedAt = now;
+    return _cachedConfig!;
   }
 
-  Future<T> _callWithRotation<T>(Future<T> Function(GenerativeModel model) task, String userId) async {
+  Future<T> _callWithRotation<T>(
+    Future<T> Function(GenerativeModel model) task,
+    String userId, {
+    required String modelName,
+    GenerationConfig? generationConfig,
+  }) async {
     try {
       // 1. Fetch User Tier and Local API Key
+      final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
       final String tier = userData['tier'] ?? 'free';
-      
-      final secureStorage = SecureStorageService(); // We should ideally pass this from ref, but for brevity here
+
+      final secureStorage = SecureStorageService();
       final String? userProvidedKey = await secureStorage.read('gemini_api_key');
       final trimmedKey = userProvidedKey?.trim();
 
       // --- PRO USER BYPASS (UNLIMITED AI) ---
-      // If user is PRO and has provided their own key, use it immediately and skip all limits.
       if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
         try {
-          final model = GenerativeModel(model: 'gemini-1.5-flash', apiKey: userProvidedKey ?? '');
+          final model = GenerativeModel(model: modelName, apiKey: trimmedKey, generationConfig: generationConfig);
           return await task(model);
         } catch (e) {
-          // If their own key fails, we don't fall back to rotation (to save our credits)
-          // unless it's a model error. If it's an API key error, tell them.
           if (e.toString().toLowerCase().contains('api_key_invalid')) {
             throw Exception('Your custom API key is invalid. Please check Settings.');
           }
@@ -45,7 +99,8 @@ class GeminiService {
       }
 
       // --- STANDARD TIER LOGIC ---
-      final int dailyLimit = userData['aiDailyLimit'] ?? (tier == 'premium' ? 20 : 5);
+      final int dailyLimit = userData['aiDailyLimit'] ??
+          (tier == 'premium' ? config.premiumDailyLimit : config.freeDailyLimit);
       final String today = DateTime.now().toIso8601String().split('T')[0];
       final String lastUsageDate = userData['lastAiUsageDate'] ?? '';
       int currentUsage = userData['aiUsageCount'] ?? 0;
@@ -61,30 +116,32 @@ class GeminiService {
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
 
       if (globalKeys.isEmpty) {
-        // Fallback to a mock response if no keys are configured, so the UI doesn't just error out
-        // but only if the user hasn't reached their daily limit yet.
         throw _MockAIException();
       }
 
       int startIndex = Random().nextInt(globalKeys.length);
+      Object? lastError;
       for (int i = 0; i < globalKeys.length; i++) {
         int currentIndex = (startIndex + i) % globalKeys.length;
         try {
-          final model = GenerativeModel(model: 'gemini-1.5-flash', apiKey: globalKeys[currentIndex]);
+          final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
           final result = await task(model);
-          
+
           await _db.collection('users').doc(userId).update({
             'aiUsageCount': currentUsage + 1,
             'lastAiUsageDate': today,
           });
-          
+
           return result;
         } catch (e) {
-          if (e.toString().contains('429')) continue;
+          lastError = e;
+          // Rotate on rate limits and quota issues; surface other errors.
+          final msg = e.toString();
+          if (msg.contains('429') || msg.toLowerCase().contains('quota')) continue;
           rethrow;
         }
       }
-      throw Exception('All internal AI channels busy. Try again later.');
+      throw Exception('All internal AI channels busy. Try again later. ($lastError)');
     } catch (e) {
       rethrow;
     }
@@ -92,7 +149,8 @@ class GeminiService {
 
   Future<String> getSmartAdvice(String userId, String context) async {
     try {
-      return await _callWithRotation((model) async {
+      final config = await getConfig();
+      return await _callWithRotation(modelName: config.coachModel, (model) async {
         final prompt = '''
         You are an Elite Smart Financial Advisor.
         Analyze the following context (Goals, Balance, Habits):
@@ -120,24 +178,44 @@ class GeminiService {
     }
   }
 
-  Future<String> getFinancialAdvice(String userId, String query, String context) async {
+  Future<String> getFinancialAdvice(
+    String userId,
+    String query,
+    String context, {
+    List<Map<String, String>> history = const [],
+    String languageCode = 'en',
+  }) async {
     try {
+      final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
       final currency = userDoc.data()?['currency'] ?? 'INR';
 
-      return await _callWithRotation((model) async {
+      // Conversation memory: include the last few turns so follow-up
+      // questions ("what about last week?") actually work.
+      final historyText = history.isEmpty
+          ? ''
+          : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
+
+      return await _callWithRotation(modelName: config.coachModel, (model) async {
         final prompt = '''
         You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
+
+        User's financial snapshot:
+        $context
+
+        $historyText
         User Query: "$query"
-        User Context: $context
         User Currency: $currency
+        User App Language: $languageCode
 
         Guidelines:
         1. Always use $currency as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
-        2. Provide personalized, smart advice based on the provided context (transactions, goals).
-        3. If the user asks for suggestions, give 3 actionable points.
-        4. Be encouraging but professionally accurate.
-        
+        2. Respond in the user's app language ($languageCode).
+        3. Base advice on the snapshot above. Reference real numbers from it.
+        4. If the user asks for suggestions, give 3 actionable points.
+        5. Be encouraging but professionally accurate. Keep answers concise.
+        ${config.extraCoachInstructions}
+
         Format responses using clean Markdown.
         ''';
         final response = await model.generateContent([Content.text(prompt)]);
@@ -158,7 +236,11 @@ class GeminiService {
 
   Future<Map<String, dynamic>> parseTransaction(String userId, String text) async {
     try {
-      return await _callWithRotation((model) async {
+      final config = await getConfig();
+      return await _callWithRotation(
+          modelName: config.parserModel,
+          generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+          (model) async {
         final prompt = '''
         You are a financial transaction parser. Extract data from this input: "$text"
         The input might be in English, Hindi, or Hinglish.
@@ -193,7 +275,11 @@ class GeminiService {
 
   Future<List<Map<String, dynamic>>> parseDocument(String userId, String documentText) async {
     try {
-      return await _callWithRotation((model) async {
+      final config = await getConfig();
+      return await _callWithRotation(
+          modelName: config.parserModel,
+          generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+          (model) async {
         final prompt = '''
         You are an expert financial analyst. Analyze the following OCR-extracted text from a bank statement or receipt:
         "$documentText"

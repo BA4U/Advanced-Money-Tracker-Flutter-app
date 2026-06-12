@@ -99,6 +99,20 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     super.dispose();
   }
 
+  /// Speech locale derived from the app language (works for both
+  /// speech-to-text and text-to-speech).
+  String get _voiceLocale {
+    final lang = Localizations.localeOf(context).languageCode;
+    switch (lang) {
+      case 'hi': return 'hi-IN';
+      case 'es': return 'es-ES';
+      case 'fr': return 'fr-FR';
+      case 'de': return 'de-DE';
+      case 'pt': return 'pt-BR';
+      default: return 'en-IN';
+    }
+  }
+
   Future<void> _speak(String text) async {
     // Basic markdown removal for cleaner speech
     String cleanText = text.replaceAll(RegExp(r'[#*_]'), '');
@@ -113,14 +127,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       );
       if (available) {
         setState(() => _isListening = true);
-        
-        final user = ref.read(currentUserProvider);
-        String localeId = 'en-US';
-        if (user != null) {
-          final doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
-          final lang = doc.data()?['language'] ?? 'en';
-          localeId = lang == 'hi' ? 'hi-IN' : 'en-US';
-        }
+
+        final localeId = _voiceLocale;
 
         _speech.listen(
           onResult: (val) => setState(() {
@@ -138,6 +146,89 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
+  /// Builds a compact, token-efficient financial snapshot instead of dumping
+  /// raw Firestore documents into the prompt. Covers the whole account
+  /// (balance, monthly flows, category breakdown, goals) plus recent activity.
+  Future<String> _buildFinancialSnapshot() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return '';
+
+    final firestore = ref.read(firestoreServiceProvider);
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
+    final txSnap = await firestore.transactions
+        .where('userId', isEqualTo: workspaceId)
+        .limit(500)
+        .get();
+    final goalsSnap = await firestore.userGoals(workspaceId).limit(10).get();
+
+    final txs = txSnap.docs.map((d) => d.data() as Map<String, dynamic>).toList();
+    txs.sort((a, b) => ((b['date'] ?? 0) as num).compareTo((a['date'] ?? 0) as num));
+
+    final now = DateTime.now();
+    final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+    final prevMonthStart = DateTime(now.year, now.month - 1, 1).millisecondsSinceEpoch;
+
+    double balance = 0, monthIncome = 0, monthExpense = 0, prevMonthExpense = 0;
+    final Map<String, double> monthCategories = {};
+
+    for (final tx in txs) {
+      final amount = ((tx['amount'] ?? 0) as num).toDouble();
+      final isIncome = tx['type'] == 'income';
+      final date = ((tx['date'] ?? 0) as num).toInt();
+
+      balance += isIncome ? amount : -amount;
+
+      if (date >= monthStart) {
+        if (isIncome) {
+          monthIncome += amount;
+        } else {
+          monthExpense += amount;
+          final cat = (tx['category'] ?? 'Other').toString();
+          monthCategories[cat] = (monthCategories[cat] ?? 0) + amount;
+        }
+      } else if (date >= prevMonthStart && !isIncome) {
+        prevMonthExpense += amount;
+      }
+    }
+
+    final topCategories = monthCategories.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final categoryLines = topCategories
+        .take(8)
+        .map((e) => '${e.key}: ${e.value.toStringAsFixed(0)}')
+        .join(', ');
+
+    final goalLines = goalsSnap.docs.map((d) {
+      final g = d.data() as Map<String, dynamic>;
+      final target = ((g['targetAmount'] ?? 0) as num).toDouble();
+      final saved = ((g['currentSaved'] ?? 0) as num).toDouble();
+      final dateMs = ((g['targetDate'] ?? 0) as num).toInt();
+      final dateStr = dateMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(dateMs).toIso8601String().split('T').first
+          : 'no date';
+      return '${g['name']}: saved ${saved.toStringAsFixed(0)} of ${target.toStringAsFixed(0)} (by $dateStr)';
+    }).join('; ');
+
+    final config = await ref.read(geminiServiceProvider).getConfig();
+    final recentLines = txs.take(config.contextTransactionCount).map((tx) {
+      final date = DateTime.fromMillisecondsSinceEpoch(((tx['date'] ?? 0) as num).toInt());
+      final sign = tx['type'] == 'income' ? '+' : '-';
+      final note = (tx['note'] ?? tx['category'] ?? '').toString();
+      return '${date.month}/${date.day} $note (${tx['category']}) $sign${((tx['amount'] ?? 0) as num).toStringAsFixed(0)}';
+    }).join('\n');
+
+    return '''
+Current balance: ${balance.toStringAsFixed(0)}
+This month: income ${monthIncome.toStringAsFixed(0)}, spent ${monthExpense.toStringAsFixed(0)} (last month spent: ${prevMonthExpense.toStringAsFixed(0)})
+Top spending categories this month: ${categoryLines.isEmpty ? 'none yet' : categoryLines}
+Savings goals: ${goalLines.isEmpty ? 'none' : goalLines}
+Total transactions on record: ${txs.length}
+Recent transactions:
+$recentLines
+''';
+  }
+
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
@@ -151,20 +242,32 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     try {
       final user = ref.read(currentUserProvider);
       if (user == null) return;
-      
-      String contextData = '';
-      final firestore = ref.read(firestoreServiceProvider);
-      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-      final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(20).get();
-      contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
 
-      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(user.uid, text, contextData);
+      final contextData = await _buildFinancialSnapshot();
+
+      // Send the last few turns so follow-up questions work.
+      final history = _messages
+          .where((m) => m.text.isNotEmpty)
+          .toList()
+          .reversed
+          .take(6)
+          .toList()
+          .reversed
+          .map((m) => {'role': m.role, 'text': m.text})
+          .toList();
+
+      final lang = Localizations.localeOf(context).languageCode;
+
+      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(
+        user.uid,
+        text,
+        contextData,
+        history: history,
+        languageCode: lang,
+      );
       
-      // Update TTS language based on user preference
-      final userDoc = await firestore.userDoc(user.uid).get();
-      final userData = userDoc.data() as Map<String, dynamic>? ?? {};
-      final lang = userData['language'] ?? 'en';
-      await _tts.setLanguage(lang == 'hi' ? 'hi-IN' : 'en-US');
+      // Speak replies in the app language
+      if (mounted) await _tts.setLanguage(_voiceLocale);
 
       if (mounted) {
         setState(() {
