@@ -64,7 +64,7 @@ function checkRateLimit(): { limited: boolean; remaining: number } {
 }
 
 export async function getSmartAdvice(
-    userId: string,
+    _userId: string,
     context: string
 ): Promise<string> {
     try {

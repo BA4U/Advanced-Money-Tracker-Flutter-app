@@ -24,19 +24,18 @@ import { auth } from '../lib/firebase';
 import { useToast } from '../contexts/ToastContext';
 import {
     Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown,
-    Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag, Edit, Check as CheckIcon,
-    X, RefreshCw, XCircle, AlertTriangle, User, Settings as SettingsIcon,
+    Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag,
+    X, RefreshCw, XCircle, User, Settings as SettingsIcon,
     Users, Layers, Lock, Camera, LogOut
 } from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
-import type { WorkspaceInvite } from '../types/workspace';
-import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+
 
 type SettingsTab = 'profile' | 'preferences' | 'workspace' | 'categories';
 
 export function Settings() {
-    const { i18n, t } = useTranslation();
+    const { i18n } = useTranslation();
     const location = useLocation();
     const navigate = useNavigate();
     const { user } = useAuth();
@@ -44,11 +43,9 @@ export function Settings() {
         activeWorkspace,
         workspaces,
         currentUserRole,
-        pendingWorkspaceInvites,
         sentWorkspaceInvites,
         acceptWorkspaceInvitation,
         resendInvitation,
-        updateInvitation,
         cancelInvitation,
         removeMember,
         updateMemberRole
@@ -67,24 +64,21 @@ export function Settings() {
     const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(null);
     const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
     const [categoryTypesLoading, setCategoryTypesLoading] = useState(true);
-    const [showAddCategoryType, setShowAddCategoryType] = useState(false);
-    const [editingCategoryTypeId, setEditingCategoryTypeId] = useState<string | null>(null);
     const [newCategoryTypeName, setNewCategoryTypeName] = useState('');
-    const [newCategoryTypeTransaction, setNewCategoryTypeTransaction] = useState<'income' | 'expense'>('expense');
     const [newCategoryTypeColor, setNewCategoryTypeColor] = useState('#EF4444');
     const [editName, setEditName] = useState('');
-    const [tempEditRole, setTempEditRole] = useState<string | null>(null);
-    const [cancelingInvite, setCancelingInvite] = useState<WorkspaceInvite | null>(null);
     const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const processedInviteRef = useRef<string | null>(null);
     const [updatingInviteId, setUpdatingInviteId] = useState<string | null>(null);
-    const [editingInvite, setEditingInvite] = useState<any | null>(null);
     const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
     const [memberSince, setMemberSince] = useState<string>('');
     const [hasChanges, setHasChanges] = useState(false);
     const [planExpiresAt, setPlanExpiresAt] = useState<number | null>(null);
     const [userTier, setUserTier] = useState<string>('free');
+    const [showAddCategoryType, setShowAddCategoryType] = useState(false);
+    const [newCategoryTypeTransaction, setNewCategoryTypeTransaction] = useState<'income' | 'expense'>('expense');
+    const [editingCategoryTypeId, setEditingCategoryTypeId] = useState<string | null>(null);
 
     // Account Deletion States
     const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -419,24 +413,9 @@ export function Settings() {
             setUpdatingInviteId(inviteId);
             await cancelInvitation(inviteId);
             showToast('Invitation cancelled', 'success');
-            setCancelingInvite(null);
         } catch (error) {
             console.error('Error cancelling invite:', error);
             showToast('Failed to cancel invitation', 'error');
-        } finally {
-            setUpdatingInviteId(null);
-        }
-    };
-
-    const handleUpdateInviteRole = async (inviteId: string, role: string) => {
-        setUpdatingInviteId(inviteId);
-        try {
-            await updateInvitation(inviteId, { role: role as any });
-            showToast('Invitation role updated', 'success');
-            setEditingInvite(null);
-        } catch (error) {
-            console.error('Error updating invite role:', error);
-            showToast('Failed to update role', 'error');
         } finally {
             setUpdatingInviteId(null);
         }
@@ -833,7 +812,7 @@ export function Settings() {
                                                     </button>
                                                     <button
                                                         className="action-icon-btn delete"
-                                                        onClick={() => canInviteMembers && setCancelingInvite(invite)}
+                                                        onClick={() => invite.id && handleCancelInvite(invite.id)}
                                                         title={canInviteMembers ? 'Cancel Invitation' : 'Only admins can cancel'}
                                                         aria-label="Cancel Invitation"
                                                         disabled={!canInviteMembers || updatingInviteId === invite.id || invite.status !== 'pending'}
@@ -952,9 +931,24 @@ export function Settings() {
                                                 <div className="category-row">
                                                     <div className="category-type-info">
                                                         <span className="category-type-icon">📌</span>
-                                                        <span className="category-type-name">{catType.name}</span>
+                                                        {editingCategoryTypeId === catType.id ? (
+                                                            <input
+                                                                className="category-edit-input"
+                                                                value={editName}
+                                                                onChange={e => setEditName(e.target.value)}
+                                                                onKeyDown={e => { if (e.key === 'Enter' && catType.id) handleUpdateCategoryType(catType.id); }}
+                                                                autoFocus
+                                                            />
+                                                        ) : (
+                                                            <span className="category-type-name">{catType.name}</span>
+                                                        )}
                                                     </div>
                                                     <div className="category-type-actions">
+                                                        {editingCategoryTypeId === catType.id ? (
+                                                            <button className="delete-btn" onClick={() => catType.id && handleUpdateCategoryType(catType.id)} title="Save"><Check size={14} /></button>
+                                                        ) : (
+                                                            <button className="delete-btn" onClick={() => startEditing(catType)} title="Edit"><Edit3 size={14} /></button>
+                                                        )}
                                                         <button className="delete-btn" onClick={() => catType.id && handleDeleteCategoryType(catType.id)} title="Delete"><Trash2 size={14} /></button>
                                                     </div>
                                                 </div>
@@ -963,9 +957,41 @@ export function Settings() {
                                     )}
                                 </div>
                             </div>
-                            <Button variant="secondary" onClick={() => setShowAddCategoryType(true)} className="add-category-btn">
-                                <Plus size={16} /> Register New Category
-                            </Button>
+                            {showAddCategoryType && (
+                                <div className="add-category-form">
+                                    <select
+                                        className="role-select-dropdown"
+                                        value={newCategoryTypeTransaction}
+                                        onChange={e => setNewCategoryTypeTransaction(e.target.value as 'income' | 'expense')}
+                                    >
+                                        <option value="expense">Expense</option>
+                                        <option value="income">Income</option>
+                                    </select>
+                                    <input
+                                        className="category-edit-input"
+                                        placeholder="Category name"
+                                        value={newCategoryTypeName}
+                                        onChange={e => setNewCategoryTypeName(e.target.value)}
+                                        onKeyDown={e => { if (e.key === 'Enter') handleAddCategoryType(); }}
+                                        autoFocus
+                                    />
+                                    <input
+                                        type="color"
+                                        value={newCategoryTypeColor}
+                                        onChange={e => setNewCategoryTypeColor(e.target.value)}
+                                        style={{ width: 36, height: 36, border: 'none', background: 'none', cursor: 'pointer' }}
+                                    />
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        <button className="delete-btn" onClick={handleAddCategoryType} title="Add"><Check size={14} /></button>
+                                        <button className="delete-btn" onClick={() => setShowAddCategoryType(false)} title="Cancel"><X size={14} /></button>
+                                    </div>
+                                </div>
+                            )}
+                            {!showAddCategoryType && (
+                                <Button variant="secondary" onClick={() => setShowAddCategoryType(true)} className="add-category-btn">
+                                    <Plus size={16} /> Register New Category
+                                </Button>
+                            )}
                         </Card>
                     </div>
                 )}

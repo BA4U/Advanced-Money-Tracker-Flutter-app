@@ -327,11 +327,11 @@
 }
 
 .txn-action-menu-item.danger {
-    color: #ef4444;
+    color: var(--color-expense);
 }
 
 .txn-action-menu-item.danger:hover {
-    background: rgba(239, 68, 68, 0.12);
+    background: rgba(255, 180, 171, 0.12);
 }
 
 .txn-icon-wrapper {
@@ -376,11 +376,11 @@
 }
 
 .txn-amount-text.income {
-    color: #10b981;
+    color: var(--color-income);
 }
 
 .txn-amount-text.expense {
-    color: #ef4444;
+    color: var(--color-expense);
 }
 
 .action-icon-btn,
@@ -414,8 +414,8 @@
 
 .action-icon-btn.delete:hover,
 .action-icon-btn-sm.delete:hover {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+    background: rgba(255, 180, 171, 0.1);
+    color: var(--color-expense);
 }
 
 @keyframes fadeIn {
