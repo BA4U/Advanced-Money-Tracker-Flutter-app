@@ -2,68 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Import Google Fonts */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
 :root {
   font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
   line-height: 1.5;
   font-weight: 400;
+  font-feature-settings: 'tnum';  /* Tabular numerals for financial data */
 
   color-scheme: dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #030712;
-  /* Brand Dark */
+  color: #d9e3f7;
+  background-color: #0a1422;
 
-  /* Design Tokens */
-  --brand-blue: #3688FB;
-  --color-primary: var(--brand-blue);
-  /* Azure Blue */
-  --color-text: #F9FAFB;
-  --color-text-muted: #9CA3AF;
-  --color-income: #10B981;
-  --color-expense: #EF4444;
+  /* ── Design Tokens (mirrored from variables.css) ── */
+  --brand-blue: #1CB4FF;
+  --color-primary: #1CB4FF;
+  --color-primary-glow: rgba(28, 180, 255, 0.25);
+  --color-text: #d9e3f7;
+  --color-text-muted: #bdc8d2;
+  --color-income: #44dfab;
+  --color-expense: #ffb4ab;
+  --color-ai-gold: #F2C100;
 
   --spacing-sm: 0.5rem;
   --spacing-md: 1rem;
   --spacing-lg: 1.5rem;
-  --spacing-xl: 2.5rem;
+  --spacing-xl: 2rem;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  color: var(--brand-blue);
+/* ── Global Heading Reset ── */
+h1, h2, h3, h4, h5, h6 {
+  color: inherit;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
+/* ── Body ── */
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background-color: #030712;
-  color: #F9FAFB;
+  background-color: #0a1422;
+  color: #d9e3f7;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  /* Mobile Safe Areas */
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
 
-/* Touch optimizations */
-button,
-a {
+/* ── Touch Optimizations ── */
+button, a {
   touch-action: manipulation;
 }
 
-/* Prevent horizontal scroll */
+/* ── Box Model ── */
 * {
-  max-width: 100%;
   box-sizing: border-box;
   word-wrap: break-word;
 }
@@ -72,45 +69,171 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Root container overflow fix */
 #root {
   overflow-x: hidden;
   width: 100%;
 }
 
-/* Prevent horizontal scroll */
-* {
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-html {
-  scroll-behavior: smooth;
-}
-
-/* Scrollbar Styling */
+/* ── Scrollbar Styling — Luminous Ledger ── */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #030712;
+  background: #0a1422;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 4px;
+  background: #3e4851;
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #88929c;
 }
 
-/* Brand Utilities */
+/* ── Glass Panel (Glassmorphism) ── */
 .glass-panel {
-  @apply bg-white/5 backdrop-blur-xl border border-white/5 shadow-xl;
+  background: rgba(21, 54, 79, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid #1e3a52;
 }
 
+/* ── Text Gradient ── */
 .text-gradient {
-  @apply bg-clip-text text-transparent bg-gradient-to-r from-brand-blue to-cyan-400;
+  background: linear-gradient(135deg, #1CB4FF, #44dfab);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
+
+/* ── AI Insight Card — Gold Border (Reserved for AI Coach only) ── */
+.ai-insight-card {
+  border: 1px solid #F2C100 !important;
+  background: rgba(21, 54, 79, 0.6);
+  backdrop-filter: blur(12px);
+  position: relative;
+  overflow: hidden;
+}
+
+.ai-insight-card::before {
+  content: '';
+  position: absolute;
+  top: -40px;
+  right: -40px;
+  width: 120px;
+  height: 120px;
+  background: rgba(242, 193, 0, 0.08);
+  border-radius: 50%;
+  filter: blur(30px);
+  pointer-events: none;
+}
+
+/* ── Skeleton Loader ── */
+.skeleton {
+  background: linear-gradient(90deg, #16202e 25%, #212a39 50%, #16202e 75%);
+  background-size: 200% 100%;
+  animation: skeleton-pulse 1.8s ease-in-out infinite;
+  border-radius: 0.5rem;
+}
+
+@keyframes skeleton-pulse {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ── Tabular Numbers Utility ── */
+.num-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+/* ── Progress Bar — Luminous Ledger ── */
+.progress-bar-track {
+  height: 8px;
+  background: #2c3545;
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.progress-bar-fill.safe {
+  background: linear-gradient(90deg, #1CB4FF, #44dfab);
+}
+
+.progress-bar-fill.warning {
+  background: linear-gradient(90deg, #ffe08c, #f1c000);
+}
+
+.progress-bar-fill.danger {
+  background: linear-gradient(90deg, #ff8a80, #ffb4ab);
+}
+
+/* ── Smart Input Bar Glow ── */
+.smart-input-glow {
+  box-shadow: 0 0 40px rgba(28, 180, 255, 0.15), 0 0 0 1px rgba(28, 180, 255, 0.2);
+}
+
+/* ── Income / Expense color utilities ── */
+.text-income { color: #44dfab; }
+.text-expense { color: #ffb4ab; }
+.text-ai-gold { color: #F2C100; }
+.text-primary-electric { color: #1CB4FF; }
+
+/* ── Fade In Animations ── */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeInFast {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.4s ease-out forwards;
+}
+
+.animate-fade-in.delay-100 { animation-delay: 0.1s; opacity: 0; }
+.animate-fade-in.delay-150 { animation-delay: 0.15s; opacity: 0; }
+.animate-fade-in.delay-200 { animation-delay: 0.2s; opacity: 0; }
+.animate-fade-in.delay-300 { animation-delay: 0.3s; opacity: 0; }
+
+/* ── Card Hover Glow ── */
+.card-hover-glow {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.card-hover-glow:hover {
+  border-color: rgba(28, 180, 255, 0.3);
+  box-shadow: 0 0 0 1px rgba(28, 180, 255, 0.1) inset;
+  background-color: #212a39;
+}
+
+/* ── Badge ── */
+.badge-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #F2C100;
+  background: rgba(242, 193, 0, 0.1);
+  border: 1px solid rgba(242, 193, 0, 0.3);
+}
+
+/* ── Budget Color Semantics ── */
+.budget-safe   { color: #44dfab; }
+.budget-warn   { color: #ffe08c; }
+.budget-danger { color: #ffb4ab; }

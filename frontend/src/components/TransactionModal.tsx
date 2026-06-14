@@ -2,9 +2,9 @@ import { useState, useEffect } from 'react';
 import { X, Camera, Loader2 } from 'lucide-react';
 import { Button } from './Button';
 import { Input } from './Input';
-import { addTransaction, updateTransaction, getTrips, subscribeToCategoryTypes } from '../services/firestore';
+import { addTransaction, updateTransaction, subscribeToCategoryTypes } from '../services/firestore';
 import { scanReceipt } from '../services/gemini';
-import type { Transaction, CategoryType, Trip, CategoryTypeConfig } from '../types';
+import type { Transaction, CategoryType, CategoryTypeConfig } from '../types';
 import { useToast } from '../contexts/ToastContext';
 
 import clsx from 'clsx';
@@ -24,11 +24,10 @@ interface TransactionModalProps {
         categoryType?: CategoryType;
     };
     currencySymbol: string;
-    defaultTripId?: string;
     onSuccess?: () => void;
 }
 
-export function TransactionModal({ transaction, onClose, userId, initialType = 'expense', initialData, currencySymbol, defaultTripId, onSuccess }: TransactionModalProps) {
+export function TransactionModal({ transaction, onClose, userId, initialType = 'expense', initialData, currencySymbol, onSuccess }: TransactionModalProps) {
     const { showToast } = useToast();
     const now = new Date();
 
@@ -40,27 +39,10 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
         note: transaction?.note || initialData?.note || '',
         type: transaction?.type || initialData?.type || initialType || 'expense' as 'income' | 'expense',
         date: transaction?.date || (initialData?.date ? new Date(initialData.date).getTime() : now.getTime()),
-        tripId: transaction?.tripId || defaultTripId || '' // NEW
     });
 
-    const [trips, setTrips] = useState<Trip[]>([]);
     const [isScanning, setIsScanning] = useState(false);
     const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
-
-    // Fetch active trips
-    useEffect(() => {
-        const fetchTrips = async () => {
-            try {
-                const userTrips = await getTrips(userId);
-                // Only show active trips for selection, unless editing a transaction already in a completed trip
-                const activeTrips = userTrips.filter(t => t.status === 'active' || t.id === formData.tripId);
-                setTrips(activeTrips);
-            } catch (error) {
-                console.error('Error fetching trips:', error);
-            }
-        };
-        fetchTrips();
-    }, [userId, formData.tripId]);
 
     // Subscribe to category types from Firestore
     useEffect(() => {
@@ -135,7 +117,7 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
             note: formData.note,
             type: formData.type,
             date: formData.date,
-            tripId: formData.tripId || null
+            tripId: transaction?.tripId || null
         };
         
         // Save last used category for this type
@@ -287,25 +269,6 @@ export function TransactionModal({ transaction, onClose, userId, initialType = '
                         </select>
                         <p className="category-type-desc">Choose a category type to organize your transaction</p>
                     </div>
-
-                    {formData.type === 'expense' && trips.length > 0 && (
-                        <div className="input-wrapper">
-                            <label className="input-label">Link to Trip (Optional)</label>
-                            <select
-                                value={formData.tripId}
-                                onChange={(e) => setFormData({ ...formData, tripId: e.target.value })}
-                                className="w-full bg-gray-800 text-white rounded-lg px-4 py-2 border border-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
-                                aria-label="Select Trip"
-                            >
-                                <option value="">Select a trip...</option>
-                                {trips.map(trip => (
-                                    <option key={trip.id} value={trip.id}>
-                                        {trip.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    )}
 
                     <div className="input-wrapper">
                         <label className="input-label">Note (Optional)</label>
