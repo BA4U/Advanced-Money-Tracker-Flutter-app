@@ -4,8 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import {
     TrendingUp,
     TrendingDown,
-    Shield,
-    Users
+    Sparkles,
+    Wallet,
+    ArrowUpRight,
+    ArrowDownRight,
+    PiggyBank
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
@@ -43,6 +46,16 @@ import clsx from 'clsx';
 import './Dashboard.css';
 import '../components/PieChart.css';
 
+// Helper: compute total budget vs spent for the budget health bar
+function computeBudgetHealth(categories: Category[], transactions: Transaction[]) {
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const monthlyTxns = transactions.filter(t => t.type === 'expense' && t.date >= startOfMonth);
+    const totalSpent = monthlyTxns.reduce((s, t) => s + t.amount, 0);
+    const totalBudget = categories.reduce((s, c) => s + (c.budgetLimit || 0), 0);
+    return { totalSpent, totalBudget };
+}
+
 export function Dashboard() {
     const { t } = useTranslation();
     const { user } = useAuth();
@@ -64,6 +77,12 @@ export function Dashboard() {
     const [streak, setStreak] = useState(0);
     const [alertMessage, setAlertMessage] = useState<{ title: string; message: string; variant?: 'danger' | 'warning' | 'primary' | 'success' | 'info' } | null>(null);
     const [loading, setLoading] = useState(true);
+
+    // ── Month-filtered values for summary cards ──
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const monthlyTxns = transactions.filter(t => t.date >= startOfMonth);
+    const monthlyBalance = calculateBalance(monthlyTxns);
 
     const handleAddIncome = () => {
         setModalType('income');
@@ -123,13 +142,12 @@ export function Dashboard() {
 
     useEffect(() => {
         if (!user) return;
-
         const workspaceId = activeWorkspace?.id || user.uid;
 
         getRecurringTransactions(workspaceId).then(setRecurringRules);
         checkAndProcessRecurringTransactions(workspaceId).then(() => { });
 
-        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile); // Profile remains user-specific
+        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
         const unsubGoals = subscribeToGoals(workspaceId, setGoals);
         const unsubCategories = subscribeToCategories(workspaceId, setCategories);
         const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, setCategoryTypes);
@@ -181,8 +199,13 @@ export function Dashboard() {
         }
     }, [transactions, recurringRules, balance.total]);
 
-    const recentTransactions = transactions.slice(0, 4);
+    const recentTransactions = transactions.slice(0, 5);
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
+
+    // Budget health calculation
+    const { totalSpent, totalBudget } = computeBudgetHealth(categories, transactions);
+    const budgetPct = totalBudget > 0 ? Math.min((totalSpent / totalBudget) * 100, 100) : 0;
+    const budgetClass = budgetPct >= 85 ? 'danger' : budgetPct >= 60 ? 'warning' : 'safe';
 
     const getGreeting = () => {
         const hour = new Date().getHours();
@@ -190,7 +213,6 @@ export function Dashboard() {
         if (hour < 12) prefix = 'Good morning';
         else if (hour < 18) prefix = 'Good afternoon';
         else prefix = 'Good evening';
-
         const name = user?.displayName ? user.displayName.split(' ')[0] : 'User';
         return { prefix: `${prefix},`, name };
     };
@@ -213,6 +235,21 @@ export function Dashboard() {
     const rangeBreakdown = getCategoryTypeBreakdown(rangeTransactions);
     const rangeBalance = calculateBalance(rangeTransactions);
 
+    // AI insight tip (static, context-driven)
+    const getAiInsight = () => {
+        if (monthlyBalance.expense > monthlyBalance.income * 0.8) {
+            return `Your expenses are ${Math.round((monthlyBalance.expense / monthlyBalance.income) * 100)}% of your income this month. Consider reviewing discretionary spending to improve your savings rate.`;
+        }
+        if (streak > 2) {
+            return `🔥 You're on a ${streak}-day no-spend streak! Keep it up — you're building excellent financial discipline.`;
+        }
+        if (monthlyBalance.income > 0) {
+            const savingsRate = Math.round(((monthlyBalance.income - monthlyBalance.expense) / monthlyBalance.income) * 100);
+            return `Your savings rate this month is ${savingsRate}%. Financial experts recommend a 20%+ savings rate for long-term wealth building.`;
+        }
+        return 'Add your income and expenses to get personalized AI-powered financial insights tailored to your spending patterns.';
+    };
+
     if (loading) {
         return (
             <div className="dashboard-container">
@@ -232,22 +269,20 @@ export function Dashboard() {
         );
     }
 
+    const netSavings = monthlyBalance.income - monthlyBalance.expense;
+
     return (
         <div className="dashboard-container" key={activeWorkspace?.id || 'personal'}>
+            {/* ── Header ── */}
             <header className="dashboard-header">
                 <div>
                     <h1 className="greeting-title">
                         {getGreeting().prefix} <span className="greeting-name">{getGreeting().name}</span>
                     </h1>
-                    {activeWorkspace && activeWorkspace.id !== user?.uid && currentUserRole === 'admin' && (
-                        <div className="admin-quick-action" onClick={() => navigate('/settings?tab=workspace')}>
-                            <Shield size={14} />
-                            <span>Manage Team</span>
-                        </div>
-                    )}
                     <h1 className={clsx('balance-amount', balance.total >= 0 ? 'balance-positive' : 'balance-negative')}>
                         {currencySymbol}{balance.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </h1>
+                    <p className="balance-label">Total Net Balance</p>
                     <div className="balance-stats">
                         <div className="balance-stat-item income">
                             <TrendingUp size={16} />
@@ -265,34 +300,103 @@ export function Dashboard() {
                             </div>
                         </div>
                     </div>
-                    <p className="balance-label">Total Net Balance</p>
                 </div>
                 <div className="header-actions">
                     <Button variant="success" className="btn-add-txn" onClick={handleAddIncome}>
-                        <TrendingUp size={18} /> {t('dashboard.income')}
+                        <TrendingUp size={16} /> {t('dashboard.income')}
                     </Button>
                     <Button variant="danger" className="btn-add-txn" onClick={handleAddExpense}>
-                        <TrendingDown size={18} /> {t('dashboard.expenses')}
+                        <TrendingDown size={16} /> {t('dashboard.expenses')}
                     </Button>
                 </div>
             </header>
 
+            {/* ── 4-Column Summary Cards (Stitch pattern) ── */}
+            <div className="summary-cards-grid animate-fade-in">
+                <div className="summary-card">
+                    <span className="summary-card-label">This Month Income</span>
+                    <span className="summary-card-value income">
+                        {currencySymbol}{monthlyBalance.income.toLocaleString('en-IN')}
+                    </span>
+                    <div className="summary-card-trend up">
+                        <ArrowUpRight size={14} />
+                        <span>Monthly earnings</span>
+                    </div>
+                </div>
+                <div className="summary-card">
+                    <span className="summary-card-label">This Month Expenses</span>
+                    <span className="summary-card-value expense">
+                        {currencySymbol}{monthlyBalance.expense.toLocaleString('en-IN')}
+                    </span>
+                    <div className="summary-card-trend down">
+                        <ArrowDownRight size={14} />
+                        <span>Monthly outflows</span>
+                    </div>
+                </div>
+                <div className="summary-card">
+                    <span className="summary-card-label">Net Savings</span>
+                    <span className={clsx('summary-card-value', netSavings >= 0 ? 'income' : 'expense')}>
+                        {currencySymbol}{Math.abs(netSavings).toLocaleString('en-IN')}
+                    </span>
+                    <div className={clsx('summary-card-trend', netSavings >= 0 ? 'up' : 'down')}>
+                        <PiggyBank size={14} />
+                        <span>{netSavings >= 0 ? 'On track' : 'Overspent'}</span>
+                    </div>
+                </div>
+                <div className="summary-card">
+                    <span className="summary-card-label">Active Goals</span>
+                    <span className="summary-card-value primary">{goals.length}</span>
+                    <div className="summary-card-trend blue" style={{ cursor: 'pointer' }} onClick={() => navigate('/goals')}>
+                        <Wallet size={14} />
+                        <span>View goals →</span>
+                    </div>
+                </div>
+            </div>
+
+            {/* ── Budget Health Bar (compact, Stitch-inspired) ── */}
+            {totalBudget > 0 && (
+                <div className="budget-health-bar-card animate-fade-in delay-100">
+                    <span className="budget-health-label">Budget Health</span>
+                    <div className="budget-health-track">
+                        <div
+                            className={clsx('budget-health-fill', budgetClass)}
+                            style={{ width: `${budgetPct}%` }}
+                        />
+                    </div>
+                    <span className={clsx('budget-health-pct', budgetClass)}>
+                        {currencySymbol}{totalSpent.toLocaleString('en-IN')} / {currencySymbol}{totalBudget.toLocaleString('en-IN')} ({Math.round(budgetPct)}%)
+                    </span>
+                </div>
+            )}
+
+            {/* ── AI Insight Snippet (Gold Border Card) ── */}
+            <div className="ai-insight-snippet animate-fade-in delay-150" onClick={() => navigate('/ai-coach')} style={{ cursor: 'pointer' }}>
+                <div className="ai-insight-header">
+                    <Sparkles size={16} />
+                    <span className="ai-insight-badge">AI Coach Insight</span>
+                </div>
+                <p className="ai-insight-text">{getAiInsight()}</p>
+            </div>
+
+            {/* ── Recurring Stats ── */}
             {recurringRules.length > 0 && (
                 <div className="animate-fade-in delay-150 dashboard-section-mb">
                     <FixedMonthlyStats rules={recurringRules} currencySymbol={currencySymbol} />
                 </div>
             )}
 
+            {/* ── Spending Insights Chart ── */}
             <section className="dashboard-hero-section">
-                <Card className="dashboard-card main-chart-card premium-card">
+                <Card className="dashboard-card main-chart-card">
                     <div className="section-header">
                         <div className="title-group">
                             <h2>Spending Insights</h2>
                             <p className="section-subtitle">Visual breakdown of your expenses</p>
                         </div>
                         <div className="range-toggle">
-                            <button className={clsx('toggle-btn', timeRange === 'week' && 'active')} onClick={() => setTimeRange('week')}>This Week</button>
-                            <button className={clsx('toggle-btn', timeRange === 'month' && 'active')} onClick={() => setTimeRange('month')}>This Month</button>
+                            <button className={clsx('toggle-btn', timeRange === 'week' && 'active')} onClick={() => setTimeRange('week')}>Week</button>
+                            <button className={clsx('toggle-btn', timeRange === 'month' && 'active')} onClick={() => setTimeRange('month')}>Month</button>
+                            <button className={clsx('toggle-btn', timeRange === 'all' && 'active')} onClick={() => setTimeRange('all')}>All</button>
                         </div>
                     </div>
                     <div className="hero-chart-wrapper">
@@ -301,10 +405,12 @@ export function Dashboard() {
                 </Card>
             </section>
 
+            {/* ── Streak Card ── */}
             <section className="animate-fade-in delay-200 dashboard-section-mb">
                 <StreakCard streak={streak} userName={userProfile?.displayName || 'User'} />
             </section>
 
+            {/* ── Recent Activity ── */}
             <div className="main-grid">
                 <section className="activity-section">
                     <div className="section-header">
@@ -318,7 +424,7 @@ export function Dashboard() {
                             recentTransactions.map(txn => (
                                 <TransactionItem
                                     key={txn.id}
-                                    icon="🛍️"
+                                    icon="💳"
                                     name={txn.category}
                                     categoryType={txn.categoryType}
                                     date={new Date(txn.date).toLocaleDateString('en-IN')}
@@ -332,18 +438,19 @@ export function Dashboard() {
                 </section>
             </div>
 
-            {/* Goals - Outside main-grid for full width */}
+            {/* ── Goals Widget ── */}
             {goals.length > 0 && (
                 <div className="goals-widget-full animate-fade-in delay-200">
                     <GoalReminderWidget goals={goals} currencySymbol={currencySymbol} />
                 </div>
             )}
 
+            {/* ── Smart AI Input ── */}
             <section className="quick-add-section-bottom centered animate-fade-in delay-300">
                 <Card className="dashboard-card smart-input-card centered-content">
                     <div className="card-header-simple">
                         <h3>Quick Add with AI</h3>
-                        <p className="text-secondary text-sm">Tap mic or type to add transactions instantly</p>
+                        <p className="text-secondary text-sm">Type or speak to add transactions instantly</p>
                     </div>
                     <div className="smart-input-wrapper">
                         <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
@@ -353,9 +460,7 @@ export function Dashboard() {
                             'projection-alert-subtle',
                             projection.projectedSavings > 0 ? 'projection-success' : 'projection-warning'
                         )}>
-                            <span className="projection-icon">
-                                {projection.projectedSavings > 0 ? '✨' : '⚡'}
-                            </span>
+                            <span>{projection.projectedSavings > 0 ? '✨' : '⚡'}</span>
                             <span className="projection-text">
                                 {projection.projectedSavings > 0 ? (
                                     <>Month-end estimate: <span className="highlight">+{currencySymbol}{projection.projectedSavings.toLocaleString()}</span></>
@@ -368,6 +473,7 @@ export function Dashboard() {
                 </Card>
             </section>
 
+            {/* ── Modals ── */}
             {showAddModal && (
                 <TransactionModal
                     onClose={() => setShowAddModal(false)}
@@ -417,10 +523,22 @@ function TransactionItem({ icon, name, categoryType, date, amount, type, currenc
     type: 'income' | 'expense';
     currencySymbol: string;
 }) {
+    const categoryIcons: Record<string, string> = {
+        food: '🍔', restaurant: '🍽️', dining: '🍽️', grocery: '🛒', groceries: '🛒',
+        transport: '🚗', travel: '✈️', entertainment: '🎬', shopping: '🛍️',
+        health: '💊', medical: '🏥', rent: '🏠', housing: '🏠',
+        salary: '💼', work: '💼', freelance: '💻', investment: '📈',
+        default: icon
+    };
+    const nameKey = name?.toLowerCase() || 'default';
+    const resolvedIcon = Object.keys(categoryIcons).find(k => nameKey.includes(k))
+        ? categoryIcons[Object.keys(categoryIcons).find(k => nameKey.includes(k))!]
+        : (type === 'income' ? '💰' : '💳');
+
     return (
         <Card className="transaction-item">
             <div className="txn-left">
-                <div className="txn-icon">{icon}</div>
+                <div className="txn-icon">{resolvedIcon}</div>
                 <div className="txn-details">
                     <div className="txn-name-row">
                         <p className="txn-name">{name}</p>
@@ -429,7 +547,7 @@ function TransactionItem({ icon, name, categoryType, date, amount, type, currenc
                     <p className="txn-date">{date}</p>
                 </div>
             </div>
-            <p className={clsx('txn-amount', `text-${type}`)}>
+            <p className={clsx('txn-amount', type === 'income' ? 'text-income' : 'text-expense')}>
                 {type === 'income' ? '+' : '-'}{currencySymbol}{amount}
             </p>
         </Card>

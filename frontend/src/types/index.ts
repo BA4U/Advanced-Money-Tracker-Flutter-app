@@ -33,6 +33,9 @@ export interface UserProfile {
     streakCount?: number;
     lastStreakUpdate?: number;
     subscription?: UserSubscription;
+    tier?: string;
+    planExpiresAt?: number;
+    smartAdvisor?: boolean;
 }
 
 export interface Trip {
