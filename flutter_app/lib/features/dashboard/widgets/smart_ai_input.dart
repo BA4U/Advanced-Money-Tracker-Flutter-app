@@ -59,6 +59,20 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
     super.dispose();
   }
 
+  /// Maps the app language to a speech-recognition locale so voice input
+  /// understands the language the user actually speaks.
+  String get _speechLocale {
+    final lang = Localizations.localeOf(context).languageCode;
+    switch (lang) {
+      case 'hi': return 'hi-IN';
+      case 'es': return 'es-ES';
+      case 'fr': return 'fr-FR';
+      case 'de': return 'de-DE';
+      case 'pt': return 'pt-BR';
+      default: return 'en-IN';
+    }
+  }
+
   Future<void> _toggleListening() async {
     if (_isListening) {
       await _speech.stop();
@@ -68,6 +82,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       if (available) {
         setState(() => _isListening = true);
         _speech.listen(
+          localeId: _speechLocale,
           onResult: (val) {
             setState(() {
               _controller.text = val.recognizedWords;

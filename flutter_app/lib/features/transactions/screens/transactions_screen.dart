@@ -17,6 +17,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
@@ -145,16 +146,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Transactions', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
+                  Text(context.l10n.navTransactions, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
                   const SizedBox(height: 4),
-                  Text('Track all your expenses and income here.', 
+                  Text(context.l10n.transactionsSubtitle,
                     style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
                   const SizedBox(height: 24),
                   _buildFilterRow(categoriesAsync.value ?? []),
                   const SizedBox(height: 24),
                   Expanded(
                     child: filtered.isEmpty
-                        ? const EmptyState(message: 'No transactions found matching your filters')
+                        ? EmptyState(message: context.l10n.noTransactionsFound)
                         : ListView.builder(
                             padding: const EdgeInsets.only(bottom: 100),
                             itemCount: sortedDates.length,
@@ -203,6 +204,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   Widget _buildFilterRow(List<CategoryType> categories) {
     final uniqueCategories = categories.map((c) => c.name).toSet().toList();
     uniqueCategories.sort();
+    final l10n = context.l10n;
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -213,21 +215,21 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           _buildDropdown(
             value: _typeFilter,
             icon: PhosphorIcons.funnel(),
-            items: const [
-              DropdownMenuItem(value: 'all', child: Text('All Types')),
-              DropdownMenuItem(value: 'expense', child: Text('Expenses')),
-              DropdownMenuItem(value: 'income', child: Text('Income')),
+            items: [
+              DropdownMenuItem(value: 'all', child: Text(l10n.allTypes)),
+              DropdownMenuItem(value: 'expense', child: Text(l10n.expensesFilter)),
+              DropdownMenuItem(value: 'income', child: Text(l10n.income)),
             ],
             onChanged: (val) => setState(() => _typeFilter = val!),
           ),
           const SizedBox(width: 8),
-          
+
           // 2. Category Dropdown
           _buildDropdown(
             value: _categoryFilter,
             icon: PhosphorIcons.tag(),
             items: [
-              const DropdownMenuItem(value: 'all', child: Text('All Categories')),
+              DropdownMenuItem(value: 'all', child: Text(l10n.allCategories)),
               ...uniqueCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))),
             ],
             onChanged: (val) => setState(() => _categoryFilter = val!),
@@ -239,11 +241,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             value: _timeRangeFilter,
             icon: PhosphorIcons.calendar(),
             items: [
-              const DropdownMenuItem(value: 'all', child: Text('All Time')),
-              const DropdownMenuItem(value: 'week', child: Text('This Week')),
-              const DropdownMenuItem(value: 'month', child: Text('This Month')),
-              const DropdownMenuItem(value: 'year', child: Text('This Year')),
-              DropdownMenuItem(value: 'custom', child: Text(_customDateRange == null ? 'Custom Range' : 'Selected Range')),
+              DropdownMenuItem(value: 'all', child: Text(l10n.allTime)),
+              DropdownMenuItem(value: 'week', child: Text(l10n.thisWeek)),
+              DropdownMenuItem(value: 'month', child: Text(l10n.thisMonth)),
+              DropdownMenuItem(value: 'year', child: Text(l10n.thisYear)),
+              DropdownMenuItem(value: 'custom', child: Text(_customDateRange == null ? l10n.customRange : l10n.selectedRange)),
             ],
             onChanged: (val) async {
               if (val == 'custom') {
@@ -319,15 +321,15 @@ class _DateHeader extends StatelessWidget {
   final int count;
   const _DateHeader({required this.dateKey, required this.count});
 
-  String _getRelativeDate(DateTime date) {
+  String _getRelativeDate(BuildContext context, DateTime date) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));
     final d = DateTime(date.year, date.month, date.day);
 
-    if (d == today) return 'Today';
-    if (d == yesterday) return 'Yesterday';
-    return DateFormat('EEEE, MMM dd').format(date);
+    if (d == today) return context.l10n.today;
+    if (d == yesterday) return context.l10n.yesterday;
+    return DateFormat('EEEE, MMM dd', Localizations.localeOf(context).toString()).format(date);
   }
 
   @override
@@ -344,7 +346,7 @@ class _DateHeader extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            _getRelativeDate(date),
+            _getRelativeDate(context, date),
             style: const TextStyle(
               color: AppColors.textMain,
               fontWeight: FontWeight.w900,
@@ -353,7 +355,7 @@ class _DateHeader extends StatelessWidget {
             ),
           ),
           Text(
-            '$count ${count == 1 ? 'Transaction' : 'Transactions'}',
+            '$count ${context.l10n.navTransactions}',
             style: TextStyle(
               color: AppColors.textMuted.withOpacity(0.8),
               fontWeight: FontWeight.w700,
@@ -513,6 +515,81 @@ class _TransactionCard extends StatelessWidget {
     final isIncome = tx.type == 'income';
     final color = isIncome ? AppColors.income : AppColors.expense;
 
+    if (isWeb) {
+      // Table-like row for desktop: icon | title + category | creator | date | amount
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: AppColors.primaryColor.withOpacity(0.04),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border.withOpacity(0.2)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42, height: 42,
+                    decoration: BoxDecoration(
+                      color: color.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(_getIcon(tx.icon, isIncome), color: color, size: 22),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(tx.note.isNotEmpty ? tx.note : tx.category,
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textMain, letterSpacing: -0.2),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 4),
+                        Text(tx.category,
+                          style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  if (tx.createdByName != null)
+                    Container(
+                      margin: const EdgeInsets.only(right: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text('By ${tx.createdByName}',
+                        style: const TextStyle(color: AppColors.primaryColor, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    ),
+                  SizedBox(
+                    width: 90,
+                    child: Text(Formatters.dateShort(tx.date),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  ),
+                  SizedBox(
+                    width: 130,
+                    child: Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 16)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       child: Material(
@@ -522,7 +599,7 @@ class _TransactionCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(24),
           child: Container(
-            padding: EdgeInsets.all(isWeb ? 24 : 16),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
@@ -547,7 +624,7 @@ class _TransactionCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: isWeb ? 18 : 16, color: AppColors.textMain),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: 6),
                       Wrap(
@@ -566,37 +643,18 @@ class _TransactionCard extends StatelessWidget {
                           ),
                           Text(Formatters.dateShort(tx.date),
                               style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
-                          if (tx.createdByName != null && isWeb)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryColor.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'By ${tx.createdByName}',
-                                style: const TextStyle(color: AppColors.primaryColor, fontSize: 10, fontWeight: FontWeight.w800),
-                              ),
-                            ),
                         ],
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 20),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
-                      style: TextStyle(
-                        color: color,
-                        fontWeight: FontWeight.w900,
-                        fontSize: isWeb ? 22 : 18,
-                      )),
-                    if (isWeb)
-                      Text(tx.type.toUpperCase(), style: TextStyle(color: color.withOpacity(0.5), fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1)),
-                  ],
-                ),
+                Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                  )),
               ],
             ),
           ),

@@ -8,35 +8,122 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
 
+/// Remote-configurable AI settings.
+///
+/// Stored in Firestore at `system_config/ai_config` so models, limits, and
+/// prompt extras can be changed WITHOUT shipping an app update. Every field
+/// has a safe default baked into the app, so a missing/partial document can
+/// never break AI.
+class AiConfig {
+  final String coachModel;
+  final String parserModel;
+  final int freeDailyLimit;
+  final int premiumDailyLimit;
+  final int contextTransactionCount;
+  final String extraCoachInstructions;
+
+  /// Full prompt templates, editable from Firestore. When set, these REPLACE
+  /// the built-in prompts. Placeholders are substituted at call time:
+  ///   Coach:  {snapshot} {history} {query} {currency} {language}
+  ///   Parser: {input}
+  /// Leave empty ('' or missing) to use the app's built-in prompt.
+  final String coachPromptTemplate;
+  final String parserPromptTemplate;
+
+  /// Prompt for the once-a-day proactive insight on the dashboard.
+  /// Placeholders: {snapshot} {language}
+  final String insightPromptTemplate;
+  final bool insightEnabled;
+
+  const AiConfig({
+    this.coachModel = 'gemini-2.5-flash',
+    this.parserModel = 'gemini-2.5-flash-lite',
+    this.freeDailyLimit = 5,
+    this.premiumDailyLimit = 20,
+    this.contextTransactionCount = 25,
+    this.extraCoachInstructions = '',
+    this.coachPromptTemplate = '',
+    this.parserPromptTemplate = '',
+    this.insightPromptTemplate = '',
+    this.insightEnabled = true,
+  });
+
+  factory AiConfig.fromMap(Map<String, dynamic> data) {
+    const def = AiConfig();
+    return AiConfig(
+      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel'] : def.coachModel,
+      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel'] : def.parserModel,
+      freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
+      premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
+      contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
+      extraCoachInstructions: data['extraCoachInstructions'] as String? ?? def.extraCoachInstructions,
+      coachPromptTemplate: data['coachPromptTemplate'] as String? ?? def.coachPromptTemplate,
+      parserPromptTemplate: data['parserPromptTemplate'] as String? ?? def.parserPromptTemplate,
+      insightPromptTemplate: data['insightPromptTemplate'] as String? ?? def.insightPromptTemplate,
+      insightEnabled: data['insightEnabled'] as bool? ?? def.insightEnabled,
+    );
+  }
+}
+
+/// Replaces {placeholder} tokens in a prompt template.
+String renderPromptTemplate(String template, Map<String, String> vars) {
+  var out = template;
+  vars.forEach((key, value) {
+    out = out.replaceAll('{$key}', value);
+  });
+  return out;
+}
+
 class GeminiService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  Future<bool> _isRateLimited() async {
-    final user = _db.collection('users').doc(); // In real usage, you'd pass the UID
-    // But for this service, we fetch current user UID from Auth
-    return false; // Placeholder for logic below
+  // Config cache so we don't read Firestore on every single AI call.
+  AiConfig? _cachedConfig;
+  DateTime? _configFetchedAt;
+
+  Future<AiConfig> getConfig() async {
+    final now = DateTime.now();
+    if (_cachedConfig != null &&
+        _configFetchedAt != null &&
+        now.difference(_configFetchedAt!).inMinutes < 5) {
+      return _cachedConfig!;
+    }
+    try {
+      final doc = await _db.collection('system_config').doc('ai_config').get();
+      _cachedConfig = AiConfig.fromMap(doc.data() ?? {});
+    } catch (_) {
+      _cachedConfig = const AiConfig();
+    }
+    _configFetchedAt = now;
+    return _cachedConfig!;
   }
 
-  Future<T> _callWithRotation<T>(Future<T> Function(GenerativeModel model) task, String userId) async {
+  Future<T> _callWithRotation<T>(
+    Future<T> Function(GenerativeModel model) task,
+    String userId, {
+    required String modelName,
+    GenerationConfig? generationConfig,
+    // When false, the call neither checks nor consumes the user's daily chat
+    // quota (used by the once-a-day insight, which is capped by its own cache).
+    bool countUsage = true,
+  }) async {
     try {
       // 1. Fetch User Tier and Local API Key
+      final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
       final String tier = userData['tier'] ?? 'free';
-      
-      final secureStorage = SecureStorageService(); // We should ideally pass this from ref, but for brevity here
+
+      final secureStorage = SecureStorageService();
       final String? userProvidedKey = await secureStorage.read('gemini_api_key');
       final trimmedKey = userProvidedKey?.trim();
 
       // --- PRO USER BYPASS (UNLIMITED AI) ---
-      // If user is PRO and has provided their own key, use it immediately and skip all limits.
       if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
         try {
-          final model = GenerativeModel(model: 'gemini-1.5-flash', apiKey: userProvidedKey ?? '');
+          final model = GenerativeModel(model: modelName, apiKey: trimmedKey, generationConfig: generationConfig);
           return await task(model);
         } catch (e) {
-          // If their own key fails, we don't fall back to rotation (to save our credits)
-          // unless it's a model error. If it's an API key error, tell them.
           if (e.toString().toLowerCase().contains('api_key_invalid')) {
             throw Exception('Your custom API key is invalid. Please check Settings.');
           }
@@ -45,14 +132,15 @@ class GeminiService {
       }
 
       // --- STANDARD TIER LOGIC ---
-      final int dailyLimit = userData['aiDailyLimit'] ?? (tier == 'premium' ? 20 : 5);
+      final int dailyLimit = userData['aiDailyLimit'] ??
+          (tier == 'premium' ? config.premiumDailyLimit : config.freeDailyLimit);
       final String today = DateTime.now().toIso8601String().split('T')[0];
       final String lastUsageDate = userData['lastAiUsageDate'] ?? '';
       int currentUsage = userData['aiUsageCount'] ?? 0;
 
       if (lastUsageDate != today) currentUsage = 0;
 
-      if (currentUsage >= dailyLimit) {
+      if (countUsage && currentUsage >= dailyLimit) {
         throw Exception('Daily AI limit reached ($dailyLimit requests). Upgrade to PRO to use your own API key for unlimited access!');
       }
 
@@ -61,30 +149,34 @@ class GeminiService {
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
 
       if (globalKeys.isEmpty) {
-        // Fallback to a mock response if no keys are configured, so the UI doesn't just error out
-        // but only if the user hasn't reached their daily limit yet.
         throw _MockAIException();
       }
 
       int startIndex = Random().nextInt(globalKeys.length);
+      Object? lastError;
       for (int i = 0; i < globalKeys.length; i++) {
         int currentIndex = (startIndex + i) % globalKeys.length;
         try {
-          final model = GenerativeModel(model: 'gemini-1.5-flash', apiKey: globalKeys[currentIndex]);
+          final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
           final result = await task(model);
-          
-          await _db.collection('users').doc(userId).update({
-            'aiUsageCount': currentUsage + 1,
-            'lastAiUsageDate': today,
-          });
-          
+
+          if (countUsage) {
+            await _db.collection('users').doc(userId).update({
+              'aiUsageCount': currentUsage + 1,
+              'lastAiUsageDate': today,
+            });
+          }
+
           return result;
         } catch (e) {
-          if (e.toString().contains('429')) continue;
+          lastError = e;
+          // Rotate on rate limits and quota issues; surface other errors.
+          final msg = e.toString();
+          if (msg.contains('429') || msg.toLowerCase().contains('quota')) continue;
           rethrow;
         }
       }
-      throw Exception('All internal AI channels busy. Try again later.');
+      throw Exception('All internal AI channels busy. Try again later. ($lastError)');
     } catch (e) {
       rethrow;
     }
@@ -92,7 +184,8 @@ class GeminiService {
 
   Future<String> getSmartAdvice(String userId, String context) async {
     try {
-      return await _callWithRotation((model) async {
+      final config = await getConfig();
+      return await _callWithRotation(modelName: config.coachModel, (model) async {
         final prompt = '''
         You are an Elite Smart Financial Advisor.
         Analyze the following context (Goals, Balance, Habits):
@@ -120,26 +213,60 @@ class GeminiService {
     }
   }
 
-  Future<String> getFinancialAdvice(String userId, String query, String context) async {
+  Future<String> getFinancialAdvice(
+    String userId,
+    String query,
+    String context, {
+    List<Map<String, String>> history = const [],
+    String languageCode = 'en',
+  }) async {
     try {
+      final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
       final currency = userDoc.data()?['currency'] ?? 'INR';
 
-      return await _callWithRotation((model) async {
-        final prompt = '''
-        You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
-        User Query: "$query"
-        User Context: $context
-        User Currency: $currency
+      // Conversation memory: include the last few turns so follow-up
+      // questions ("what about last week?") actually work.
+      final historyText = history.isEmpty
+          ? ''
+          : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
-        Guidelines:
-        1. Always use $currency as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
-        2. Provide personalized, smart advice based on the provided context (transactions, goals).
-        3. If the user asks for suggestions, give 3 actionable points.
-        4. Be encouraging but professionally accurate.
-        
-        Format responses using clean Markdown.
-        ''';
+      // Built-in prompt, used unless a remote template overrides it.
+      final defaultTemplate = '''
+You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
+
+User's financial snapshot:
+{snapshot}
+
+{history}
+User Query: "{query}"
+User Currency: {currency}
+User App Language: {language}
+
+Guidelines:
+1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
+2. Respond in the user's app language ({language}).
+3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
+4. If the user asks for suggestions, give 3 actionable points.
+5. Be encouraging but professionally accurate. Keep answers concise.
+${config.extraCoachInstructions}
+
+Format responses using clean Markdown.
+''';
+
+      final template = config.coachPromptTemplate.trim().isNotEmpty
+          ? config.coachPromptTemplate
+          : defaultTemplate;
+
+      final prompt = renderPromptTemplate(template, {
+        'snapshot': context,
+        'history': historyText,
+        'query': query,
+        'currency': currency,
+        'language': languageCode,
+      });
+
+      return await _callWithRotation(modelName: config.coachModel, (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
         return response.text ?? 'Error';
       }, userId);
@@ -158,28 +285,38 @@ class GeminiService {
 
   Future<Map<String, dynamic>> parseTransaction(String userId, String text) async {
     try {
-      return await _callWithRotation((model) async {
-        final prompt = '''
-        You are a financial transaction parser. Extract data from this input: "$text"
-        The input might be in English, Hindi, or Hinglish.
-        
-        Rules:
-        1. If an amount is found, return it as a number.
-        2. Identify the type: "income" or "expense".
-        3. Assign a logical category.
-        4. Create a clean note/title in English.
-        5. If no amount is found or input is unclear, return status: "error".
-        
-        Return ONLY valid JSON:
-        {
-          "amount": number or null,
-          "category": "string",
-          "type": "income|expense",
-          "note": "English description",
-          "status": "success|error",
-          "message": "reason if error"
-        }
-        ''';
+      final config = await getConfig();
+      const defaultTemplate = '''
+You are a financial transaction parser. Extract data from this input: "{input}"
+The input might be in English, Hindi, Hinglish, Spanish, French, German, or Portuguese.
+
+Rules:
+1. If an amount is found, return it as a number.
+2. Identify the type: "income" or "expense".
+3. Assign a logical category.
+4. Create a clean note/title in English.
+5. If no amount is found or input is unclear, return status: "error".
+
+Return ONLY valid JSON:
+{
+  "amount": number or null,
+  "category": "string",
+  "type": "income|expense",
+  "note": "English description",
+  "status": "success|error",
+  "message": "reason if error"
+}
+''';
+
+      final template = config.parserPromptTemplate.trim().isNotEmpty
+          ? config.parserPromptTemplate
+          : defaultTemplate;
+      final prompt = renderPromptTemplate(template, {'input': text});
+
+      return await _callWithRotation(
+          modelName: config.parserModel,
+          generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+          (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
         String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
         return jsonDecode(jsonStr);
@@ -193,7 +330,11 @@ class GeminiService {
 
   Future<List<Map<String, dynamic>>> parseDocument(String userId, String documentText) async {
     try {
-      return await _callWithRotation((model) async {
+      final config = await getConfig();
+      return await _callWithRotation(
+          modelName: config.parserModel,
+          generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+          (model) async {
         final prompt = '''
         You are an expert financial analyst. Analyze the following OCR-extracted text from a bank statement or receipt:
         "$documentText"
@@ -231,6 +372,90 @@ class GeminiService {
       return []; // Or some mock parsed data
     } catch (e) {
       return [];
+    }
+  }
+
+  /// Generates ONE personalized recommendation per user per day.
+  ///
+  /// The model walks a priority ladder (urgent risks -> goal pace -> spending
+  /// anomalies vs the user's own history -> savings habits -> positive
+  /// reinforcement) and returns the single highest-impact suggestion.
+  /// Cached in the user document so it costs at most one AI call per day
+  /// and does NOT consume the user's chat quota.
+  Future<Map<String, dynamic>?> getDailyInsight(
+    String userId,
+    Future<String> Function() snapshotBuilder, {
+    String languageCode = 'en',
+  }) async {
+    try {
+      final config = await getConfig();
+      if (!config.insightEnabled) return null;
+
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final cached = userDoc.data()?['aiInsight'] as Map<String, dynamic>?;
+      if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
+        return cached;
+      }
+
+      final snapshot = await snapshotBuilder();
+
+      const defaultTemplate = '''
+You are the proactive financial advisor inside the "Advanced Money Tracker" app.
+
+User's financial snapshot:
+{snapshot}
+
+Task: choose the SINGLE most valuable recommendation for this user today.
+
+Decision framework, walk it in this order and stop at the first level that applies:
+1. Urgent risk: upcoming scheduled payments or EMIs the current balance cannot cover, or spending exceeding income this month.
+2. Goal pace: a savings goal that is behind schedule for its target date. Suggest the most impactful concrete adjustment.
+3. Spending anomaly: a category clearly above THIS USER'S own recent months (compare this month vs last month in the snapshot). Generic thresholds don't apply; their history is the baseline.
+4. No goals set: suggest one realistic saving step sized to their actual income and spending.
+5. Everything healthy: point out their strongest positive habit with a real number, so they keep it up.
+
+Rules:
+- Use only numbers that appear in the snapshot. Never invent data.
+- Exactly one recommendation, specific and achievable within a week.
+- Message: 2 sentences maximum. Friendly, direct, no lecture.
+- Respond in language: {language}.
+
+Return ONLY JSON: {"title": "short title", "message": "the recommendation", "type": "warning|saving|goal|positive"}
+''';
+
+      final template = config.insightPromptTemplate.trim().isNotEmpty
+          ? config.insightPromptTemplate
+          : defaultTemplate;
+      final prompt = renderPromptTemplate(template, {
+        'snapshot': snapshot,
+        'language': languageCode,
+      });
+
+      final result = await _callWithRotation(
+        modelName: config.coachModel,
+        generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+        countUsage: false,
+        (model) async {
+          final response = await model.generateContent([Content.text(prompt)]);
+          String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
+          return Map<String, dynamic>.from(jsonDecode(jsonStr));
+        },
+        userId,
+      );
+
+      final insight = {
+        'title': result['title'] ?? '',
+        'message': result['message'] ?? '',
+        'type': result['type'] ?? 'saving',
+        'date': today,
+        'lang': languageCode,
+      };
+      await _db.collection('users').doc(userId).update({'aiInsight': insight});
+      return insight;
+    } catch (_) {
+      // No insight today (no keys, offline, etc.) — the card simply hides.
+      return null;
     }
   }
 

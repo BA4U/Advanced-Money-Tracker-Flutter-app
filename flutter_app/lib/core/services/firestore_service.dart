@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -61,12 +62,49 @@ class FirestoreService {
         final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
         if (cats.docs.isEmpty) {
           await initializeDefaultCategories(user.uid);
+        } else {
+          // CLEANUP EXISTING DUPLICATES — non-critical housekeeping,
+          // run in the background so startup doesn't wait on it.
+          unawaited(cleanupDuplicateCategories(user.uid));
         }
       }
       return true;
     } catch (e) {
       debugPrint('Sync Error: $e');
       return false;
+    }
+  }
+
+  Future<void> cleanupDuplicateCategories(String userId) async {
+    try {
+      final snapshot = await categoryTypes.where('userId', isEqualTo: userId).get();
+      final Map<String, String> seenKeys = {}; // "type_name" -> docId
+      final List<String> toDelete = [];
+
+      for (var doc in snapshot.docs) {
+        final data = doc.data() as Map<String, dynamic>;
+        final name = (data['name'] ?? '').toString().toLowerCase().trim();
+        final type = (data['transactionType'] ?? '').toString();
+        final key = '${type}_$name';
+
+        if (seenKeys.containsKey(key)) {
+          // Duplicate found! Mark for deletion.
+          toDelete.add(doc.id);
+        } else {
+          seenKeys[key] = doc.id;
+        }
+      }
+
+      if (toDelete.isNotEmpty) {
+        final batch = _db.batch();
+        for (final id in toDelete) {
+          batch.delete(categoryTypes.doc(id));
+        }
+        await batch.commit();
+        debugPrint('[Cleanup] Removed ${toDelete.length} duplicate categories for $userId');
+      }
+    } catch (e) {
+      debugPrint('[Cleanup] Error: $e');
     }
   }
 
@@ -154,16 +192,26 @@ class FirestoreService {
       {'name': 'Personal Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'money'},
     ];
 
+    // GET EXISTING CATEGORIES TO PREVENT DUPLICATES
+    final existingSnap = await categoryTypes.where('userId', isEqualTo: userId).get();
+    final existingNames = existingSnap.docs
+        .map((d) => (d.data() as Map<String, dynamic>)['name']?.toString().toLowerCase())
+        .toSet();
+
     final batch = _db.batch();
+    bool hasNew = false;
     for (final cat in defaults) {
-      final docRef = categoryTypes.doc();
-      batch.set(docRef, {
-        ...cat,
-        'userId': userId,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
-      });
+      if (!existingNames.contains(cat['name']!.toLowerCase())) {
+        final docRef = categoryTypes.doc();
+        batch.set(docRef, {
+          ...cat,
+          'userId': userId,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        });
+        hasNew = true;
+      }
     }
-    await batch.commit();
+    if (hasNew) await batch.commit();
   }
 
   DocumentReference<Map<String, dynamic>> userDoc(String uid) {
