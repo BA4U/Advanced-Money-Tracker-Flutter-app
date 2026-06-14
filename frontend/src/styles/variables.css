@@ -1,64 +1,111 @@
 :root {
-  /* Advanced Money Tracker - Brand Tokens */
+  /* ═══════════════════════════════════════════════════════════════
+     Advanced Money Tracker — "Luminous Ledger" Design System
+     Aligned with Stitch Project: AMT Financial Dashboard
+  ═══════════════════════════════════════════════════════════════ */
 
-  /* Colors */
-  --color-primary: #00A3FF;
-  /* Vibrant Azure */
-  --color-primary-glow: rgba(0, 163, 255, 0.4);
-  --color-accent: #00A3FF;
-  --color-secondary: #00A3FF;
+  /* ── Primary & Accent ── */
+  --color-primary: #1CB4FF;            /* Electric Blue — primary actions, active nav */
+  --color-primary-glow: rgba(28, 180, 255, 0.25);
+  --color-primary-container: #1CB4FF;  /* primary-container from Stitch */
+  --color-primary-fixed: #c9e6ff;
+  --color-primary-fixed-dim: #8bceff;
 
-  /* Backgrounds (Premium Minimalist Dark) */
-  --color-bg-deep: #0B0F19;
-  /* Dark Blue/Black */
-  --color-surface: #111827;
-  /* Bunker */
-  --color-bg-elevated: #1F2937;
-  --color-glass: rgba(17, 24, 39, 0.7);
+  /* ── AI / Gold Accent (CRITICAL — reserved for AI insights only) ── */
+  --color-ai-gold: #F2C100;
+  --color-ai-gold-border: rgba(242, 193, 0, 0.6);
+  --color-ai-gold-glow: rgba(242, 193, 0, 0.15);
+  --color-secondary: #ffe08c;
+  --color-secondary-container: #f1c000;
 
-  /* Functional */
-  --color-income: #10B981;
-  /* Emerald */
-  --color-expense: #EF4444;
-  /* Red */
+  /* ── Tertiary / Income / Success ── */
+  --color-tertiary: #44dfab;           /* Mint Green — income, success */
+  --color-tertiary-container: #05c190;
+  --color-income: #44dfab;
+  --color-expense: #ffb4ab;            /* Soft Red — expenses, errors */
+  --color-error: #ffb4ab;
+  --color-error-container: #93000a;
 
-  /* Text */
-  --color-text-main: #F9FAFB;
-  /* Alabaster */
-  --color-text-muted: #9CA3AF;
-  /* Gray */
-  --color-border-subtle: rgba(255, 255, 255, 0.1);
-  --color-border-strong: rgba(255, 255, 255, 0.2);
+  /* ── Backgrounds — Tonal Layering System ── */
+  --color-bg-deep: #0a1422;            /* Base canvas — Deep Midnight */
+  --color-surface: #0a1422;            /* surface (same as bg) */
+  --color-surface-dim: #0a1422;
+  --color-surface-bright: #303a49;
+  --color-surface-lowest: #050e1c;     /* surface-container-lowest */
+  --color-surface-low: #121c2a;        /* surface-container-low */
+  --color-surface-container: #16202e;  /* Level 1 cards */
+  --color-surface-high: #212a39;       /* Level 2 — on hover / elevated */
+  --color-surface-highest: #2c3545;    /* surface-container-highest */
+  --color-surface-variant: #2c3545;    /* surface-variant */
 
-  /* Typography */
-  --font-family-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  /* Legacy aliases for compatibility */
+  --color-bg-elevated: #212a39;
+  --color-glass: rgba(21, 54, 79, 0.6);
 
-  /* Spacing */
-  --spacing-xs: 0.5rem;
-  --spacing-sm: 0.875rem;
-  --spacing-md: 1.25rem;
-  --spacing-lg: 2rem;
-  --spacing-xl: 3.5rem;
+  /* ── Text ── */
+  --color-text-main: #d9e3f7;          /* on-surface */
+  --color-text-muted: #bdc8d2;         /* on-surface-variant */
+  --color-text: #d9e3f7;
+  --color-on-primary: #00344e;
+  --color-on-secondary: #3d2f00;
+  --color-on-tertiary: #003827;
 
-  /* Standardized Card Padding (for consistency across all cards) */
+  /* ── Borders & Outlines ── */
+  --color-border-subtle: #3e4851;      /* outline-variant */
+  --color-border-strong: #88929c;      /* outline */
+  --color-outline: #88929c;
+  --color-outline-variant: #3e4851;
+
+  /* ── Card Border Highlight (light-source illusion) ── */
+  --card-border: 1px solid #1e3a52;
+  --card-border-glow: 1px solid rgba(28, 180, 255, 0.3);
+  --card-border-gold: 1px solid #F2C100;
+
+  /* ── Typography ── */
+  --font-family-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* ── Spacing (8px scale) ── */
+  --spacing-xs: 0.5rem;    /* 8px */
+  --spacing-sm: 0.875rem;  /* 14px */
+  --spacing-md: 1rem;      /* 16px */
+  --spacing-lg: 1.5rem;    /* 24px */
+  --spacing-xl: 2rem;      /* 32px */
+  --spacing-2xl: 3rem;     /* 48px */
+
+  /* ── Card Padding ── */
   --card-padding: 1.25rem;
   --card-padding-desktop: 1.5rem;
 
-  /* Standardized Grid Gap (for consistency across all grids) */
-  --grid-gap: 1rem;
-  --grid-gap-desktop: 1.25rem;
+  /* ── Grid ── */
+  --grid-gap: 1.5rem;      /* 24px gutter from Stitch */
+  --grid-gap-desktop: 1.5rem;
+  --sidebar-width: 260px;  /* Stitch spec: 260px */
+  --container-max: 1280px;
 
-  /* Border Radius */
-  --radius-sm: 0.5rem;
-  --radius-md: 1rem;
-  --radius-lg: 1.5rem;
+  /* ── Border Radius ── */
+  --radius-sm: 0.375rem;   /* 6px — form elements */
+  --radius-md: 0.75rem;    /* 12px — large containers, cards */
+  --radius-btn: 0.5rem;    /* 8px — buttons */
+  --radius-lg: 1rem;       /* 16px */
   --radius-full: 9999px;
 
-  /* Shadows */
-  --shadow-card: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  --shadow-glow: 0 0 15px rgba(0, 163, 255, 0.15);
-}
+  /* ── Shadows & Glows ── */
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.3);
+  --shadow-glow: 0 0 20px rgba(28, 180, 255, 0.15);
+  --shadow-glow-gold: 0 0 20px rgba(242, 193, 0, 0.15);
+  --shadow-smart-input: 0 0 40px rgba(28, 180, 255, 0.15);
+  --shadow-elevated: 0 8px 32px rgba(0, 0, 0, 0.4);
 
-@media (prefers-color-scheme: light) {
-  /* Dark Mode First Approach - Standard colors maintained */
+  /* ── Progress Bar Heights ── */
+  --progress-height: 8px;  /* Stitch spec: 8px thick track */
+  --progress-gradient: linear-gradient(90deg, #1CB4FF 0%, #44dfab 100%);
+
+  /* ── Skeleton Animation Colors ── */
+  --skeleton-from: #16202e;
+  --skeleton-to: #212a39;
+
+  /* ── Transitions ── */
+  --transition-fast: 0.15s ease;
+  --transition-base: 0.2s ease;
+  --transition-smooth: 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }

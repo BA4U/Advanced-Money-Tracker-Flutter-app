@@ -16,6 +16,7 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../transactions/models/category_type.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 class ReportsFilter {
   final String timeRange;
@@ -260,8 +261,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Reports', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                Text('Your financial insights at a glance', 
+                Text(context.l10n.reports, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                Text(context.l10n.reportsSubtitle,
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted.withOpacity(0.7)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -274,7 +275,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ElevatedButton.icon(
               onPressed: () => _showExportModal(context, data),
               icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
-              label: const Text('Export', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              label: Text(context.l10n.export, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFFFD60A),
                 foregroundColor: Colors.black,
@@ -463,13 +464,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       child: Row(
         children: [
           _ToggleBtn(
-            label: 'Calendar', 
-            isSelected: _viewIndex == 0, 
+            label: context.l10n.calendar,
+            isSelected: _viewIndex == 0,
             onTap: () => setState(() => _viewIndex = 0),
           ),
           _ToggleBtn(
-            label: 'Trends', 
-            isSelected: _viewIndex == 1, 
+            label: context.l10n.trends,
+            isSelected: _viewIndex == 1,
             onTap: () => setState(() => _viewIndex = 1),
           ),
         ],
@@ -736,7 +737,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
                 children: [
                   Icon(PhosphorIcons.chartBar(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 20),
                   const SizedBox(width: 12),
-                  const Text('Spending Analysis', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                  Text(context.l10n.spendingAnalysis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
                   const Spacer(),
                   _buildChartToggle(),
                 ],
@@ -758,11 +759,11 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
   Widget _buildSummaryRow() {
     return Row(
       children: [
-        _SmallSummaryCard(label: 'INCOME', value: widget.data.totalIncome, color: AppColors.income),
+        _SmallSummaryCard(label: context.l10n.income.toUpperCase(), value: widget.data.totalIncome, color: AppColors.income),
         const SizedBox(width: 12),
-        _SmallSummaryCard(label: 'SPENDS', value: widget.data.totalExpense, color: AppColors.expense),
+        _SmallSummaryCard(label: context.l10n.expense.toUpperCase(), value: widget.data.totalExpense, color: AppColors.expense),
         const SizedBox(width: 12),
-        _SmallSummaryCard(label: 'SAVINGS', value: widget.data.netSavings, color: AppColors.success),
+        _SmallSummaryCard(label: context.l10n.savings.toUpperCase(), value: widget.data.netSavings, color: AppColors.success),
       ],
     );
   }
@@ -1020,48 +1021,86 @@ class _CalendarReport extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isWeb = MediaQuery.of(context).size.width > 900;
     final firstDay = DateTime(initialDate.year, initialDate.month, 1);
     final lastDay = DateTime(initialDate.year, initialDate.month + 1, 0);
     final prevMonthLastDay = DateTime(initialDate.year, initialDate.month, 0);
-    
-    final startingWeekday = firstDay.weekday % 7; 
+
+    final startingWeekday = firstDay.weekday % 7;
     final List<DateTime> calendarDays = [];
     for (int i = startingWeekday - 1; i >= 0; i--) calendarDays.add(DateTime(prevMonthLastDay.year, prevMonthLastDay.month, prevMonthLastDay.day - i));
     for (int i = 1; i <= lastDay.day; i++) calendarDays.add(DateTime(initialDate.year, initialDate.month, i));
     final remaining = 42 - calendarDays.length;
     for (int i = 1; i <= remaining; i++) calendarDays.add(DateTime(initialDate.year, initialDate.month + 1, i));
 
+    final today = DateTime.now();
+
     return Column(
       children: [
         _buildCalendarHeader(),
-        _buildWeekdayHeader(),
+        _buildWeekdayHeader(isWeb),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.all(8),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, childAspectRatio: 0.75, mainAxisSpacing: 4, crossAxisSpacing: 4),
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              childAspectRatio: isWeb ? 1.45 : 0.75,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+            ),
             itemCount: 42,
             itemBuilder: (context, index) {
               final day = calendarDays[index];
               final isCurrentMonth = day.month == initialDate.month;
+              final isToday = day.year == today.year && day.month == today.month && day.day == today.day;
               final dayKey = DateFormat('yyyy-MM-dd').format(day);
               final dayTxns = data.dailyTxns[dayKey] ?? [];
+              final hasActivity = dayTxns.isNotEmpty;
 
               double dInc = 0, dExp = 0;
               for (final tx in dayTxns) { if (tx.type == 'income') dInc += tx.amount; else dExp += tx.amount; }
 
               return InkWell(
                 onTap: dayTxns.isEmpty ? null : () => _showDayBreakdown(context, day, dayTxns),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
+                hoverColor: AppColors.primaryColor.withOpacity(0.05),
                 child: Container(
-                  decoration: BoxDecoration(color: isCurrentMonth ? AppColors.surface : AppColors.bgDeep.withOpacity(0.5), borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.border.withOpacity(0.1))),
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: isCurrentMonth
+                        ? (hasActivity ? AppColors.bgElevated.withOpacity(0.55) : AppColors.surface)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isToday
+                          ? AppColors.primaryColor.withOpacity(0.7)
+                          : AppColors.border.withOpacity(isCurrentMonth ? 0.15 : 0.06),
+                      width: isToday ? 1.5 : 1,
+                    ),
+                  ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(height: 4),
-                      Text('${day.day}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: isCurrentMonth ? AppColors.textMain : AppColors.textMuted)),
+                      Container(
+                        width: isWeb ? 22 : 16,
+                        height: isWeb ? 22 : 16,
+                        alignment: Alignment.center,
+                        decoration: isToday
+                            ? const BoxDecoration(color: AppColors.primaryColor, shape: BoxShape.circle)
+                            : null,
+                        child: Text('${day.day}',
+                            style: TextStyle(
+                              fontSize: isWeb ? 12 : 10,
+                              fontWeight: FontWeight.w700,
+                              color: isToday
+                                  ? Colors.white
+                                  : isCurrentMonth ? AppColors.textMain : AppColors.textMuted.withOpacity(0.4),
+                            )),
+                      ),
                       const Spacer(),
-                      if (dInc > 0) _MiniTag(label: '+${Formatters.compactCurrency(dInc)}', color: AppColors.income),
-                      if (dExp > 0) _MiniTag(label: '-${Formatters.compactCurrency(dExp)}', color: AppColors.expense),
-                      const SizedBox(height: 2),
+                      if (dInc > 0) _MiniTag(label: '+${Formatters.compactCurrency(dInc)}', color: AppColors.income, large: isWeb),
+                      if (dInc > 0 && dExp > 0) const SizedBox(height: 2),
+                      if (dExp > 0) _MiniTag(label: '-${Formatters.compactCurrency(dExp)}', color: AppColors.expense, large: isWeb),
                     ],
                   ),
                 ),
@@ -1079,16 +1118,19 @@ class _CalendarReport extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          IconButton(icon: Icon(PhosphorIcons.caretLeft()), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month - 1))),
-          Text(DateFormat('MMMM yyyy').format(initialDate), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-          IconButton(icon: Icon(PhosphorIcons.caretRight()), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month + 1))),
+          IconButton(icon: Icon(PhosphorIcons.caretLeft(), size: 20, color: AppColors.textMuted), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month - 1))),
+          Builder(builder: (context) => Text(DateFormat('MMMM yyyy', Localizations.localeOf(context).toString()).format(initialDate), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.3))),
+          IconButton(icon: Icon(PhosphorIcons.caretRight(), size: 20, color: AppColors.textMuted), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month + 1))),
         ],
       ),
     );
   }
 
-  Widget _buildWeekdayHeader() {
-    return Row(children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => Expanded(child: Center(child: Text(d, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textMuted))))).toList());
+  Widget _buildWeekdayHeader(bool isWeb) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => Expanded(child: Center(child: Text(d.toUpperCase(), style: TextStyle(fontSize: isWeb ? 11 : 10, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: AppColors.textMuted))))).toList()),
+    );
   }
 
   void _showDayBreakdown(BuildContext context, DateTime day, List<Transaction> txns) {
@@ -1115,15 +1157,23 @@ class _CalendarReport extends StatelessWidget {
 class _MiniTag extends StatelessWidget {
   final String label;
   final Color color;
-  const _MiniTag({required this.label, required this.color});
+  final bool large;
+  const _MiniTag({required this.label, required this.color, this.large = false});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-      decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(2)),
-      child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 7, color: color, fontWeight: FontWeight.w900)),
+      padding: EdgeInsets.symmetric(horizontal: large ? 6 : 2, vertical: large ? 2 : 1),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(large ? 6 : 2),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(label, style: TextStyle(fontSize: large ? 11 : 7, color: color, fontWeight: FontWeight.w800)),
+      ),
     );
   }
 }

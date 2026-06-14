@@ -14,6 +14,8 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
+import '../../../core/providers/locale_provider.dart';
+import '../../../core/utils/l10n_ext.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -93,7 +95,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     
     if (image != null) {
       final bytes = await image.readAsBytes();
-      final base64Image = 'data:image/jpeg;base64,\${base64Encode(bytes)}';
+      final base64Image = 'data:image/jpeg;base64,${base64Encode(bytes)}';
       
       setState(() => _photoURL = base64Image);
       await _saveProfileUpdate({'photoURL': base64Image});
@@ -259,7 +261,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w900)),
+        title: Text(context.l10n.settings, style: const TextStyle(fontWeight: FontWeight.w900)),
         backgroundColor: Colors.transparent,
         elevation: 0,
         bottom: TabBar(
@@ -272,10 +274,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
           unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
           tabs: [
-            Tab(text: 'Profile', icon: Icon(PhosphorIcons.user(), size: 20)),
-            Tab(text: 'Preferences', icon: Icon(PhosphorIcons.sliders(), size: 20)),
-            Tab(text: 'Workspace', icon: Icon(PhosphorIcons.users(), size: 20)),
-            Tab(text: 'Categories', icon: Icon(PhosphorIcons.tag(), size: 20)),
+            Tab(text: context.l10n.profile, icon: Icon(PhosphorIcons.user(), size: 20)),
+            Tab(text: context.l10n.preferences, icon: Icon(PhosphorIcons.sliders(), size: 20)),
+            Tab(text: context.l10n.workspace, icon: Icon(PhosphorIcons.users(), size: 20)),
+            Tab(text: context.l10n.categories, icon: Icon(PhosphorIcons.tag(), size: 20)),
           ],
         ),
       ),
@@ -302,7 +304,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 smartAdvisor: _smartAdvisor,
                 apiKeyController: _apiKeyController,
                 onCurrencyChanged: (v) => setState(() => _currency = v!),
-                onLanguageChanged: (v) => setState(() => _language = v!),
+                onLanguageChanged: (v) {
+                  setState(() => _language = v!);
+                  // Apply the new language across the whole app immediately.
+                  ref.read(localeProvider.notifier).setLocale(v!);
+                },
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
                 onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
                 onSave: _saveAllSettings,
@@ -341,11 +347,25 @@ class _ProfileTab extends ConsumerWidget {
     return '${name.substring(0, 2)}***@${parts[1]}';
   }
 
+  ImageProvider? _getProfileImage(String? url) {
+    if (url == null || url.isEmpty || url.contains(r'${')) return null;
+    try {
+      if (url.startsWith('data')) {
+        final data = url.split(',').last;
+        return MemoryImage(base64Decode(data));
+      }
+      return NetworkImage(url);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = auth_api.FirebaseAuth.instance.currentUser;
 
-    return Center(
+    return Align(
+      alignment: Alignment.topCenter,
       child: Container(
         constraints: const BoxConstraints(maxWidth: 1000),
         child: SingleChildScrollView(
@@ -367,12 +387,8 @@ class _ProfileTab extends ConsumerWidget {
                         CircleAvatar(
                           radius: 36,
                           backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-                          backgroundImage: photoURL != null 
-                            ? (photoURL!.startsWith('data') 
-                                ? MemoryImage(base64Decode(photoURL!.split(',').last)) 
-                                : NetworkImage(photoURL!) as ImageProvider)
-                            : null,
-                          child: photoURL == null
+                          backgroundImage: _getProfileImage(photoURL),
+                          child: (photoURL == null || photoURL!.contains(r'${'))
                             ? Text(nameController.text.isNotEmpty ? nameController.text[0].toUpperCase() : 'U',
                                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primaryColor))
                             : null,
@@ -460,7 +476,7 @@ class _ProfileTab extends ConsumerWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                child: const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                child: Text(context.l10n.saveChanges, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               ),
               const SizedBox(height: 24),
               const Text('LEGAL & APP INFO',
@@ -619,7 +635,7 @@ class _ProfileTab extends ConsumerWidget {
                   const SizedBox(height: 4),
                   ...ownedShared.map((ws) => Padding(
                     padding: const EdgeInsets.only(left: 8, bottom: 4),
-                    child: Text('• \${ws.name} (\${ws.members.length - 1} other members)', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                    child: Text('• ${ws.name} (${ws.members.length - 1} other members)', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
                   )),
                   const SizedBox(height: 8),
                   const Text('Action: Remove all members or delete these workspaces in the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
@@ -630,7 +646,7 @@ class _ProfileTab extends ConsumerWidget {
                   const SizedBox(height: 4),
                   ...memberOfOthers.map((ws) => Padding(
                     padding: const EdgeInsets.only(left: 8, bottom: 4),
-                    child: Text('• \${ws.name}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+                    child: Text('• ${ws.name}', style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
                   )),
                   const SizedBox(height: 8),
                   const Text('Action: You must "Leave" these workspaces first from the Workspace tab.', style: TextStyle(color: AppColors.danger, fontSize: 10, fontWeight: FontWeight.bold)),
@@ -742,7 +758,7 @@ class _ProfileTab extends ConsumerWidget {
         } else {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Deletion failed: \${e.toString()}'), backgroundColor: AppColors.danger),
+              SnackBar(content: Text('Deletion failed: ${e.toString()}'), backgroundColor: AppColors.danger),
             );
           }
         }
@@ -822,7 +838,7 @@ class _ProfileTab extends ConsumerWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 4, left: 4),
                     child: Text(
-                      'Ends on: \${DateFormat(\'dd MMM yyyy\').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}',
+                      'Ends on: ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}',
                       style: TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -873,7 +889,8 @@ class _PreferencesTab extends ConsumerWidget {
         final tier = userData['tier'] ?? 'free';
         final isPremium = tier == 'premium' || tier == 'pro';
 
-        return Center(
+        return Align(
+          alignment: Alignment.topCenter,
           child: Container(
             constraints: const BoxConstraints(maxWidth: 800),
             child: SingleChildScrollView(
@@ -884,7 +901,7 @@ class _PreferencesTab extends ConsumerWidget {
                   const Text('Regional & AI', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                   const SizedBox(height: 16),
                   _buildDropdown(
-                    label: 'Primary Currency',
+                    label: context.l10n.currency,
                     value: currency,
                     icon: PhosphorIcons.currencyDollar(),
                     items: AppConstants.currencies.map((c) => DropdownMenuItem(
@@ -895,7 +912,7 @@ class _PreferencesTab extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   _buildDropdown(
-                    label: 'App Language',
+                    label: context.l10n.language,
                     value: language,
                     icon: PhosphorIcons.translate(),
                     items: AppConstants.languages.map((l) => DropdownMenuItem(
@@ -909,7 +926,7 @@ class _PreferencesTab extends ConsumerWidget {
                   const SizedBox(height: 8),
                   if (tier != 'pro')
                     GestureDetector(
-                      onTap: () => context.push('/premium'),
+                      onTap: () => context.push('/subscription'),
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -1454,7 +1471,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         color: canCreate ? Colors.transparent : AppColors.bgDeep.withOpacity(0.5),
       ),
       child: InkWell(
-        onTap: canCreate ? () => _showCreateWorkspaceDialog(context, ref) : () => context.push('/premium'),
+        onTap: canCreate ? () => _showCreateWorkspaceDialog(context, ref) : () => context.push('/subscription'),
         borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1478,7 +1495,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
 
     return ElevatedButton.icon(
       onPressed: isLocked 
-          ? () => context.push('/premium') 
+          ? () => context.push('/subscription')
           : () => _showInviteModal(context, ref, ws.id!, ws.name),
       icon: Icon(isLocked ? PhosphorIcons.lockKey() : PhosphorIcons.userPlus(), size: 14),
       label: Text(
@@ -1816,7 +1833,17 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error: $e')),
-      data: (categories) {
+      data: (allCategories) {
+        // DEDUPLICATION LOGIC
+        final uniqueCategoriesMap = <String, CategoryType>{};
+        for (var c in allCategories) {
+          final key = '${c.transactionType}_${c.name.toLowerCase()}';
+          if (!uniqueCategoriesMap.containsKey(key)) {
+            uniqueCategoriesMap[key] = c;
+          }
+        }
+        final categories = uniqueCategoriesMap.values.toList();
+
         final incomeCats = categories.where((c) => c.transactionType == 'income').toList();
         final expenseCats = categories.where((c) => c.transactionType == 'expense').toList();
         final goalCats = categories.where((c) => c.transactionType == 'goal').toList();

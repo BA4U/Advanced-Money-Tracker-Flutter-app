@@ -89,6 +89,20 @@ class AppTheme {
       ),
       dividerColor: AppColors.border,
       dividerTheme: const DividerThemeData(color: AppColors.border),
+      hoverColor: Colors.white.withOpacity(0.04),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbColor: WidgetStatePropertyAll(AppColors.border.withOpacity(0.7)),
+        radius: const Radius.circular(8),
+        thickness: const WidgetStatePropertyAll(8),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: AppColors.bgElevated,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.border),
+        ),
+        textStyle: const TextStyle(color: AppColors.textMain, fontSize: 12, fontWeight: FontWeight.w600),
+      ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: AppColors.primaryColor,
         foregroundColor: Colors.white,

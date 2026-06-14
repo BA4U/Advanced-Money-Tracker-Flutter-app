@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/payment_service.dart';
@@ -9,21 +8,14 @@ import '../providers/premium_provider.dart';
 import '../models/subscription_tier.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-// ─── Razorpay Payment Page URLs (created in Razorpay Dashboard → Payment Pages)
-// Replace these with your actual URLs after creating the pages
-const _razorpayPageUrls = {
-  'premium': 'https://rzp.io/rzp/REPLACE_WITH_PREMIUM_URL',
-  'pro':     'https://rzp.io/rzp/REPLACE_WITH_PRO_URL',
-};
-
-class PremiumScreen extends ConsumerStatefulWidget {
-  const PremiumScreen({super.key});
+class SubscriptionScreen extends ConsumerStatefulWidget {
+  const SubscriptionScreen({super.key});
 
   @override
-  ConsumerState<PremiumScreen> createState() => _PremiumScreenState();
+  ConsumerState<SubscriptionScreen> createState() => _SubscriptionScreenState();
 }
 
-class _PremiumScreenState extends ConsumerState<PremiumScreen> {
+class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   late PaymentService _paymentService;
   bool _isVerifying = false;
   bool _isYearly = false;
@@ -80,26 +72,10 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     final state = ref.read(premiumProvider);
     if (user == null) return;
 
-    // Free plan — nothing to purchase
     if (tier.price <= 0) return;
 
     final price = _isYearly ? (tier.yearlyPrice ?? (tier.price * 10)) : tier.price;
 
-    if (kIsWeb) {
-      // Mobile-style checkout for Web if JS is available, else fallback
-      // Since we updated payment_service_web to use the same logic as mobile
-      _paymentService.startUpgrade(
-        tierId: tier.id,
-        amount: price,
-        name: user.displayName ?? 'User',
-        email: user.email ?? '',
-        userId: user.uid,
-        keyId: state.razorpayKeyId ?? '',
-      );
-      return;
-    }
-
-    // Mobile (Android/iOS): native Razorpay SDK
     _paymentService.startUpgrade(
       tierId: tier.id,
       amount: price,
@@ -119,132 +95,111 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
     return Stack(
       children: [
         Scaffold(
-      backgroundColor: AppColors.bgDeep,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text('Plans & Pricing', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-        leading: IconButton(
-          icon: const Icon(Icons.close, color: AppColors.textMain),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: state.loading 
-        ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
-        : SingleChildScrollView(
-            padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 20, vertical: 12),
-            child: Column(
-              children: [
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: Colors.orange, size: 12),
-                        const SizedBox(width: 6),
-                        Text(
-                          currentTier?.id == 'pro' ? 'ULTIMATE ACCESS' : 'PREMIUM ACCESS', 
-                          style: TextStyle(color: Colors.orange.shade400, fontWeight: FontWeight.w900, fontSize: 9, letterSpacing: 1)
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  currentTier?.id == 'free' || currentTier == null
-                      ? (isWeb ? 'Choose the plan that fits your growth' : 'Power up your\nfinancial journey')
-                      : 'You are a valued ${currentTier.name} member!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: isWeb ? 32 : 24, fontWeight: FontWeight.w900, color: Colors.white, height: 1.1),
-                ),
-                const SizedBox(height: 24),
-
-                // --- NEW: Monthly/Yearly Toggle ---
-                Center(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border.withOpacity(0.1)),
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _ToggleOption(
-                          label: 'Monthly', 
-                          isActive: !_isYearly, 
-                          onTap: () => setState(() => _isYearly = false),
-                        ),
-                        _ToggleOption(
-                          label: 'Yearly', 
-                          isActive: _isYearly, 
-                          onTap: () => setState(() => _isYearly = true),
-                          hasDiscount: true,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 32),
-                
-                if (state.tiers.isEmpty)
-                  const Center(child: Text('No plans available.', style: TextStyle(color: AppColors.textMuted)))
-                else if (isWeb)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: state.tiers.where((t) {
-                      if (currentTier?.id == 'pro') return t.id == 'pro';
-                      if (currentTier?.id == 'premium') return t.id != 'free';
-                      return true;
-                    }).map((tier) => Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: _PricingCard(
-                          tier: tier, 
-                          onPurchase: () => _startPurchase(tier),
-                          isCurrent: currentTier?.id == tier.id,
-                          isUpgrade: currentTier != null && tier.price > currentTier.price,
-                          isYearly: _isYearly,
-                        ),
-                      ),
-                    )).toList(),
-                  )
-                else
-                  Column(
-                    children: state.tiers.where((t) {
-                      if (currentTier?.id == 'pro') return t.id == 'pro';
-                      if (currentTier?.id == 'premium') return t.id != 'free';
-                      return true;
-                    }).map((tier) => Padding(
-                      padding: const EdgeInsets.only(bottom: 24),
-                      child: _PricingCard(
-                        tier: tier, 
-                        onPurchase: () => _startPurchase(tier),
-                        isCurrent: currentTier?.id == tier.id,
-                        isUpgrade: currentTier != null && tier.price > currentTier.price,
-                        isYearly: _isYearly,
-                      ),
-                    )).toList(),
-                  ),
-                
-                const SizedBox(height: 40),
-                const Text(
-                  'Secure & encrypted payments',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-              ],
+          backgroundColor: AppColors.bgDeep,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            centerTitle: true,
+            title: const Text('Subscription', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+            leading: IconButton(
+              icon: const Icon(Icons.close, color: AppColors.textMain),
+              onPressed: () => Navigator.pop(context),
             ),
           ),
+          body: state.loading 
+            ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
+            : SingleChildScrollView(
+                padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 20, vertical: 12),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    Text(
+                      currentTier?.id == 'free' || currentTier == null
+                          ? (isWeb ? 'Choose the plan that fits your growth' : 'Power up your\nfinancial journey')
+                          : 'You are a valued ${currentTier.name} member!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: isWeb ? 32 : 24, fontWeight: FontWeight.w900, color: Colors.white, height: 1.1),
+                    ),
+                    const SizedBox(height: 32),
+
+                    Center(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                        ),
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _ToggleOption(
+                              label: 'Monthly', 
+                              isActive: !_isYearly, 
+                              onTap: () => setState(() => _isYearly = false),
+                            ),
+                            _ToggleOption(
+                              label: 'Yearly', 
+                              isActive: _isYearly, 
+                              onTap: () => setState(() => _isYearly = true),
+                              hasDiscount: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    
+                    if (state.tiers.isEmpty)
+                      const Center(child: Text('No plans available.', style: TextStyle(color: AppColors.textMuted)))
+                    else if (isWeb)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: state.tiers.where((t) {
+                          if (currentTier?.id == 'pro') return t.id == 'pro';
+                          if (currentTier?.id == 'premium') return t.id != 'free';
+                          return true;
+                        }).map((tier) => Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: _PricingCard(
+                              tier: tier, 
+                              onPurchase: () => _startPurchase(tier),
+                              isCurrent: currentTier?.id == tier.id,
+                              isUpgrade: currentTier != null && tier.price > currentTier.price,
+                              isYearly: _isYearly,
+                            ),
+                          ),
+                        )).toList(),
+                      )
+                    else
+                      Column(
+                        children: state.tiers.where((t) {
+                          if (currentTier?.id == 'pro') return t.id == 'pro';
+                          if (currentTier?.id == 'premium') return t.id != 'free';
+                          return true;
+                        }).map((tier) => Padding(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          child: _PricingCard(
+                            tier: tier, 
+                            onPurchase: () => _startPurchase(tier),
+                            isCurrent: currentTier?.id == tier.id,
+                            isUpgrade: currentTier != null && tier.price > currentTier.price,
+                            isYearly: _isYearly,
+                          ),
+                        )).toList(),
+                      ),
+                    
+                    const SizedBox(height: 40),
+                    const Text(
+                      'Secure & encrypted payments',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
         ),
         if (_isVerifying)
           Container(

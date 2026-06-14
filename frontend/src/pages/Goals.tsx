@@ -62,6 +62,8 @@ function SmartAdviceSection({ goals, userProfile }: { goals: Goal[], userProfile
     </Card>
   );
 }
+
+export function Goals() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { activeWorkspace, isEditor } = useWorkspace();
@@ -265,7 +267,56 @@ function SmartAdviceSection({ goals, userProfile }: { goals: Goal[], userProfile
       ) : (
         <>
           <div className="goals-summary-grid">
-            {/* ... cards ... */}
+            <Card className="goals-summary-card">
+              <div className="goals-summary-head">
+                <div className="goals-summary-icon income">
+                  <Flag size={18} />
+                </div>
+                <span>{t('goals.totalTarget', { defaultValue: 'Total Target' })}</span>
+              </div>
+              <div className="goals-summary-value">
+                {currencySymbol}
+                {totals.totalTarget.toLocaleString()}
+              </div>
+              <div className="goals-summary-sub">
+                {goals.length} goal{goals.length === 1 ? '' : 's'}
+              </div>
+            </Card>
+
+            <Card className="goals-summary-card">
+              <div className="goals-summary-head">
+                <div className="goals-summary-icon savings">
+                  <PiggyBank size={18} />
+                </div>
+                <span>{t('goals.totalSaved', { defaultValue: 'Total Saved' })}</span>
+              </div>
+              <div className="goals-summary-value">
+                {currencySymbol}
+                {totals.totalSaved.toLocaleString()}
+              </div>
+              <div className="goals-progress">
+                <div className="goals-progress-bar">
+                  <div className="goals-progress-fill" style={{ width: `${totals.pct}%` }} />
+                </div>
+                <div className="goals-progress-meta">{Math.round(totals.pct)}%</div>
+              </div>
+            </Card>
+
+            <Card className="goals-summary-card">
+              <div className="goals-summary-head">
+                <div className="goals-summary-icon target">
+                  <Target size={18} />
+                </div>
+                <span>{t('goals.remaining', { defaultValue: 'Remaining' })}</span>
+              </div>
+              <div className="goals-summary-value">
+                {currencySymbol}
+                {totals.remaining.toLocaleString()}
+              </div>
+              <div className="goals-summary-sub">
+                {totals.activeGoals} active, {totals.completedGoals} completed
+              </div>
+            </Card>
           </div>
 
           <SmartAdviceSection goals={goals} userProfile={userProfile} />

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/financial_snapshot_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -99,6 +100,20 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     super.dispose();
   }
 
+  /// Speech locale derived from the app language (works for both
+  /// speech-to-text and text-to-speech).
+  String get _voiceLocale {
+    final lang = Localizations.localeOf(context).languageCode;
+    switch (lang) {
+      case 'hi': return 'hi-IN';
+      case 'es': return 'es-ES';
+      case 'fr': return 'fr-FR';
+      case 'de': return 'de-DE';
+      case 'pt': return 'pt-BR';
+      default: return 'en-IN';
+    }
+  }
+
   Future<void> _speak(String text) async {
     // Basic markdown removal for cleaner speech
     String cleanText = text.replaceAll(RegExp(r'[#*_]'), '');
@@ -113,14 +128,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       );
       if (available) {
         setState(() => _isListening = true);
-        
-        final user = ref.read(currentUserProvider);
-        String localeId = 'en-US';
-        if (user != null) {
-          final doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
-          final lang = doc.data()?['language'] ?? 'en';
-          localeId = lang == 'hi' ? 'hi-IN' : 'en-US';
-        }
+
+        final localeId = _voiceLocale;
 
         _speech.listen(
           onResult: (val) => setState(() {
@@ -138,6 +147,18 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
+  /// Compact financial snapshot, shared with the daily insight feature.
+  Future<String> _buildFinancialSnapshot() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return '';
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+    final config = await ref.read(geminiServiceProvider).getConfig();
+    return ref.read(financialSnapshotServiceProvider).build(
+          workspaceId,
+          recentCount: config.contextTransactionCount,
+        );
+  }
+
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
@@ -151,20 +172,32 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     try {
       final user = ref.read(currentUserProvider);
       if (user == null) return;
-      
-      String contextData = '';
-      final firestore = ref.read(firestoreServiceProvider);
-      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-      final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(20).get();
-      contextData = 'Recent Transactions: ${txs.docs.map((d) => d.data()).toList()}';
 
-      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(user.uid, text, contextData);
+      final contextData = await _buildFinancialSnapshot();
+
+      // Send the last few turns so follow-up questions work.
+      final history = _messages
+          .where((m) => m.text.isNotEmpty)
+          .toList()
+          .reversed
+          .take(6)
+          .toList()
+          .reversed
+          .map((m) => {'role': m.role, 'text': m.text})
+          .toList();
+
+      final lang = Localizations.localeOf(context).languageCode;
+
+      final response = await ref.read(geminiServiceProvider).getFinancialAdvice(
+        user.uid,
+        text,
+        contextData,
+        history: history,
+        languageCode: lang,
+      );
       
-      // Update TTS language based on user preference
-      final userDoc = await firestore.userDoc(user.uid).get();
-      final userData = userDoc.data() as Map<String, dynamic>? ?? {};
-      final lang = userData['language'] ?? 'en';
-      await _tts.setLanguage(lang == 'hi' ? 'hi-IN' : 'en-US');
+      // Speak replies in the app language
+      if (mounted) await _tts.setLanguage(_voiceLocale);
 
       if (mounted) {
         setState(() {
@@ -261,7 +294,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         final progress = (displayCount / limit).clamp(0.0, 1.0);
 
         return GestureDetector(
-          onTap: isPro ? null : () => context.push('/premium'),
+          onTap: isPro ? null : () => context.push('/subscription'),
           child: Container(
             margin: const EdgeInsets.only(right: 12),
             child: Column(

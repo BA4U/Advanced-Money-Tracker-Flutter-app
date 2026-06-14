@@ -146,7 +146,7 @@ class _InviteMemberAction extends ConsumerWidget {
           );
         } else {
           Navigator.pop(context); // Close menu
-          context.push('/premium');
+          context.push('/subscription');
         }
       },
       icon: Icon(canInvite ? PhosphorIcons.userPlus() : PhosphorIcons.crown(), size: 16),

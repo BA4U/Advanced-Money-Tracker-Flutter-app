@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../providers/premium_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/l10n_ext.dart';
 
 class GlowingPremiumButton extends ConsumerStatefulWidget {
   const GlowingPremiumButton({super.key});
@@ -47,7 +48,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
       animation: _glowAnimation,
       builder: (context, child) {
         return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
@@ -65,11 +66,11 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
                   Navigator.pop(context);
                 }
-                context.push('/premium');
+                context.push('/subscription');
               },
               borderRadius: BorderRadius.circular(16),
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: isPremium 
@@ -83,23 +84,28 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 child: Row(
                   children: [
                     Icon(
-                      isPremium ? PhosphorIcons.crown(PhosphorIconsStyle.fill) : PhosphorIcons.crown(), 
-                      color: Colors.white, 
-                      size: 24
+                      isPremium ? PhosphorIcons.crown(PhosphorIconsStyle.fill) : PhosphorIcons.crown(),
+                      color: Colors.white,
+                      size: 22
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(isPremium ? 'Upgrade to Pro' : 'Go Premium', 
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-                          Text(isPremium ? 'Unlock Pro Max features' : 'Unlock AI Coach & more', 
-                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600)),
+                          Text(isPremium ? context.l10n.upgradeToPro : context.l10n.goPremium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: -0.2)),
+                          const SizedBox(height: 2),
+                          Text(isPremium ? context.l10n.unlockProMax : context.l10n.unlockAICoach,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right, color: Colors.white70),
+                    const Icon(Icons.chevron_right, color: Colors.white70, size: 20),
                   ],
                 ),
               ),

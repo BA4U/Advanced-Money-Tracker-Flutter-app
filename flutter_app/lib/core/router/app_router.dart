@@ -96,8 +96,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const SettingsScreen(),
           ),
           GoRoute(
-            path: '/premium',
-            builder: (context, state) => const PremiumScreen(),
+            path: '/subscription',
+            builder: (context, state) => const SubscriptionScreen(),
           ),
           GoRoute(
             path: '/invite',

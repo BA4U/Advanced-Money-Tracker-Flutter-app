@@ -17,6 +17,25 @@ import '../../features/workspace_v2/widgets/notification_panel.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
+import '../utils/l10n_ext.dart';
+
+/// Maps a route to its localized navigation label.
+String navLabelFor(BuildContext context, String? route, String fallback) {
+  final l10n = context.l10n;
+  switch (route) {
+    case '/': return l10n.navDashboard;
+    case '/transactions': return l10n.navTransactions;
+    case '/scheduled': return l10n.navScheduled;
+    case '/goals': return l10n.navGoals;
+    case '/loans': return l10n.navLoans;
+    case '/reports': return l10n.navReports;
+    case '/activity-logs': return l10n.navActivity;
+    case '/ai-coach': return l10n.navAICoach;
+    case '/settings': return l10n.navSettings;
+    case '/notifications': return l10n.notifications;
+    default: return fallback;
+  }
+}
 
 class AppScaffold extends ConsumerStatefulWidget {
   final Widget child;
@@ -194,6 +213,13 @@ class _BottomNav extends ConsumerWidget {
         unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 10),
         items: navItems.map((item) {
           final isAdd = item.label == 'Add';
+          final displayLabel = switch (item.label) {
+            'Home' => context.l10n.home,
+            'Txns' => context.l10n.navTransactions,
+            'Goals' => context.l10n.navGoals,
+            'More' => context.l10n.more,
+            _ => item.label,
+          };
           return BottomNavigationBarItem(
             icon: isAdd 
               ? Container(
@@ -208,7 +234,7 @@ class _BottomNav extends ConsumerWidget {
                   child: Icon(item.icon, size: 24, color: Colors.white),
                 )
               : Icon(item.icon, size: 24),
-            label: isAdd ? '' : item.label,
+            label: isAdd ? '' : displayLabel,
           );
         }).toList(),
       ),
@@ -234,7 +260,7 @@ class _Sidebar extends ConsumerWidget {
     final user = ref.watch(currentUserProvider);
 
     return Container(
-      width: isDrawer ? null : 260,
+      width: isDrawer ? null : 288,
       decoration: BoxDecoration(
         color: AppColors.surface,
         border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border, width: 0.5)),
@@ -278,7 +304,7 @@ class _Sidebar extends ConsumerWidget {
                   final isActive = location == route || (route != '/' && location.startsWith(route));
                   return _NavItem(
                     icon: item.icon,
-                    label: item.label,
+                    label: navLabelFor(context, route, item.label),
                     isActive: isActive,
                     onTap: () {
                       if (isDrawer) Navigator.pop(context);
@@ -287,10 +313,7 @@ class _Sidebar extends ConsumerWidget {
                   );
                 }),
                 const SizedBox(height: 24),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: GlowingPremiumButton(),
-                ),
+                const GlowingPremiumButton(),
                 const SizedBox(height: 40),
               ],
             ),
@@ -308,16 +331,16 @@ class _Sidebar extends ConsumerWidget {
                       context: context,
                       builder: (context) => AlertDialog(
                         backgroundColor: AppColors.surface,
-                        title: const Text('Log Out?', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                        content: const Text('Are you sure you want to log out? You will need to sign in again to access your data.', 
-                          style: TextStyle(color: AppColors.textMuted)),
+                        title: Text(context.l10n.logOutConfirmTitle, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                        content: Text(context.l10n.logOutConfirmBody,
+                          style: const TextStyle(color: AppColors.textMuted)),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                         actions: [
-                          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.l10n.cancel)),
                           TextButton(
-                            onPressed: () => Navigator.pop(context, true), 
+                            onPressed: () => Navigator.pop(context, true),
                             style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                            child: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.bold))
+                            child: Text(context.l10n.logOut, style: const TextStyle(fontWeight: FontWeight.bold))
                           ),
                         ],
                       ),
@@ -329,7 +352,7 @@ class _Sidebar extends ConsumerWidget {
                   },
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
                       color: AppColors.danger.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(10),
@@ -337,9 +360,9 @@ class _Sidebar extends ConsumerWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(PhosphorIcons.signOut(), size: 14, color: AppColors.danger),
-                        const SizedBox(width: 6),
-                        const Text('Log Out', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 12)),
+                        Icon(PhosphorIcons.signOut(), size: 16, color: AppColors.danger),
+                        const SizedBox(width: 8),
+                        Text(context.l10n.logOut, style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 13)),
                       ],
                     ),
                   ),
@@ -361,7 +384,7 @@ class _TopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final route = GoRouterState.of(context).uri.toString();
-    final title = _getTitle(route);
+    final title = _getTitle(context, route);
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
 
@@ -390,11 +413,11 @@ class _TopBar extends ConsumerWidget {
     );
   }
 
-  String _getTitle(String route) {
-    if (route == '/') return 'Dashboard';
+  String _getTitle(BuildContext context, String route) {
+    final base = '/${route.split('/').where((s) => s.isNotEmpty).map((s) => s.split('?').first).join('/')}';
     final name = route.split('/').last.replaceAll('-', ' ').split('?').first;
-    if (name.isEmpty) return 'Dashboard';
-    return name[0].toUpperCase() + name.substring(1);
+    final fallback = name.isEmpty ? 'Dashboard' : name[0].toUpperCase() + name.substring(1);
+    return navLabelFor(context, base == '//' ? '/' : base, fallback);
   }
 }
 
@@ -594,22 +617,34 @@ class _NavItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
-        color: isActive ? AppColors.primaryColor : Colors.transparent,
+        color: isActive ? AppColors.primaryColor.withOpacity(0.12) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
+          hoverColor: AppColors.primaryColor.withOpacity(0.06),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: isActive ? Colors.white : AppColors.textMuted),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 3,
+                  height: 18,
+                  margin: const EdgeInsets.only(right: 11),
+                  decoration: BoxDecoration(
+                    color: isActive ? AppColors.primaryColor : Colors.transparent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Icon(icon, size: 22, color: isActive ? AppColors.primaryColor : AppColors.textMuted),
                 const SizedBox(width: 12),
                 Text(label,
                     style: TextStyle(
-                      fontSize: 13,
-                      color: isActive ? Colors.white : AppColors.textMuted,
+                      fontSize: 15,
+                      color: isActive ? AppColors.textMain : AppColors.textMuted,
                       fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                      letterSpacing: -0.1,
                     )),
               ],
             ),
