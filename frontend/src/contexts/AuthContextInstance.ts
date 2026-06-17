@@ -8,6 +8,7 @@ export interface AuthContextType {
     signUp: (email: string, password: string) => Promise<void>;
     logOut: () => Promise<void>;
     signInWithGoogle: () => Promise<void>;
+    sendVerificationEmail: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
