@@ -70,6 +70,12 @@ class AuthService {
     return _auth.createUserWithEmailAndPassword(email: email, password: password);
   }
 
+  Future<void> sendVerificationEmail() async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('No user logged in');
+    await user.sendEmailVerification();
+  }
+
   Future<void> signOut() async {
     if (!kIsWeb) await _googleSignIn.signOut();
     await _auth.signOut();
@@ -109,7 +115,7 @@ class AuthService {
   Future<void> deleteAccount(WidgetRef ref) async {
     final user = _auth.currentUser;
     if (user == null) return;
-    
+
     final uid = user.uid; // Capture UID before deletion
     final firestore = ref.read(firestoreServiceProvider);
 
@@ -123,7 +129,7 @@ class AuthService {
     try {
       await firestore.deleteUserAccount(uid);
     } catch (e) {
-      // If Firestore cleanup fails after Auth is already deleted, 
+      // If Firestore cleanup fails after Auth is already deleted,
       // we log it, but the user is already successfully signed out/deleted.
       print('Firestore cleanup failed after auth deletion: $e');
     }
