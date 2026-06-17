@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/signup_screen.dart';
+import '../../features/auth/screens/email_verification_screen.dart';
 import '../../features/dashboard/screens/dashboard_screen.dart';
 import '../../features/transactions/screens/transactions_screen.dart';
 import '../../features/goals/screens/goals_screen.dart';
@@ -28,14 +29,21 @@ final routerProvider = Provider<GoRouter>((ref) {
     observers: [analytics.observer],
     redirect: (context, state) {
       final isLoggedIn = authState.value != null;
+      final user = authState.value;
       final isAuthRoute = state.matchedLocation == '/login' ||
-          state.matchedLocation == '/signup';
+          state.matchedLocation == '/signup' ||
+          state.matchedLocation == '/verify-email';
 
       if (!isLoggedIn && !isAuthRoute) {
         return '/login';
       }
       if (isLoggedIn && isAuthRoute) {
+        if (state.matchedLocation == '/verify-email') return null;
         return '/';
+      }
+      if (isLoggedIn && user != null && !user.emailVerified && !user.isAnonymous &&
+          state.matchedLocation != '/verify-email') {
+        return '/verify-email';
       }
       return null;
     },
@@ -47,6 +55,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/signup',
         builder: (context, state) => const SignupScreen(),
+      ),
+      GoRoute(
+        path: '/verify-email',
+        builder: (context, state) => const EmailVerificationScreen(),
       ),
       ShellRoute(
         builder: (context, state, child) => AppScaffold(child: child),

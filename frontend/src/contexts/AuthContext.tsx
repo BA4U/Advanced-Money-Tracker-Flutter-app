@@ -6,12 +6,14 @@ import {
     signOut,
     onAuthStateChanged,
     GoogleAuthProvider,
-    signInWithPopup
+    signInWithPopup,
+    sendEmailVerification
 } from 'firebase/auth';
 import { FirebaseError } from 'firebase/app';
 import type { User } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { AuthContext } from './AuthContextInstance';
+import { createUserProfile } from '../services/firestore';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
@@ -24,6 +26,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         return unsubscribe;
     }, []);
+
+    const authStateReady = (): Promise<void> => {
+        if (user !== null) return Promise.resolve();
+        return new Promise((resolve) => {
+            const unsubscribe = onAuthStateChanged(auth, () => {
+                unsubscribe();
+                resolve();
+            });
+        });
+    };
 
     const signIn = async (email: string, pass: string) => {
         try {
@@ -43,7 +55,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const signUp = async (email: string, pass: string) => {
         try {
             console.log('[Auth] Attempting sign up with email:', email);
-            await createUserWithEmailAndPassword(auth, email, pass);
+            const credential = await createUserWithEmailAndPassword(auth, email, pass);
+
+            await createUserProfile(credential.user.uid, credential.user.email || email);
+
+            await sendEmailVerification(credential.user);
+            console.log('[Auth] Verification email sent');
+
+            await authStateReady();
             console.log('[Auth] Sign up successful');
         } catch (error: unknown) {
             if (error instanceof FirebaseError) {
@@ -53,6 +72,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
             throw error;
         }
+    };
+
+    const sendVerificationEmailFn = async () => {
+        const currentUser = auth.currentUser;
+        if (!currentUser) throw new Error('No user logged in');
+        await sendEmailVerification(currentUser);
     };
 
     const logOut = async () => {
@@ -87,8 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, signIn, signUp, logOut, signInWithGoogle }}>
-            {!loading && children}
+        <AuthContext.Provider value={{ user, loading, signIn, signUp, logOut, signInWithGoogle, sendVerificationEmail: sendVerificationEmailFn }}>
+            {children}
         </AuthContext.Provider>
     );
 }
