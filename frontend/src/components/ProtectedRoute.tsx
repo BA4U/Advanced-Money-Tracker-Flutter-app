@@ -25,5 +25,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
 
+    if (!user.emailVerified && !user.isAnonymous) {
+        return <Navigate to="/verify-email" replace />;
+    }
+
     return <>{children}</>;
 }
