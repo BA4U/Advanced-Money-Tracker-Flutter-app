@@ -211,9 +211,9 @@ export function Signup() {
 
                     <p className="legal-notice">
                         By signing up, you agree to our{' '}
-                        <a href="https://advanced-money-tracker-website.vercel.app/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+                        <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
                         {' '}and{' '}
-                        <a href="https://advanced-money-tracker-website.vercel.app/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+                        <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
                     </p>
 
                     <Button
