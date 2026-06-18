@@ -132,7 +132,27 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       obscureText: !_confirmVisible,
                       validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
+                    const Text.rich(
+                      TextSpan(
+                        text: 'By signing up, you agree to our ',
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                        children: [
+                          TextSpan(
+                            text: 'Terms of Service',
+                            style: TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                          ),
+                          TextSpan(text: ' and '),
+                          TextSpan(
+                            text: 'Privacy Policy',
+                            style: TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                          ),
+                          TextSpan(text: '.'),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       height: 48,

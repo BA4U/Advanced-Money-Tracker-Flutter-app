@@ -149,3 +149,21 @@
     position: absolute;
     left: 4px;
 }
+
+/* Legal notice on signup */
+.legal-notice {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    text-align: center;
+    line-height: 1.5;
+    margin: 0;
+}
+
+.legal-notice a {
+    color: var(--color-primary);
+    text-decoration: none;
+}
+
+.legal-notice a:hover {
+    text-decoration: underline;
+}
