@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/validators.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
@@ -20,6 +21,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   final _confirmController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _loading = false;
+  bool _passwordVisible = false;
+  bool _confirmVisible = false;
 
   @override
   void dispose() {
@@ -40,6 +43,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(authServiceProvider).sendVerificationEmail();
+      }
+      if (mounted) {
+        context.pushReplacement('/verify-email');
       }
     } catch (e) {
       if (mounted) {
@@ -79,7 +86,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     const Text('Create Account',
                       style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                     const SizedBox(height: 8),
-                    const Text('Start tracking your finances',
+                    const Text('Start your journey to financial freedom',
                       style: TextStyle(color: AppColors.textMuted)),
                     const SizedBox(height: 48),
                     TextFormField(
@@ -91,53 +98,78 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         prefixIcon: Icon(PhosphorIcons.envelope()),
                       ),
                       keyboardType: TextInputType.emailAddress,
-                      validator: (v) {
-                        if (v == null || v.isEmpty) return 'Email is required';
-                        if (!v.contains('@')) return 'Enter a valid email';
-                        return null;
-                      },
+                      validator: Validators.email,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordController,
-                      maxLength: 32,
+                      maxLength: 128,
                       decoration: InputDecoration(
                         labelText: 'Password',
                         counterText: "",
                         prefixIcon: Icon(PhosphorIcons.lock()),
+                        suffixIcon: IconButton(
+                          icon: Icon(_passwordVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
+                          onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
+                        ),
                       ),
-                      obscureText: true,
-                      validator: (v) {
-                        if (v == null || v.isEmpty) return 'Password is required';
-                        if (v.length < 6) return 'Password must be at least 6 characters';
-                        return null;
-                      },
+                      obscureText: !_passwordVisible,
+                      validator: Validators.password,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _confirmController,
-                      maxLength: 32,
+                      maxLength: 128,
                       decoration: InputDecoration(
                         labelText: 'Confirm Password',
                         counterText: "",
                         prefixIcon: Icon(PhosphorIcons.lock()),
+                        suffixIcon: IconButton(
+                          icon: Icon(_confirmVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
+                          onPressed: () => setState(() => _confirmVisible = !_confirmVisible),
+                        ),
                       ),
-                      obscureText: true,
-                      validator: (v) {
-                        if (v != _passwordController.text) return 'Passwords do not match';
-                        return null;
-                      },
+                      obscureText: !_confirmVisible,
+                      validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
-                    const SizedBox(height: 24),
-                    ElevatedButton(
-                      onPressed: _loading ? null : _signup,
-                      child: _loading
+                    const SizedBox(height: 12),
+                    const Text.rich(
+                      TextSpan(
+                        text: 'By signing up, you agree to our ',
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                        children: [
+                          TextSpan(
+                            text: 'Terms of Service',
+                            style: TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                          ),
+                          TextSpan(text: ' and '),
+                          TextSpan(
+                            text: 'Privacy Policy',
+                            style: TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                          ),
+                          TextSpan(text: '.'),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: _loading ? null : _signup,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryColor,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        child: _loading
                           ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Sign Up'),
+                          : const Text('Sign Up', style: TextStyle(fontSize: 16, color: Colors.white)),
+                      ),
                     ),
                     const SizedBox(height: 24),
                     TextButton(
-                      onPressed: () => context.push('/login'),
+                      onPressed: () => context.pushReplacement('/login'),
                       child: const Text('Already have an account? Log In',
                         style: TextStyle(color: AppColors.primaryColor)),
                     ),

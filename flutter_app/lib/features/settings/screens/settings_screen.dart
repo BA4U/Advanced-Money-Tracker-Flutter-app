@@ -504,6 +504,13 @@ class _ProfileTab extends ConsumerWidget {
                       url: 'https://advanced-money-tracker-website.vercel.app/terms/',
                     ),
                     const Divider(height: 1, indent: 56),
+                    _buildLegalTile(
+                      context,
+                      title: 'Data Safety',
+                      icon: PhosphorIcons.shieldStar(),
+                      url: 'https://advanced-money-tracker-website.vercel.app/data-safety/',
+                    ),
+                    const Divider(height: 1, indent: 56),
                     ListTile(
                       leading: Icon(PhosphorIcons.info(), color: AppColors.textMuted),
                       title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
