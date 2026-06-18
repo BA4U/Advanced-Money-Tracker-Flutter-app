@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Advanced Money Tracker</string>
-    <string name="privacy_policy_url">https://advanced-money-tracker-website.vercel.app/privacy/</string>
-    <string name="terms_of_service_url">https://advanced-money-tracker-website.vercel.app/terms/</string>
+    <string name="privacy_policy_url">https://www.advancedmoneytracker.com/privacy/</string>
+    <string name="terms_of_service_url">https://www.advancedmoneytracker.com/terms/</string>
 </resources>
