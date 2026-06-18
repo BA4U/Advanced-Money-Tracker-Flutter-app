@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
@@ -133,21 +135,25 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
                     const SizedBox(height: 12),
-                    const Text.rich(
+                    Text.rich(
                       TextSpan(
                         text: 'By signing up, you agree to our ',
-                        style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
                         children: [
                           TextSpan(
                             text: 'Terms of Service',
-                            style: TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
                           ),
-                          TextSpan(text: ' and '),
+                          const TextSpan(text: ' and '),
                           TextSpan(
                             text: 'Privacy Policy',
-                            style: TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
                           ),
-                          TextSpan(text: '.'),
+                          const TextSpan(text: '.'),
                         ],
                       ),
                       textAlign: TextAlign.center,
