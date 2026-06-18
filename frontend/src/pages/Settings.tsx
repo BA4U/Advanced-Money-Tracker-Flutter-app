@@ -1005,13 +1005,13 @@ export function Settings() {
                         <div><h2>Legal & App Info</h2></div>
                     </div>
                     <div className="flex flex-col gap-0">
-                        <a href="https://advanced-money-tracker-website.vercel.app/privacy/" target="_blank" rel="noopener noreferrer" className="legal-link">
+                        <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer" className="legal-link">
                             <Shield size={16} /> Privacy Policy
                         </a>
-                        <a href="https://advanced-money-tracker-website.vercel.app/terms/" target="_blank" rel="noopener noreferrer" className="legal-link">
+                        <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer" className="legal-link">
                             <FileText size={16} /> Terms of Service
                         </a>
-                        <a href="https://advanced-money-tracker-website.vercel.app/data-safety/" target="_blank" rel="noopener noreferrer" className="legal-link">
+                        <a href="https://www.advancedmoneytracker.com/data-safety/" target="_blank" rel="noopener noreferrer" className="legal-link">
                             <Shield size={16} /> Data Safety
                         </a>
                     </div>
