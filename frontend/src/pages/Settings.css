@@ -2200,6 +2200,28 @@
     margin-top: 0.5rem;
 }
 
+/* Legal Links */
+.legal-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 0;
+    color: var(--color-text-muted);
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 500;
+    border-bottom: 1px solid var(--color-border-subtle, rgba(255, 255, 255, 0.05));
+    transition: color 0.2s;
+}
+
+.legal-link:last-child {
+    border-bottom: none;
+}
+
+.legal-link:hover {
+    color: var(--color-primary);
+}
+
 /* Hidden File Input */
 .hidden-file-input {
     display: none;

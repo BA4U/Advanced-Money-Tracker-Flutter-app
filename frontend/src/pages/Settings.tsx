@@ -26,7 +26,7 @@ import {
     Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown,
     Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag,
     X, RefreshCw, XCircle, User, Settings as SettingsIcon,
-    Users, Layers, Lock, Camera, LogOut
+    Users, Layers, Lock, Camera, LogOut, FileText
 } from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
@@ -995,6 +995,27 @@ export function Settings() {
                         </Card>
                     </div>
                 )}
+            </div>
+
+            {/* LEGAL */}
+            <div className="settings-panel" style={{ marginTop: '1rem' }}>
+                <Card className="settings-card">
+                    <div className="card-icon-header">
+                        <div className="icon-circle"><Shield size={22} /></div>
+                        <div><h2>Legal & App Info</h2></div>
+                    </div>
+                    <div className="flex flex-col gap-0">
+                        <a href="https://advanced-money-tracker-website.vercel.app/privacy/" target="_blank" rel="noopener noreferrer" className="legal-link">
+                            <Shield size={16} /> Privacy Policy
+                        </a>
+                        <a href="https://advanced-money-tracker-website.vercel.app/terms/" target="_blank" rel="noopener noreferrer" className="legal-link">
+                            <FileText size={16} /> Terms of Service
+                        </a>
+                        <a href="https://advanced-money-tracker-website.vercel.app/data-safety/" target="_blank" rel="noopener noreferrer" className="legal-link">
+                            <Shield size={16} /> Data Safety
+                        </a>
+                    </div>
+                </Card>
             </div>
 
             {/* MODALS */}
