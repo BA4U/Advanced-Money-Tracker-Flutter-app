@@ -95,17 +95,17 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           await saveFuture;
         }
         
-        // Trigger Free Marketing Rules Logic (non-blocking)
-        firestore.processMarketingRules(
-          user.uid, 
-          txn.toMap(), 
+        // Evaluate backend-driven notification rules (non-blocking)
+        firestore.evaluateNotificationRules(
+          user.uid,
+          txn.toMap(),
           (title, body) {
             ref.read(localNotificationServiceProvider).showNotification(
               id: DateTime.now().millisecondsSinceEpoch.hashCode,
               title: title,
               body: body,
             );
-          }
+          },
         );
 
         await firestore.recordLog(
