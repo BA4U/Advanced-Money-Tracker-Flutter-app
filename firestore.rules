@@ -22,6 +22,11 @@ service cloud.firestore {
     // --- Users Collection ---
     match /users/{userId} {
       allow read, write: if isOwner(userId);
+
+      // AI Coach chat history — 30-day rolling window, owner-only
+      match /ai_chats/{chatId} {
+        allow read, write, delete: if isOwner(userId);
+      }
     }
 
     // --- Workspaces Collection ---
