@@ -19,6 +19,22 @@ service cloud.firestore {
          get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid);
     }
 
+    // --- System Config — read-only for any signed-in user ---
+    // AI keys and remote config are intentionally client-readable (acknowledged trade-off).
+    // Write access is admin-only via Firebase console / Admin SDK.
+    match /system_config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // --- Notification Rules — read-only for signed-in users ---
+    // Edit titles, bodies, triggers in Firebase console; app picks them up live.
+    // Write blocked on client — use Firebase console or Admin SDK only.
+    match /notification_rules/{ruleId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // --- Users Collection ---
     match /users/{userId} {
       allow read, write: if isOwner(userId);
@@ -26,6 +42,13 @@ service cloud.firestore {
       // AI Coach chat history — 30-day rolling window, owner-only
       match /ai_chats/{chatId} {
         allow read, write, delete: if isOwner(userId);
+      }
+
+      // Pending push — Firebase Functions (Admin SDK) write here to deliver
+      // targeted notifications. Client can read and delete own docs, never write.
+      match /pending_push/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if false;
       }
     }
 
@@ -83,6 +106,30 @@ service cloud.firestore {
       allow read: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
       allow create: if isSignedIn() && isWorkspaceMember(request.resource.data.workspaceId);
       allow delete: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
+    }
+
+    // --- Global Config & Data ---
+
+    // System settings, AI keys, payment config
+    match /system_config/{doc} {
+      allow read: if isSignedIn();
+    }
+
+    // Marketing & Notification rules
+    match /notification_configs/{doc} {
+      allow read: if isSignedIn();
+    }
+
+    // Subscription plans
+    match /subscription_tiers/{doc} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn(); // Temporary for seeding
+    }
+
+    // Individual payment records
+    match /payments/{id} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
     }
   }
 }
