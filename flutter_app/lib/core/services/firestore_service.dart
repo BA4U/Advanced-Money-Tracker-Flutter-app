@@ -484,9 +484,12 @@ class FirestoreService {
         }
 
         // RULE: Savings Milestone
+        // Guard: only fire once per threshold level — store notified milestones
+        // on the user doc so duplicate calls (from multiple tx screens) never
+        // re-send the same notification.
         if (doc.id == 'savings_milestone' && txData['type'] == 'income') {
           final threshold = (data['threshold'] as num?)?.toDouble() ?? 50000.0;
-          
+
           final allTx = await userTransactions(userId).get();
           double totalBalance = 0;
           for (var t in allTx.docs) {
@@ -496,8 +499,20 @@ class FirestoreService {
           }
 
           if (totalBalance >= threshold) {
-            message = message.replaceAll('{{amount}}', totalBalance.toStringAsFixed(0));
-            showNotification("Goal Achieved! 🏆", message);
+            // Determine which milestone band we're in (e.g. 50k, 100k, 150k…)
+            // so the notification fires once per band, not once per transaction.
+            final milestoneLevel = (totalBalance / threshold).floor() * threshold.toInt();
+            final milestoneKey = 'milestone_$milestoneLevel';
+
+            final notified = List<String>.from(userData?['notifiedMilestones'] ?? []);
+            if (!notified.contains(milestoneKey)) {
+              message = message.replaceAll('{{amount}}', totalBalance.toStringAsFixed(0));
+              showNotification("Savings Milestone 🎉", message);
+              // Record this milestone so it never fires again
+              await userDoc(userId).update({
+                'notifiedMilestones': FieldValue.arrayUnion([milestoneKey]),
+              });
+            }
           }
         }
       }
