@@ -156,24 +156,41 @@ class GeminiService {
       Object? lastError;
       for (int i = 0; i < globalKeys.length; i++) {
         int currentIndex = (startIndex + i) % globalKeys.length;
-        try {
-          final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
-          final result = await task(model);
+        
+        // --- RETRY LOGIC FOR TRANSIENT ERRORS (503) ---
+        int retryCount = 0;
+        const maxRetries = 2;
+        
+        while (retryCount <= maxRetries) {
+          try {
+            final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
+            final result = await task(model);
 
-          if (countUsage) {
-            await _db.collection('users').doc(userId).update({
-              'aiUsageCount': currentUsage + 1,
-              'lastAiUsageDate': today,
-            });
+            if (countUsage) {
+              await _db.collection('users').doc(userId).update({
+                'aiUsageCount': currentUsage + 1,
+                'lastAiUsageDate': today,
+              });
+            }
+
+            return result;
+          } catch (e) {
+            lastError = e;
+            final msg = e.toString();
+            
+            // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
+            if (msg.contains('503') || msg.contains('500')) {
+              retryCount++;
+              if (retryCount <= maxRetries) {
+                await Future.delayed(Duration(milliseconds: 500 * retryCount));
+                continue;
+              }
+            }
+            
+            // Rotate on rate limits and quota issues; surface other errors.
+            if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
+            rethrow;
           }
-
-          return result;
-        } catch (e) {
-          lastError = e;
-          // Rotate on rate limits and quota issues; surface other errors.
-          final msg = e.toString();
-          if (msg.contains('429') || msg.toLowerCase().contains('quota')) continue;
-          rethrow;
         }
       }
       throw Exception('All internal AI channels busy. Try again later. ($lastError)');
@@ -296,6 +313,12 @@ Rules:
 3. Assign a logical category.
 4. Create a clean note/title in English.
 5. If no amount is found or input is unclear, return status: "error".
+
+Examples:
+- "Spent 200 on pizza" -> {"amount": 200, "category": "Food", "type": "expense", "note": "Pizza", "status": "success"}
+- "Salary received 50000" -> {"amount": 50000, "category": "Salary", "type": "income", "note": "Monthly Salary", "status": "success"}
+- "Paid rent 1500" -> {"amount": 1500, "category": "Rent", "type": "expense", "note": "House Rent", "status": "success"}
+- "Got 500 from freelance work" -> {"amount": 500, "category": "Freelance", "type": "income", "note": "Freelance payment", "status": "success"}
 
 Return ONLY valid JSON:
 {
