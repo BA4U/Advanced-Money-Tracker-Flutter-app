@@ -40,6 +40,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _initTts();
     _loadUserPreferences();
     _generateDynamicSuggestions();
+    _loadChatHistory();
   }
 
   Future<void> _loadUserPreferences() async {
@@ -85,6 +86,79 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         _dynamicSuggestions.add('How do I start tracking my expenses?');
       }
     });
+  }
+
+  // ── Chat History (30-day persistence) ──────────────────────────────────
+
+  /// Loads the last 30 days of messages from Firestore and cleans up older ones.
+  Future<void> _loadChatHistory() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('ai_chats')
+          .where('timestamp', isGreaterThan: Timestamp.fromDate(cutoff))
+          .orderBy('timestamp', descending: false)
+          .limit(200)
+          .get();
+
+      if (!mounted) return;
+      if (snapshot.docs.isNotEmpty) {
+        setState(() {
+          _messages.addAll(snapshot.docs.map((doc) {
+            final data = doc.data();
+            return _ChatMessage(
+              role: data['role'] as String? ?? 'user',
+              text: data['text'] as String? ?? '',
+            );
+          }).where((m) => m.text.isNotEmpty));
+        });
+        _scrollToBottom();
+      }
+    } catch (_) {}
+
+    // Clean up messages older than 30 days in the background
+    _cleanupOldMessages(user.uid, cutoff);
+  }
+
+  /// Saves a single message to Firestore.
+  Future<void> _saveMessage(String userId, String role, String text) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('ai_chats')
+          .add({
+        'role': role,
+        'text': text,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  /// Batch-deletes messages older than 30 days (max 50 per run, non-blocking).
+  void _cleanupOldMessages(String userId, DateTime cutoff) async {
+    try {
+      final old = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('ai_chats')
+          .where('timestamp', isLessThan: Timestamp.fromDate(cutoff))
+          .limit(50)
+          .get();
+
+      if (old.docs.isEmpty) return;
+      final batch = FirebaseFirestore.instance.batch();
+      for (final doc in old.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    } catch (_) {}
   }
 
   void _initTts() async {
@@ -173,6 +247,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       final user = ref.read(currentUserProvider);
       if (user == null) return;
 
+      // Persist user message
+      _saveMessage(user.uid, 'user', text);
+
       final contextData = await _buildFinancialSnapshot();
 
       // Send the last few turns so follow-up questions work.
@@ -204,6 +281,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _messages.add(_ChatMessage(role: 'assistant', text: response));
           _loading = false;
         });
+        // Persist assistant reply
+        _saveMessage(user.uid, 'assistant', response);
         if (_isTtsEnabled) {
           _speak(response); // Only say the response if enabled
         }
