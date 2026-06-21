@@ -392,132 +392,228 @@ class FirestoreService {
     await userDoc(uid).update(updates);
   }
 
-  // --- MARKETING NOTIFICATION LOGIC (SPARK PLAN FRIENDLY) ---
+  // ── Backend-Driven Notification System ───────────────────────────────────
+  //
+  // All rules live in Firestore at  notification_rules/{ruleId}
+  // Edit titles, bodies, thresholds, and on/off switches in Firebase console
+  // — no app update needed.
+  //
+  // Rule schema (every field is optional; shown with defaults):
+  //
+  //   isActive      bool   true          — flip false to silence a rule instantly
+  //   title         string ""            — notification title  ({{name}} supported)
+  //   body          string ""            — body text
+  //                                         {{name}} {{amount}} {{count}} supported
+  //   trigger       map
+  //     .type       string "balance_gte" — balance_gte | tx_count_eq | tx_count_gte
+  //                                         scheduled_daily | scheduled_inactivity
+  //                                         manual (Firebase Functions only)
+  //     .value      number 50000         — threshold for balance/count triggers
+  //     .txType     string "any"         — income | expense | any
+  //   targetTier    list   ["all"]       — ["free"] ["premium"] ["pro"] ["all"]
+  //   dedupeKey     string ""            — stored in user.notifiedMilestones;
+  //                                         empty = fire every time (no dedup)
+  //                                         supports {{level}} and {{band}}
+  //
+  // Firebase Functions integration (future):
+  //   Write to  users/{uid}/pending_push/{anyDocId}:
+  //     { "title": "...", "body": "...", "createdAt": serverTimestamp,
+  //       "expiresAt": <optional Timestamp> }
+  //   The app's pending_push listener picks it up, shows it, and deletes it.
+  //   The Firestore rule blocks client writes to pending_push — only Admin SDK.
 
-  Future<void> initializeNotificationConfigs() async {
-    final configRef = _db.collection('notification_configs');
-    
-    // Use a batch to initialize all if they don't exist
+  /// Seeds notification_rules with app defaults on first run.
+  /// Existing docs are never overwritten — admin edits in Firebase console persist.
+  Future<void> _seedNotificationRules() async {
+    final rulesRef = _db.collection('notification_rules');
     final batch = _db.batch();
-    
-    final configs = {
-      'budget_alert': {
+    bool hasWrites = false;
+
+    final defaults = <String, Map<String, dynamic>>{
+      'engagement_master': {
         'isActive': true,
-        'message': "Hey {{name}}, you are about to overspend in {{category}}. Please purchase our plan so that you can stay on track!",
+        'title': '',
+        'body': '',
+        'trigger': {'type': 'master_control'},
+        'targetTier': ['all'],
+        'dedupeKey': '',
       },
       'savings_milestone': {
         'isActive': true,
-        'threshold': 50000,
-        'message': "Hey {{name}}, you achieved a great total balance of ₹{{amount}}! Now, for next month, would you actually want to achieve your goals? Purchase this plan.",
+        'title': 'Savings Milestone 🎉',
+        'body': "Hey {{name}}, your balance crossed ₹{{amount}}! Great job, keep saving.",
+        'trigger': {'type': 'balance_gte', 'value': 50000, 'txType': 'income'},
+        'targetTier': ['free'],
+        'dedupeKey': 'milestone_{{level}}',
       },
       'conversion_pitch': {
         'isActive': true,
-        'threshold': 5,
-        'message': "Hey {{name}}, you've logged {{count}} transactions! 🚀 Our Premium users save 20% more on average by using AI insights. Ready to level up?",
-      },
-      'engagement_config': {
-        'isActive': true,
-        'message': "Master control for all background background activities.",
+        'title': 'Upgrade Unlock 🔓',
+        'body': "Hey {{name}}, you've logged {{count}} transactions! Premium users save 20% more with AI insights.",
+        'trigger': {'type': 'tx_count_eq', 'value': 5, 'txType': 'any'},
+        'targetTier': ['free'],
+        'dedupeKey': 'conversion_5tx',
       },
       'daily_motivation': {
         'isActive': true,
-        'message': "Good morning {{name}}! Ready to take one step closer to your financial freedom today? ☀️",
+        'title': 'Morning Motivation ☀️',
+        'body': 'Good morning {{name}}! Ready to take one step closer to your financial freedom today? ☀️',
+        'trigger': {'type': 'scheduled_daily', 'hour': 9},
+        'targetTier': ['all'],
+        'dedupeKey': '',
       },
-      'report_reminder': {
+      'we_miss_you': {
         'isActive': true,
-        'message': "Happy Sunday {{name}}! 📊 Your weekly financial summary is ready. Check your trends to plan a better week ahead!",
-      }
+        'title': 'We Miss You! 👋',
+        'body': "It's been 2 days since your last entry. Log your expenses to keep your reports accurate!",
+        'trigger': {'type': 'scheduled_inactivity', 'hours': 48},
+        'targetTier': ['all'],
+        'dedupeKey': '',
+      },
     };
 
-    for (var entry in configs.entries) {
-      final doc = await configRef.doc(entry.key).get();
+    for (final entry in defaults.entries) {
+      final doc = await rulesRef.doc(entry.key).get();
       if (!doc.exists) {
-        batch.set(configRef.doc(entry.key), {
+        batch.set(rulesRef.doc(entry.key), {
           ...entry.value,
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        hasWrites = true;
       }
     }
-    
-    await batch.commit();
+    if (hasWrites) await batch.commit();
   }
 
-  Future<void> processMarketingRules(String userId, Map<String, dynamic> txData, Function(String title, String body) showNotification) async {
+  /// Evaluates all active notification_rules against the current transaction context.
+  /// No rule names are hardcoded — all logic is driven by trigger.type from Firestore.
+  Future<void> evaluateNotificationRules(
+    String userId,
+    Map<String, dynamic> txData,
+    Function(String title, String body) showNotification,
+  ) async {
     try {
-      debugPrint('[Marketing] Processing rules for user: $userId');
-      // 1. Ensure configs exist (Auto-Setup)
-      await initializeNotificationConfigs();
+      debugPrint('[Notifications] Evaluating rules for user: $userId');
 
-      // 2. Get User Info for Name
-      final userSnapshot = await userDoc(userId).get();
-      final userData = userSnapshot.data();
-      final userName = userData?['displayName'] ?? 'there';
-      final isPremium = userData?['tier'] != 'free';
+      // Seed defaults on first run (no-op if already seeded)
+      await _seedNotificationRules();
 
-      if (isPremium) {
-        debugPrint('[Marketing] User is already premium. Skipping marketing rules.');
+      // Master on/off switch
+      final masterDoc = await _db.collection('notification_rules').doc('engagement_master').get();
+      if (masterDoc.exists && masterDoc.data()?['isActive'] == false) {
+        debugPrint('[Notifications] Master switch OFF — skipping.');
         return;
       }
 
-      // 3. Get Rules
-      final configs = await _db.collection('notification_configs').get();
-      
-      for (var doc in configs.docs) {
-        final data = doc.data();
-        if (data['isActive'] != true) continue;
+      // User data
+      final userSnapshot = await userDoc(userId).get();
+      final userData = userSnapshot.data() ?? {};
+      final userName = userData['displayName'] as String? ?? 'there';
+      final userTier = userData['tier'] as String? ?? 'free';
+      final notified = List<String>.from(userData['notifiedMilestones'] ?? []);
 
-        String message = data['message'] ?? '';
-        message = message.replaceAll('{{name}}', userName);
+      // Cache tx docs — multiple rules may need them
+      List<QueryDocumentSnapshot>? cachedTxDocs;
+      Future<List<QueryDocumentSnapshot>> getTxDocs() async {
+        cachedTxDocs ??= (await userTransactions(userId).get()).docs;
+        return cachedTxDocs!;
+      }
 
-        // ... (keep budget_alert and savings_milestone logic)
-        
-        // RULE: Conversion Pitch (Usage-based)
-        if (doc.id == 'conversion_pitch') {
-          final allTx = await userTransactions(userId).get();
-          final count = allTx.docs.length;
-          final threshold = data['threshold'] ?? 5;
+      final rulesSnapshot = await _db.collection('notification_rules').get();
 
-          if (count == threshold) {
-            message = message.replaceAll('{{count}}', count.toString());
-            showNotification("Upgrade Unlock 🔓", message);
-          }
-        }
+      for (final ruleDoc in rulesSnapshot.docs) {
+        final rule = ruleDoc.data();
+        final ruleId = ruleDoc.id;
 
-        // RULE: Savings Milestone
-        // Guard: only fire once per threshold level — store notified milestones
-        // on the user doc so duplicate calls (from multiple tx screens) never
-        // re-send the same notification.
-        if (doc.id == 'savings_milestone' && txData['type'] == 'income') {
-          final threshold = (data['threshold'] as num?)?.toDouble() ?? 50000.0;
+        if (ruleId == 'engagement_master') continue;
+        if (rule['isActive'] != true) continue;
 
-          final allTx = await userTransactions(userId).get();
-          double totalBalance = 0;
-          for (var t in allTx.docs) {
+        // Tier check
+        final targetTier = List<String>.from(rule['targetTier'] ?? ['all']);
+        if (!targetTier.contains('all') && !targetTier.contains(userTier)) continue;
+
+        final trigger = (rule['trigger'] as Map<String, dynamic>?) ?? {};
+        final triggerType = trigger['type'] as String? ?? '';
+        final txType = trigger['txType'] as String? ?? 'any';
+
+        if (txType != 'any' && txData['type'] != txType) continue;
+
+        String title = rule['title'] as String? ?? '';
+        String body = rule['body'] as String? ?? '';
+        body = body.replaceAll('{{name}}', userName);
+        title = title.replaceAll('{{name}}', userName);
+
+        final dedupeTemplate = rule['dedupeKey'] as String? ?? '';
+
+        // ── balance >= threshold ─────────────────────────────────────────
+        if (triggerType == 'balance_gte') {
+          final threshold = (trigger['value'] as num?)?.toDouble() ?? 50000.0;
+
+          final txDocs = await getTxDocs();
+          double balance = 0;
+          for (final t in txDocs) {
             final d = t.data() as Map<String, dynamic>;
             final amt = (d['amount'] as num?)?.toDouble() ?? 0.0;
-            totalBalance += (d['type'] == 'income' ? amt : -amt);
+            balance += (d['type'] == 'income' ? amt : -amt);
           }
 
-          if (totalBalance >= threshold) {
-            // Determine which milestone band we're in (e.g. 50k, 100k, 150k…)
-            // so the notification fires once per band, not once per transaction.
-            final milestoneLevel = (totalBalance / threshold).floor() * threshold.toInt();
-            final milestoneKey = 'milestone_$milestoneLevel';
+          if (balance >= threshold) {
+            final level = ((balance / threshold).floor() * threshold).toInt();
+            final dedupeKey = dedupeTemplate.replaceAll('{{level}}', level.toString());
 
-            final notified = List<String>.from(userData?['notifiedMilestones'] ?? []);
-            if (!notified.contains(milestoneKey)) {
-              message = message.replaceAll('{{amount}}', totalBalance.toStringAsFixed(0));
-              showNotification("Savings Milestone 🎉", message);
-              // Record this milestone so it never fires again
-              await userDoc(userId).update({
-                'notifiedMilestones': FieldValue.arrayUnion([milestoneKey]),
-              });
+            if (dedupeKey.isNotEmpty && notified.contains(dedupeKey)) continue;
+
+            body = body.replaceAll('{{amount}}', balance.toStringAsFixed(0));
+            showNotification(title, body);
+
+            if (dedupeKey.isNotEmpty) {
+              await userDoc(userId).update({'notifiedMilestones': FieldValue.arrayUnion([dedupeKey])});
+              notified.add(dedupeKey);
+            }
+          }
+
+        // ── tx count exactly equals threshold ────────────────────────────
+        } else if (triggerType == 'tx_count_eq') {
+          final threshold = (trigger['value'] as num?)?.toInt() ?? 5;
+          final count = (await getTxDocs()).length;
+
+          if (count == threshold) {
+            final dedupeKey = dedupeTemplate.replaceAll('{{count}}', count.toString());
+            if (dedupeKey.isNotEmpty && notified.contains(dedupeKey)) continue;
+
+            body = body.replaceAll('{{count}}', count.toString());
+            showNotification(title, body);
+
+            if (dedupeKey.isNotEmpty) {
+              await userDoc(userId).update({'notifiedMilestones': FieldValue.arrayUnion([dedupeKey])});
+              notified.add(dedupeKey);
+            }
+          }
+
+        // ── tx count >= threshold (fires once per band) ──────────────────
+        } else if (triggerType == 'tx_count_gte') {
+          final threshold = (trigger['value'] as num?)?.toInt() ?? 10;
+          final count = (await getTxDocs()).length;
+
+          if (count >= threshold) {
+            final band = ((count / threshold).floor() * threshold).toInt();
+            final dedupeKey = dedupeTemplate.replaceAll('{{band}}', band.toString());
+            if (dedupeKey.isNotEmpty && notified.contains(dedupeKey)) continue;
+
+            body = body.replaceAll('{{count}}', count.toString());
+            showNotification(title, body);
+
+            if (dedupeKey.isNotEmpty) {
+              await userDoc(userId).update({'notifiedMilestones': FieldValue.arrayUnion([dedupeKey])});
+              notified.add(dedupeKey);
             }
           }
         }
+        // scheduled_daily / scheduled_inactivity → handled by LocalNotificationService
+        // manual → handled by pending_push listener (Firebase Functions)
       }
     } catch (e) {
-      debugPrint('[Marketing] Error: $e');
+      debugPrint('[Notifications] Error: $e');
     }
   }
 }

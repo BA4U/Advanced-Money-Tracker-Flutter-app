@@ -27,6 +27,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // --- Notification Rules — read-only for signed-in users ---
+    // Edit titles, bodies, triggers in Firebase console; app picks them up live.
+    // Write blocked on client — use Firebase console or Admin SDK only.
+    match /notification_rules/{ruleId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // --- Users Collection ---
     match /users/{userId} {
       allow read, write: if isOwner(userId);
@@ -34,6 +42,13 @@ service cloud.firestore {
       // AI Coach chat history — 30-day rolling window, owner-only
       match /ai_chats/{chatId} {
         allow read, write, delete: if isOwner(userId);
+      }
+
+      // Pending push — Firebase Functions (Admin SDK) write here to deliver
+      // targeted notifications. Client can read and delete own docs, never write.
+      match /pending_push/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if false;
       }
     }
 

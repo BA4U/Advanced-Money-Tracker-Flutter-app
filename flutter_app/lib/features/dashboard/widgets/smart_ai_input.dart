@@ -121,7 +121,9 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         userId: workspaceId,
         amount: (parsed['amount'] as num).toDouble(),
         category: parsed['category'] ?? 'General',
-        categoryType: parsed['type'] == 'income' ? 'salary' : 'need',
+        categoryType: parsed['type'] == 'income' 
+            ? (parsed['category']?.toString().toLowerCase().contains('salary') == true ? 'salary' : 'income') 
+            : 'need',
         date: DateTime.now().millisecondsSinceEpoch,
         note: parsed['note'] ?? text,
         type: parsed['type'] ?? 'expense',
@@ -130,15 +132,15 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
 
       await ref.read(firestoreServiceProvider).transactions.add(tx.toMap());
       
-      // Trigger Free Marketing Rules Logic
-      ref.read(firestoreServiceProvider).processMarketingRules(
-        user.uid, 
-        tx.toMap(), 
+      // Evaluate backend-driven notification rules (non-blocking)
+      ref.read(firestoreServiceProvider).evaluateNotificationRules(
+        user.uid,
+        tx.toMap(),
         (title, body) => ref.read(localNotificationServiceProvider).showNotification(
           id: DateTime.now().millisecondsSinceEpoch.hashCode,
           title: title,
           body: body,
-        )
+        ),
       );
 
       if (mounted) {
