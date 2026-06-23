@@ -109,12 +109,33 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
       if (!mounted) return;
       if (snapshot.docs.isNotEmpty) {
+        // Load existing feedback for assistant messages
+        final assistantIds = snapshot.docs
+            .where((doc) => doc.data()['role'] == 'assistant')
+            .map((doc) => doc.id)
+            .toList();
+        
+        Map<String, bool> feedbackMap = {};
+        if (assistantIds.isNotEmpty) {
+          final feedbackSnap = await FirebaseFirestore.instance
+              .collection('ai_feedback')
+              .where('userId', isEqualTo: user.uid)
+              .where('messageId', whereIn: assistantIds)
+              .get();
+          for (final doc in feedbackSnap.docs) {
+            feedbackMap[doc.data()['messageId'] as String] = doc.data()['positive'] as bool;
+          }
+        }
+
         setState(() {
           _messages.addAll(snapshot.docs.map((doc) {
             final data = doc.data();
+            final role = data['role'] as String? ?? 'user';
             return _ChatMessage(
-              role: data['role'] as String? ?? 'user',
+              role: role,
               text: data['text'] as String? ?? '',
+              id: doc.id,
+              feedback: role == 'assistant' ? feedbackMap[doc.id] : null,
             );
           }).where((m) => m.text.isNotEmpty));
         });
@@ -126,10 +147,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _cleanupOldMessages(user.uid, cutoff);
   }
 
-  /// Saves a single message to Firestore.
-  Future<void> _saveMessage(String userId, String role, String text) async {
+  /// Saves a single message to Firestore and returns the document ID.
+  Future<String?> _saveMessage(String userId, String role, String text) async {
     try {
-      await FirebaseFirestore.instance
+      final docRef = await FirebaseFirestore.instance
           .collection('users')
           .doc(userId)
           .collection('ai_chats')
@@ -138,7 +159,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         'text': text,
         'timestamp': FieldValue.serverTimestamp(),
       });
-    } catch (_) {}
+      return docRef.id;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Batch-deletes messages older than 30 days (max 50 per run, non-blocking).
@@ -237,6 +261,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
     setState(() {
       _messages.add(_ChatMessage(role: 'user', text: text));
       _loading = true;
@@ -244,11 +271,16 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _messageController.clear();
 
     try {
-      final user = ref.read(currentUserProvider);
-      if (user == null) return;
-
       // Persist user message
-      _saveMessage(user.uid, 'user', text);
+      final userMsgId = await _saveMessage(user.uid, 'user', text);
+      if (mounted && userMsgId != null) {
+        setState(() {
+          final idx = _messages.indexWhere((m) => m.role == 'user' && m.text == text && m.id == null);
+          if (idx != -1) {
+            _messages[idx] = _ChatMessage(role: 'user', text: text, id: userMsgId);
+          }
+        });
+      }
 
       final contextData = await _buildFinancialSnapshot();
 
@@ -281,8 +313,16 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _messages.add(_ChatMessage(role: 'assistant', text: response));
           _loading = false;
         });
-        // Persist assistant reply
-        _saveMessage(user.uid, 'assistant', response);
+        // Persist assistant reply and capture ID for feedback
+        final assistantMsgId = await _saveMessage(user.uid, 'assistant', response);
+        if (assistantMsgId != null) {
+          setState(() {
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text == response && m.id == null);
+            if (idx != -1) {
+              _messages[idx] = _ChatMessage(role: 'assistant', text: response, id: assistantMsgId);
+            }
+          });
+        }
         if (_isTtsEnabled) {
           _speak(response); // Only say the response if enabled
         }
@@ -293,10 +333,47 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, I encountered an error. Please try again.'));
           _loading = false;
         });
+        // Persist error message for consistency
+        final errorMsgId = await _saveMessage(user.uid, 'assistant', 'Sorry, I encountered an error. Please try again.');
+        if (errorMsgId != null) {
+          setState(() {
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text.contains('encountered an error') && m.id == null);
+            if (idx != -1) {
+              _messages[idx] = _ChatMessage(role: 'assistant', text: _messages[idx].text, id: errorMsgId);
+            }
+          });
+        }
       }
     }
 
     _scrollToBottom();
+  }
+
+  Future<void> _sendFeedback(String messageId, bool positive) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      await ref.read(geminiServiceProvider).logFeedback(
+        userId: user.uid,
+        messageId: messageId,
+        positive: positive,
+      );
+
+      if (mounted) {
+        setState(() {
+          final index = _messages.indexWhere((m) => m.id == messageId);
+          if (index != -1) {
+            _messages[index] = _ChatMessage(
+              role: _messages[index].role,
+              text: _messages[index].text,
+              id: _messages[index].id,
+              feedback: positive,
+            );
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   void _scrollToBottom() {
@@ -476,6 +553,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   Widget _buildMessageBubble(_ChatMessage msg) {
     final isUser = msg.role == 'user';
     final isWeb = MediaQuery.of(context).size.width > 900;
+    final hasFeedback = msg.feedback != null;
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -511,6 +589,22 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
+                      if (!isUser && msg.id != null) ...[
+                        _FeedbackButton(
+                          icon: PhosphorIcons.thumbsUp(),
+                          color: hasFeedback && msg.feedback == true ? AppColors.primaryColor : AppColors.textMuted,
+                          onTap: hasFeedback ? null : () => _sendFeedback(msg.id!, true),
+                          tooltip: 'Helpful',
+                        ),
+                        const SizedBox(width: 8),
+                        _FeedbackButton(
+                          icon: PhosphorIcons.thumbsDown(),
+                          color: hasFeedback && msg.feedback == false ? Colors.red : AppColors.textMuted,
+                          onTap: hasFeedback ? null : () => _sendFeedback(msg.id!, false),
+                          tooltip: 'Not helpful',
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       IconButton(
                         icon: Icon(PhosphorIcons.speakerHigh(), size: 18, color: AppColors.primaryColor),
                         onPressed: () => _speak(msg.text),
@@ -617,8 +711,39 @@ class _CircleActionButton extends StatelessWidget {
   }
 }
 
+class _FeedbackButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onTap;
+  final String tooltip;
+
+  const _FeedbackButton({
+    required this.icon,
+    required this.color,
+    this.onTap,
+    required this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          child: Icon(icon, color: color, size: 18),
+        ),
+      ),
+    );
+  }
+}
+
 class _ChatMessage {
   final String role;
   final String text;
-  _ChatMessage({required this.role, required this.text});
+  final String? id;
+  final bool? feedback;
+  _ChatMessage({required this.role, required this.text, this.id, this.feedback});
 }
