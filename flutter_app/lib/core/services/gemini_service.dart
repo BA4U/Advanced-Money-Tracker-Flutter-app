@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'secure_storage_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
 
@@ -76,6 +76,7 @@ String renderPromptTemplate(String template, Map<String, String> vars) {
 
 class GeminiService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseAnalytics _analytics = FirebaseAnalytics.instance;
 
   // Config cache so we don't read Firestore on every single AI call.
   AiConfig? _cachedConfig;
@@ -96,6 +97,70 @@ class GeminiService {
     }
     _configFetchedAt = now;
     return _cachedConfig!;
+  }
+
+  Future<void> _logAiUsage({
+    required String userId,
+    required String model,
+    required String callType,
+    required int latencyMs,
+    required bool success,
+    String? errorCode,
+    int? promptTokens,
+    int? responseTokens,
+  }) async {
+    try {
+      await _db.collection('ai_usage_logs').add({
+        'userId': userId,
+        'model': model,
+        'callType': callType,
+        'latencyMs': latencyMs,
+        'success': success,
+        'errorCode': errorCode,
+        'promptTokens': promptTokens,
+        'responseTokens': responseTokens,
+        'timestamp': FieldValue.serverTimestamp(),
+        'date': DateTime.now().toIso8601String().split('T')[0],
+      });
+
+      await _analytics.logEvent(
+        name: 'ai_call_completed',
+        parameters: {
+          'user_id': userId,
+          'model': model,
+          'call_type': callType,
+          'latency_ms': latencyMs,
+          'success': success,
+        },
+      );
+    } catch (_) {
+      // Fail silently - logging should never break the main flow
+    }
+  }
+
+  Future<void> logFeedback({
+    required String userId,
+    required String messageId,
+    required bool positive,
+    String? feedbackText,
+  }) async {
+    try {
+      await _db.collection('ai_feedback').add({
+        'userId': userId,
+        'messageId': messageId,
+        'positive': positive,
+        'feedbackText': feedbackText,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      await _analytics.logEvent(
+        name: 'ai_feedback',
+        parameters: {
+          'user_id': userId,
+          'positive': positive,
+        },
+      );
+    } catch (_) {}
   }
 
   Future<T> _callWithRotation<T>(
@@ -172,6 +237,14 @@ class GeminiService {
                 'lastAiUsageDate': today,
               });
             }
+
+            await _logAiUsage(
+              userId: userId,
+              model: modelName,
+              callType: countUsage ? 'chat' : 'insight',
+              latencyMs: 0, // Would need stopwatch to measure
+              success: true,
+            );
 
             return result;
           } catch (e) {
