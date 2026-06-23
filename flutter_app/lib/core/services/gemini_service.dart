@@ -487,9 +487,19 @@ Return ONLY valid JSON:
       final config = await getConfig();
       if (!config.insightEnabled) return null;
 
-      final today = DateTime.now().toIso8601String().split('T')[0];
       final userDoc = await _db.collection('users').doc(userId).get();
-      final cached = userDoc.data()?['aiInsight'] as Map<String, dynamic>?;
+      final userData = userDoc.data() ?? {};
+      final tier = userData['tier'] ?? 'free';
+      
+      // RESTRICTION: AI insights are for Premium/Pro only. 
+      // Free users get local rule-based tips only.
+      if (tier == 'free') return null;
+
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final cached = userData['aiInsight'] as Map<String, dynamic>?;
+      
+      // Frequency Check: Even for premium, we only regenerate if the old one is stale.
+      // We'll keep it daily for now but strictly cached.
       if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
         return cached;
       }
