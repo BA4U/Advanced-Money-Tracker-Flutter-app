@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/firestore_service.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/financial_snapshot_service.dart';
 import '../../../core/services/smart_tip_service.dart';
