@@ -598,7 +598,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get createNewGoal => 'Crear nueva meta';
 
   @override
-  String get goalsSubtitle => 'Define objetivos, sigue tu progreso y alcanza tus hitos.';
+  String get goalsSubtitle => 'Define, sigue y alcanza tus metas de ahorro.';
 
   @override
   String get left => 'Restante';

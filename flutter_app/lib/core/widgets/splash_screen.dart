@@ -68,7 +68,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                             borderRadius: BorderRadius.circular(32),
                           ),
                           child: Image.asset(
-                            'assets/images/logo_square.png',
+                            'assets/images/logo_horizontal.png',
                             fit: BoxFit.contain,
                             errorBuilder: (context, error, stackTrace) => Container(
                               padding: const EdgeInsets.all(25),

@@ -6,6 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../models/recurring_transaction.dart';
@@ -120,7 +121,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -153,7 +154,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
       ),
       child: categoriesAsync.when(
         loading: () => const SizedBox(height: 300, child: Center(child: CircularProgressIndicator())),
-        error: (e, _) => Center(child: Text('Error loading categories: $e')),
+        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e))),
         data: (allCategories) {
           final scheduledCategories = allCategories
               .where((c) => c.transactionType == 'scheduled')

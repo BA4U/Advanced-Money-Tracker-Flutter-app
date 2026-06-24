@@ -16,6 +16,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -28,7 +29,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import 'package:flutter_tts/flutter_tts.dart';
+import 'package:flutter_tts/flutter_tts.dart' hide ErrorHandler;
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -119,7 +120,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         await ref.read(firestoreServiceProvider).userDoc(user.uid).update(otherUpdates);
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Update failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.userFriendlyError(e))));
     }
   }
 
@@ -238,7 +239,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -262,7 +263,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: Text(context.l10n.settings, style: const TextStyle(fontWeight: FontWeight.w900)),
+        title: const Text('Manage your profile, preferences, and workspace.',
+          style: TextStyle(fontSize: 14, color: AppColors.goldenYellow, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         elevation: 0,
         bottom: TabBar(
@@ -844,7 +846,7 @@ class _ProfileTab extends ConsumerWidget {
         } else {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Deletion failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
             );
           }
         }
@@ -1823,7 +1825,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     setModalState(() => isCreating = false);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+                        SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
                       );
                     }
                   }
@@ -2014,7 +2016,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
 
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Error: $e')),
+      error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e))),
       data: (allCategories) {
         // DEDUPLICATION LOGIC
         final uniqueCategoriesMap = <String, CategoryType>{};
