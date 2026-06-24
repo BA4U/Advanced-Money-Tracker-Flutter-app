@@ -30,8 +30,8 @@ final filteredNavItemsProvider = Provider<List<NavItemData>>((ref) {
         RbacHelper.canViewLoans(perms)),
     _NavEntry(PhosphorIcons.chartPieSlice(), 'Reports', '/reports',
         RbacHelper.canViewReports(perms)),
-    _NavEntry(PhosphorIcons.clockCounterClockwise(), 'Activity History',
-        '/activity-logs', RbacHelper.canViewActivityLogs(perms)),
+    // _NavEntry(PhosphorIcons.clockCounterClockwise(), 'Activity History',
+    //     '/activity-logs', RbacHelper.canViewActivityLogs(perms)),
     _NavEntry(PhosphorIcons.sparkle(), 'AI Coach', '/ai-coach', true),
     _NavEntry(PhosphorIcons.gear(), 'Settings', '/settings', true),
   ];

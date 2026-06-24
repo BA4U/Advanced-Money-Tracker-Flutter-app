@@ -5,6 +5,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
@@ -232,7 +233,7 @@ class DashboardScreen extends ConsumerWidget {
                 const SizedBox(height: 24),
                 const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 8),
-                Text('$e', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                Text(ErrorHandler.userFriendlyError(e), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),

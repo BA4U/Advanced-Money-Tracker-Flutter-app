@@ -5,6 +5,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../models/subscription_tier.dart';
+import '../../../core/utils/error_handler.dart';
 
 class PremiumState {
   final List<SubscriptionTier> tiers;
@@ -105,7 +106,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       }
       state = state.copyWith(tiers: tiers, loading: false);
     } catch (e) {
-      state = state.copyWith(error: e.toString(), loading: false);
+      state = state.copyWith(error: ErrorHandler.userFriendlyError(e), loading: false);
     }
   }
 
@@ -231,7 +232,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       await _loadUserSubscription(user.uid);
       state = state.copyWith(loading: false);
     } catch (e) {
-      state = state.copyWith(error: e.toString(), loading: false);
+      state = state.copyWith(error: ErrorHandler.userFriendlyError(e), loading: false);
     }
   }
 }

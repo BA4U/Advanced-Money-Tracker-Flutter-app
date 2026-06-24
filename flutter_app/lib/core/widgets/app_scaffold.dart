@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/utils/error_handler.dart';
 import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
@@ -119,7 +120,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Error: $error',
+                  ErrorHandler.userFriendlyError(error),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: AppColors.textMuted,
@@ -253,21 +254,23 @@ class _Sidebar extends ConsumerWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(20, 30, 20, 20),
+            padding: const EdgeInsets.fromLTRB(16, 44, 16, 24),
             alignment: Alignment.centerLeft,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Image.asset(
                   'assets/images/logo_horizontal.png',
-                  height: 32,
+                  height: 54,
+                  width: double.infinity,
+                  alignment: Alignment.centerLeft,
                   fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => const Row(
+                  errorBuilder: (context, error, stackTrace) => Row(
                     children: [
-                      Icon(PhosphorIcons.coin, color: AppColors.primaryColor, size: 24),
-                      SizedBox(width: 10),
-                      Text('Money Tracker',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+                      Icon(PhosphorIcons.coin(), color: AppColors.primaryColor, size: 36),
+                      const SizedBox(width: 10),
+                      const Text('Money Tracker',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
                     ],
                   ),
                 ),
