@@ -724,12 +724,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               child: Icon(PhosphorIcons.robot(), color: AppColors.primaryColor, size: 48),
             ),
             const SizedBox(height: 24),
-            const Text('Smart Financial Coach',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-            const SizedBox(height: 12),
             const Text('Ask me about your spending, how to save more, or explain complex financial terms!',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textMuted, fontSize: 15, height: 1.5)),
+              style: TextStyle(color: AppColors.goldenYellow, fontSize: 15, height: 1.5)),
             const SizedBox(height: 40),
             if (_dynamicSuggestions.isEmpty) ...[
               _buildSuggestionCard('How can I save more this month?'),

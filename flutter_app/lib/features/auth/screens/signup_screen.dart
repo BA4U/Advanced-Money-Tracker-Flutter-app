@@ -8,6 +8,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/utils/error_handler.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
@@ -53,7 +54,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Signup failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {

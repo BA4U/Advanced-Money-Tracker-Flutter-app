@@ -10,6 +10,7 @@ import '../../../core/services/connectivity_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/l10n_ext.dart';
+import '../../../core/utils/error_handler.dart';
 
 /// Official multi-color Google "G" mark (standard sign-in branding).
 const String kGoogleLogoSvg = '''
@@ -67,7 +68,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Login failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -86,7 +87,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Google sign-in failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {

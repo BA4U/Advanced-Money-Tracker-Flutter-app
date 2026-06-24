@@ -32,21 +32,20 @@ void main() async {
   };
 
   try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    // Parallelize initialization to reduce splash screen time
+    await Future.wait([
+      Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      ),
+      dotenv.load(fileName: ".env"),
+    ]);
 
-    try {
-      await dotenv.load(fileName: ".env");
-      EmailService.configure(
-        publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
-        privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
-        serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
-        templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
-      );
-    } catch (e) {
-      debugPrint('Warning: .env failed to load.');
-    }
+    EmailService.configure(
+      publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
+      privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
+      serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
+      templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
+    );
 
     // Call the platform-specific initializer
     await platform.getPlatformInitializer().initMain();
