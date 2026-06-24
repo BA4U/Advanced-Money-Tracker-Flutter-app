@@ -61,7 +61,7 @@
 }
 
 .compact-header .goals-title p {
-    color: var(--color-text-muted);
+    color: var(--color-gold);
     margin-top: 0.35rem;
     font-size: 0.95rem;
     font-weight: 500;
@@ -271,6 +271,106 @@
     background: var(--color-accent);
     border-color: var(--color-accent);
     animation: pulse 2s infinite;
+}
+
+.feedback-btn {
+    background: #ffffff14;
+    border: 1px solid rgba(255, 255, 255, .1);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    padding: 6px 10px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .75rem;
+    transition: all .2s;
+    margin-right: 4px;
+}
+
+.feedback-btn:hover {
+    color: var(--color-white);
+}
+
+.feedback-btn.up:hover {
+    background: var(--color-tertiary, #44dfab);
+    border-color: var(--color-tertiary, #44dfab);
+}
+
+.feedback-btn.down:hover {
+    background: var(--color-error, #ffb4ab);
+    border-color: var(--color-error, #ffb4ab);
+}
+
+.feedback-comment-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.feedback-comment-modal {
+    background: var(--color-surface, #16202e);
+    border: 1px solid var(--color-border, #2c3545);
+    border-radius: 12px;
+    padding: 24px;
+    width: 90%;
+    max-width: 400px;
+}
+
+.feedback-comment-modal h3 {
+    margin: 0 0 12px 0;
+    color: var(--color-text, #d9e3f7);
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.feedback-comment-modal textarea {
+    width: 100%;
+    background: var(--color-surface-low, #121c2a);
+    border: 1px solid var(--color-border, #2c3545);
+    border-radius: 8px;
+    color: var(--color-text, #d9e3f7);
+    padding: 12px;
+    font-size: 0.9rem;
+    resize: none;
+    box-sizing: border-box;
+}
+
+.feedback-comment-modal textarea:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+.feedback-comment-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.feedback-cancel-btn {
+    background: transparent;
+    border: 1px solid var(--color-border, #2c3545);
+    color: var(--color-text-muted);
+    padding: 8px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+
+.feedback-submit-btn {
+    background: var(--color-gold, #F2C100);
+    border: none;
+    color: #000;
+    padding: 8px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
 }
 
 .typing-bubble {

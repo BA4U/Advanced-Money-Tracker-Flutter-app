@@ -45,6 +45,7 @@
   /* ── Text ── */
   --color-text-main: #d9e3f7;          /* on-surface */
   --color-text-muted: #bdc8d2;         /* on-surface-variant */
+  --color-gold: #F2C100;               /* golden yellow for descriptions */
   --color-text: #d9e3f7;
   --color-on-primary: #00344e;
   --color-on-secondary: #3d2f00;

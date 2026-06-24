@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send, Bot, User, Mic, Square, Volume2, VolumeX, Sparkles } from 'lucide-react';
+import { Send, Bot, User, Mic, Square, Volume2, VolumeX, Sparkles, ThumbsUp, ThumbsDown } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import './AICoach.css';
 import { getFinancialAdvice } from '../services/gemini';
@@ -14,6 +14,14 @@ import type { Transaction, UserProfile, Goal, RecurringTransaction } from '../ty
 interface Message {
     role: 'user' | 'assistant';
     content: string;
+    feedback?: 'up' | 'down';
+}
+
+interface FeedbackState {
+    messageIndex: number;
+    type: 'up' | 'down';
+    comment: string;
+    showCommentInput: boolean;
 }
 
 export function AICoach() {
@@ -32,6 +40,10 @@ export function AICoach() {
     const [goals, setGoals] = useState<Goal[]>([]);
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+
+    // Feedback State
+    const [feedbackState, setFeedbackState] = useState<FeedbackState | null>(null);
+    const [feedbackComment, setFeedbackComment] = useState('');
 
     // Voice State
     const [isListening, setIsListening] = useState(false);
@@ -250,11 +262,7 @@ export function AICoach() {
         <div className="ai-coach-page animate-fade-in">
             <div className="goals-header compact-header">
                 <div className="goals-title">
-                    <h1>
-                        <Sparkles className="title-icon" size={24} />
-                        {t('aiCoach.title')}
-                    </h1>
-                    <p>{t('aiCoach.subtitle', { defaultValue: "Your personal wealth advisor" })}</p>
+                    <p className="page-subtitle">{t('aiCoach.subtitle', { defaultValue: "Your personal wealth advisor" })}</p>
                 </div>
             </div>
 
@@ -279,6 +287,31 @@ export function AICoach() {
                                 </div>
                                 {msg.role === 'assistant' && (
                                     <div className="message-actions">
+                                        <button
+                                            className="feedback-btn up"
+                                            onClick={() => {
+                                                setMessages(prev => prev.map((m, i) => i === idx ? { ...m, feedback: m.feedback === 'up' ? undefined : 'up' } : m));
+                                                if (msg.feedback !== 'up') {
+                                                    setFeedbackState({ messageIndex: idx, type: 'up', comment: '', showCommentInput: false });
+                                                }
+                                            }}
+                                            title="Helpful"
+                                        >
+                                            <ThumbsUp size={14} />
+                                        </button>
+                                        <button
+                                            className="feedback-btn down"
+                                            onClick={() => {
+                                                setMessages(prev => prev.map((m, i) => i === idx ? { ...m, feedback: m.feedback === 'down' ? undefined : 'down' } : m));
+                                                if (msg.feedback !== 'down') {
+                                                    setFeedbackState({ messageIndex: idx, type: 'down', comment: '', showCommentInput: true });
+                                                    setFeedbackComment('');
+                                                }
+                                            }}
+                                            title="Not helpful"
+                                        >
+                                            <ThumbsDown size={14} />
+                                        </button>
                                         <button
                                             className={`speak-btn ${isSpeaking ? 'active' : ''}`}
                                             onClick={() => speakText(msg.content, true)}
@@ -375,6 +408,33 @@ export function AICoach() {
                     </button>
                 </div>
             </div>
+
+            {/* Feedback Comment Input */}
+            {feedbackState?.showCommentInput && (
+                <div className="feedback-comment-overlay" onClick={() => setFeedbackState(null)}>
+                    <div className="feedback-comment-modal" onClick={e => e.stopPropagation()}>
+                        <h3>Share additional feedback</h3>
+                        <textarea
+                            value={feedbackComment}
+                            onChange={(e) => setFeedbackComment(e.target.value)}
+                            placeholder="What could be improved?"
+                            rows={3}
+                        />
+                        <div className="feedback-comment-actions">
+                            <button className="feedback-cancel-btn" onClick={() => setFeedbackState(null)}>Cancel</button>
+                            <button
+                                className="feedback-submit-btn"
+                                onClick={() => {
+                                    console.log('Feedback submitted:', { ...feedbackState, comment: feedbackComment });
+                                    setFeedbackState(null);
+                                }}
+                            >
+                                Submit
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

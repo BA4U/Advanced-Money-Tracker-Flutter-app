@@ -1288,7 +1288,7 @@ abstract class AppLocalizations {
   /// No description provided for @goalsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Plan targets, track progress, and stay on pace to reach your milestones.'**
+  /// **'Set, track, and reach your saving milestones.'**
   String get goalsSubtitle;
 
   /// No description provided for @left.

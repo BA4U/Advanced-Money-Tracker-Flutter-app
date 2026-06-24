@@ -126,7 +126,6 @@ export function Budget() {
         <div className="budget-page">
             <div className="page-header">
                 <div>
-                    <h1>Budget & Categories</h1>
                     <p className="page-subtitle">Track your spending by category</p>
                 </div>
                 {isEditor && (
