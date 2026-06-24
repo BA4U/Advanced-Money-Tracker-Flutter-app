@@ -148,7 +148,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(context.l10n.transactionsSubtitle,
-                    style: const TextStyle(fontSize: 14, color: AppColors.goldenYellow, fontWeight: FontWeight.w500)),
+                    style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 16),
                   _buildFilterRow(categoriesAsync.value ?? []),
                   const SizedBox(height: 24),
