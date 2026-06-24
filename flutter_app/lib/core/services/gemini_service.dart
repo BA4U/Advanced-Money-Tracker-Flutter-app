@@ -138,6 +138,23 @@ class GeminiService {
     }
   }
 
+  Future<void> _reportError({
+    required String userId,
+    required String context,
+    required String errorMessage,
+    String? userMessage,
+  }) async {
+    try {
+      await _db.collection('error_logs').add({
+        'userId': userId,
+        'context': context,
+        'errorMessage': errorMessage,
+        'userMessage': userMessage,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
   Future<void> logFeedback({
     required String userId,
     required String messageId,
@@ -218,7 +235,6 @@ class GeminiService {
       }
 
       int startIndex = Random().nextInt(globalKeys.length);
-      Object? lastError;
       for (int i = 0; i < globalKeys.length; i++) {
         int currentIndex = (startIndex + i) % globalKeys.length;
         
@@ -248,7 +264,6 @@ class GeminiService {
 
             return result;
           } catch (e) {
-            lastError = e;
             final msg = e.toString();
             
             // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
@@ -266,7 +281,7 @@ class GeminiService {
           }
         }
       }
-      throw Exception('All internal AI channels busy. Try again later. ($lastError)');
+      throw Exception('All internal AI channels are busy right now. Please try again in a few minutes.');
     } catch (e) {
       rethrow;
     }
@@ -369,7 +384,8 @@ Format responses using clean Markdown.
       }
       return response;
     } catch (e) {
-      return e.toString();
+      await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
+      return "I'm having trouble processing your request right now. Please try again in a moment.";
     }
   }
 
@@ -420,7 +436,8 @@ Return ONLY valid JSON:
     } on _MockAIException {
       return _parseLocally(text);
     } catch (e) {
-      return {'status': 'error', 'message': e.toString()};
+      await _reportError(userId: userId, context: 'parseTransaction', errorMessage: e.toString());
+      return {'status': 'error', 'message': "Couldn't understand that. Try something like 'spent 200 on food'."};
     }
   }
 
@@ -487,9 +504,19 @@ Return ONLY valid JSON:
       final config = await getConfig();
       if (!config.insightEnabled) return null;
 
-      final today = DateTime.now().toIso8601String().split('T')[0];
       final userDoc = await _db.collection('users').doc(userId).get();
-      final cached = userDoc.data()?['aiInsight'] as Map<String, dynamic>?;
+      final userData = userDoc.data() ?? {};
+      final tier = userData['tier'] ?? 'free';
+      
+      // RESTRICTION: AI insights are for Premium/Pro only. 
+      // Free users get local rule-based tips only.
+      if (tier == 'free') return null;
+
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final cached = userData['aiInsight'] as Map<String, dynamic>?;
+      
+      // Frequency Check: Even for premium, we only regenerate if the old one is stale.
+      // We'll keep it daily for now but strictly cached.
       if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
         return cached;
       }

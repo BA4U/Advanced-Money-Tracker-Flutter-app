@@ -131,5 +131,37 @@ service cloud.firestore {
       allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
     }
+
+    // --- Feedback & Reports ---
+
+    // User feedback submitted from Settings
+    match /user_feedback/{id} {
+      allow create: if isSignedIn();
+      allow read: if false; // Admin-only via Firebase Console
+    }
+
+    // User-submitted error reports from AI Coach
+    match /user_reports/{id} {
+      allow create: if isSignedIn();
+      allow read: if false; // Admin-only via Firebase Console
+    }
+
+    // Silent error logs from AI failures
+    match /error_logs/{id} {
+      allow create: if isSignedIn();
+      allow read: if false; // Admin-only via Firebase Console
+    }
+
+    // AI usage tracking
+    match /ai_usage_logs/{id} {
+      allow create: if isSignedIn();
+      allow read: if false; // Admin-only via Firebase Console
+    }
+
+    // AI feedback (thumbs up/down with optional comments)
+    match /ai_feedback/{id} {
+      allow create: if isSignedIn();
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
   }
 }

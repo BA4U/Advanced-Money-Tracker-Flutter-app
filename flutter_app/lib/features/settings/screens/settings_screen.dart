@@ -28,6 +28,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -516,6 +517,14 @@ class _ProfileTab extends ConsumerWidget {
                       title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
                       trailing: Text(AppConstants.appVersion, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold)),
                     ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      onTap: () => _showFeedbackDialog(context, ref),
+                      leading: Icon(PhosphorIcons.chatTeardropDots(), color: AppColors.primaryColor),
+                      title: const Text('Send Feedback', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      subtitle: const Text('Suggestions or issues? Let us know', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
+                    ),
                   ],
                 ),
               ),
@@ -563,6 +572,76 @@ class _ProfileTab extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _showFeedbackDialog(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController();
+
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Send Feedback', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Have a suggestion or found an issue? We\'d love to hear from you.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              maxLines: 4,
+              maxLength: 500,
+              style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Tell us what\'s on your mind...',
+                hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 13),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
+                fillColor: AppColors.bgDeep.withOpacity(0.5),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
+            child: const Text('Submit', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (text == null || text.isEmpty) return;
+
+    try {
+      final user = auth_api.FirebaseAuth.instance.currentUser;
+      await FirebaseFirestore.instance.collection('user_feedback').add({
+        'userId': user?.uid ?? 'anonymous',
+        'email': user?.email ?? '',
+        'feedback': text,
+        'source': 'settings',
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Thank you for your feedback!'), backgroundColor: AppColors.success),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not send feedback. Please try again.'), backgroundColor: AppColors.danger),
+        );
+      }
+    }
   }
 
   Future<void> _handleLogout(BuildContext context, WidgetRef ref) async {
@@ -929,6 +1008,30 @@ class _PreferencesTab extends ConsumerWidget {
                     onChanged: onLanguageChanged,
                   ),
                   const SizedBox(height: 24),
+                  const Text('Voice & Accessibility', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+                  const SizedBox(height: 16),
+                  FutureBuilder<List<Map<String, dynamic>>>(
+                    future: FlutterTts().getVoices.then((v) => List<Map<String, dynamic>>.from(v)),
+                    builder: (context, snapshot) {
+                      final voices = snapshot.data ?? [];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FutureBuilder<String?>(
+                            future: SharedPreferences.getInstance().then((p) => p.getString('tts_voice_name')),
+                            builder: (ctx, prefSnap) {
+                              final selectedVoice = prefSnap.data ?? '';
+                              return _buildVoiceDropdown(voices, selectedVoice, (voiceName) async {
+                                final prefs = await SharedPreferences.getInstance();
+                                await prefs.setString('tts_voice_name', voiceName);
+                              });
+                            },
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
                   const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                   const SizedBox(height: 8),
                   if (tier != 'pro')
@@ -1023,6 +1126,78 @@ class _PreferencesTab extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildVoiceDropdown(List<Map<String, dynamic>> voices, String selectedVoice, ValueChanged<String> onChanged) {
+    if (voices.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            Icon(PhosphorIcons.waveform(), color: AppColors.textMuted, size: 18),
+            const SizedBox(width: 12),
+            const Text('Default system voice',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('AI Voice', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: voices.any((v) => v['name'] == selectedVoice) ? selectedVoice : null,
+              isExpanded: true,
+              hint: Row(
+                children: [
+                  Icon(PhosphorIcons.waveform(), color: AppColors.textMuted, size: 18),
+                  const SizedBox(width: 12),
+                  const Text('Default system voice',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                ],
+              ),
+              items: voices.map((v) {
+                final name = v['name'] as String? ?? 'Unknown';
+                final locale = v['locale'] as String? ?? '';
+                return DropdownMenuItem(
+                  value: name,
+                  child: Text(
+                    '${name}${locale.isNotEmpty ? ' ($locale)' : ''}',
+                    style: const TextStyle(color: AppColors.textMain, fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) onChanged(value);
+              },
+              icon: Icon(PhosphorIcons.caretDown(), size: 18),
+              style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
+              dropdownColor: AppColors.surface,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text('Select a TTS voice for AI Coach responses',
+          style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+      ],
     );
   }
 
