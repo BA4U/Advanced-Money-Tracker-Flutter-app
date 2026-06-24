@@ -360,19 +360,30 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, I encountered an error. Please try again.'));
+          _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, something went wrong. Please try again.'));
           _loading = false;
         });
-        // Persist error message for consistency
-        final errorMsgId = await _saveMessage(user.uid, 'assistant', 'Sorry, I encountered an error. Please try again.');
+        final errorMsgId = await _saveMessage(user.uid, 'assistant', 'Sorry, something went wrong. Please try again.');
         if (errorMsgId != null) {
           setState(() {
-            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text.contains('encountered an error') && m.id == null);
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text.contains('something went wrong') && m.id == null);
             if (idx != -1) {
               _messages[idx] = _ChatMessage(role: 'assistant', text: _messages[idx].text, id: errorMsgId);
             }
           });
         }
+        // Show report option
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Something went wrong.'),
+            backgroundColor: AppColors.danger,
+            action: SnackBarAction(
+              label: 'Report',
+              textColor: Colors.white,
+              onPressed: () => _showReportDialog(e.toString()),
+            ),
+          ),
+        );
       }
     }
 
@@ -417,6 +428,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final comment = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: AppColors.surface,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -427,58 +439,60 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           top: 24,
           bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  positive ? PhosphorIcons.thumbsUp() : PhosphorIcons.thumbsDown(),
-                  color: positive ? AppColors.primaryColor : Colors.red,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  positive ? 'Glad this was helpful!' : 'Sorry about that.',
-                  style: const TextStyle(
-                    color: AppColors.textMain,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    positive ? PhosphorIcons.thumbsUp() : PhosphorIcons.thumbsDown(),
+                    color: positive ? AppColors.primaryColor : Colors.red,
+                    size: 20,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: commentController,
-              maxLines: 3,
-              maxLength: 200,
-              style: const TextStyle(color: AppColors.textMain, fontSize: 14),
-              decoration: InputDecoration(
-                hintText: positive
-                    ? 'What did you like? (optional)'
-                    : 'What went wrong? (optional)',
-                hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.6), fontSize: 13),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: AppColors.bgDeep.withOpacity(0.5),
+                  const SizedBox(width: 8),
+                  Text(
+                    positive ? 'Glad this was helpful!' : 'Sorry about that.',
+                    style: const TextStyle(
+                      color: AppColors.textMain,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, commentController.text.trim()),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryColor,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: commentController,
+                maxLines: 3,
+                maxLength: 200,
+                style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: positive
+                      ? 'What did you like? (optional)'
+                      : 'What went wrong? (optional)',
+                  hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.6), fontSize: 13),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: AppColors.bgDeep.withOpacity(0.5),
                 ),
-                child: const Text('Submit', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, commentController.text.trim()),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Submit', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -491,6 +505,75 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         messageId: messageId,
         positive: positive,
         feedbackText: comment,
+      );
+    }
+  }
+
+  Future<void> _showReportDialog(String errorDetails) async {
+    final reportController = TextEditingController();
+
+    final description = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Report a Problem', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('What went wrong? Your report helps us improve.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: reportController,
+              maxLines: 3,
+              maxLength: 300,
+              style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Describe the issue (optional)',
+                hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 13),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
+                fillColor: AppColors.bgDeep.withOpacity(0.5),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, reportController.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
+            child: const Text('Send Report', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    // Log the report silently
+    try {
+      await FirebaseFirestore.instance.collection('user_reports').add({
+        'userId': user.uid,
+        'type': 'ai_error',
+        'description': description ?? '',
+        'errorDetails': errorDetails,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Report sent. Thank you!'),
+          backgroundColor: AppColors.success,
+          duration: Duration(seconds: 2),
+        ),
       );
     }
   }
