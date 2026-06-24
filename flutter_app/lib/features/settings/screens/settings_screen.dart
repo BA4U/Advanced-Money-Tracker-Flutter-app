@@ -517,6 +517,14 @@ class _ProfileTab extends ConsumerWidget {
                       title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
                       trailing: Text(AppConstants.appVersion, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold)),
                     ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      onTap: () => _showFeedbackDialog(context, ref),
+                      leading: Icon(PhosphorIcons.chatTeardropDots(), color: AppColors.primaryColor),
+                      title: const Text('Send Feedback', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      subtitle: const Text('Suggestions or issues? Let us know', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
+                    ),
                   ],
                 ),
               ),
@@ -564,6 +572,76 @@ class _ProfileTab extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _showFeedbackDialog(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController();
+
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Send Feedback', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Have a suggestion or found an issue? We\'d love to hear from you.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              maxLines: 4,
+              maxLength: 500,
+              style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Tell us what\'s on your mind...',
+                hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 13),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
+                fillColor: AppColors.bgDeep.withOpacity(0.5),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
+            child: const Text('Submit', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (text == null || text.isEmpty) return;
+
+    try {
+      final user = auth_api.FirebaseAuth.instance.currentUser;
+      await FirebaseFirestore.instance.collection('user_feedback').add({
+        'userId': user?.uid ?? 'anonymous',
+        'email': user?.email ?? '',
+        'feedback': text,
+        'source': 'settings',
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Thank you for your feedback!'), backgroundColor: AppColors.success),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not send feedback. Please try again.'), backgroundColor: AppColors.danger),
+        );
+      }
+    }
   }
 
   Future<void> _handleLogout(BuildContext context, WidgetRef ref) async {
