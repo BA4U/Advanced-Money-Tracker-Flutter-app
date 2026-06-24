@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/utils/error_handler.dart';
 
 class EmailVerificationScreen extends ConsumerStatefulWidget {
   const EmailVerificationScreen({super.key});
@@ -109,7 +110,7 @@ class _EmailVerificationScreenState extends ConsumerState<EmailVerificationScree
       _startCooldown();
     } catch (e) {
       setState(() {
-        _message = 'Failed to resend: ${e.toString()}';
+        _message = ErrorHandler.userFriendlyError(e);
         _isError = true;
       });
     } finally {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 import '../providers/invite_provider.dart';
@@ -61,7 +62,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error: $e'),
+            content: Text(ErrorHandler.userFriendlyError(e)),
             backgroundColor: AppColors.danger,
           ),
         );

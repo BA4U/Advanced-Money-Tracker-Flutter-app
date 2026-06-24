@@ -7,6 +7,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/transaction.dart';
@@ -80,7 +81,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       backgroundColor: AppColors.bgDeep,
       body: txAsync.when(
         loading: () => const LoadingWidget(message: 'Loading your transactions...'),
-        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (transactions) {
           var filtered = transactions;
           
@@ -146,11 +147,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(context.l10n.navTransactions, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
-                  const SizedBox(height: 4),
                   Text(context.l10n.transactionsSubtitle,
-                    style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
-                  const SizedBox(height: 24),
+                    style: const TextStyle(fontSize: 14, color: AppColors.goldenYellow, fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 16),
                   _buildFilterRow(categoriesAsync.value ?? []),
                   const SizedBox(height: 24),
                   Expanded(

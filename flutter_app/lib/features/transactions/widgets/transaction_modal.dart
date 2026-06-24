@@ -6,6 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/services/local_notification_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -140,7 +141,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -397,7 +398,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error deleting: $e'), backgroundColor: AppColors.danger),
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
           );
         }
       } finally {

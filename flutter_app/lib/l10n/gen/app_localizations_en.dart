@@ -598,7 +598,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get createNewGoal => 'Create New Goal';
 
   @override
-  String get goalsSubtitle => 'Plan targets, track progress, and stay on pace to reach your milestones.';
+  String get goalsSubtitle => 'Set, track, and reach your saving milestones.';
 
   @override
   String get left => 'Left';
