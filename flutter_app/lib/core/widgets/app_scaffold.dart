@@ -105,43 +105,28 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (!hasError)
-                Container(
-                  width: 80, height: 80,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryColor.withOpacity(0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const CircularProgressIndicator(
-                    color: AppColors.primaryColor,
-                    strokeWidth: 3,
-                  ),
-                )
-              else
-                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
-              
-              const SizedBox(height: 24),
-              Text(
-                hasError ? 'Sync Failed' : 'Initializing Tracker...',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                hasError ? 'Error: $error' : 'Setting up your secure environment',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
               if (hasError) ...[
+                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
+                const SizedBox(height: 24),
+                const Text(
+                  'Sync Failed',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Error: $error',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: () => ref.invalidate(userSyncProvider),
@@ -268,28 +253,26 @@ class _Sidebar extends ConsumerWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 30, 20, 20),
+            alignment: Alignment.centerLeft,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36, height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text('Money Tracker',
+                Image.asset(
+                  'assets/images/logo_horizontal.png',
+                  height: 32,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => const Row(
+                    children: [
+                      Icon(PhosphorIcons.coin, color: AppColors.primaryColor, size: 24),
+                      SizedBox(width: 10),
+                      Text('Money Tracker',
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 if (user != null) ...[
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 24),
                   const WorkspaceSwitcher(),
                 ],
               ],

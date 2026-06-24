@@ -165,10 +165,10 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
           if (mounted) setState(() => _showConfirmation = false);
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save: $e'), backgroundColor: AppColors.danger),
+          const SnackBar(content: Text('Could not save. Please try again.'), backgroundColor: AppColors.danger),
         );
       }
     } finally {

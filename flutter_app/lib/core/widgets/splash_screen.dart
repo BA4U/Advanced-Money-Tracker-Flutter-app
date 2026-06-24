@@ -62,37 +62,37 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          width: 100,
-                          height: 100,
+                          width: 180,
+                          height: 180,
                           decoration: BoxDecoration(
-                            color: AppColors.primaryColor,
-                            borderRadius: BorderRadius.circular(28),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primaryColor.withOpacity(0.4),
-                                blurRadius: 30,
-                                spreadRadius: 5,
-                              ),
-                            ],
+                            borderRadius: BorderRadius.circular(32),
                           ),
-                          child: Icon(
-                            PhosphorIcons.coin(PhosphorIconsStyle.fill),
-                            color: Colors.white,
-                            size: 50,
+                          child: Image.asset(
+                            'assets/images/logo_square.png',
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) => Container(
+                              padding: const EdgeInsets.all(25),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryColor,
+                                borderRadius: BorderRadius.circular(32),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.primaryColor.withOpacity(0.3),
+                                    blurRadius: 40,
+                                    spreadRadius: 10,
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                PhosphorIcons.coin(PhosphorIconsStyle.fill),
+                                color: Colors.white,
+                                size: 60,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 24),
-                        const Text(
-                          'Advanced\nMoney Tracker',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -1.0,
-                            height: 1.1,
-                          ),
-                        ),
+                        // Text removed as per user request for a cleaner splash
                       ],
                     ),
                   ),

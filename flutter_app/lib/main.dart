@@ -81,6 +81,12 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Safely initialize platform services after widget build
       platform.getPlatformInitializer().initAppState(ref);
+      
+      // Precache images for a smoother experience
+      if (mounted) {
+        precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
+        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
+      }
     });
   }
 
