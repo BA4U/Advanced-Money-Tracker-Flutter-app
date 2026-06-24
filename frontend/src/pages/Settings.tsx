@@ -26,7 +26,7 @@ import {
     Bell, Check, Languages, Play, UserPlus, DollarSign, Building2, Crown,
     Eye, Edit3, Shield, Volume2, Plus, Trash2, Tag,
     X, RefreshCw, XCircle, User, Settings as SettingsIcon,
-    Users, Layers, Lock, Camera, LogOut, FileText
+    Users, Layers, Lock, Camera, LogOut, FileText, MessageCircle
 } from 'lucide-react';
 import './Settings.css';
 import type { CategoryTypeConfig } from '../types';
@@ -82,6 +82,9 @@ export function Settings() {
 
     // Account Deletion States
     const [showDeleteModal, setShowDeleteModal] = useState(false);
+    const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+    const [feedbackText, setFeedbackText] = useState('');
+    const [feedbackSent, setFeedbackSent] = useState(false);
     const [deleteConfirmationName, setDeleteConfirmationName] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
     const [showSecurityModal, setShowSecurityModal] = useState(false);
@@ -509,7 +512,6 @@ export function Settings() {
             {/* Header */}
             <div className="settings-header">
                 <div>
-                    <h1>Settings</h1>
                     <p className="page-subtitle">Manage your account and preferences.</p>
                 </div>
                 <div className="workspace-pill" title={`You are viewing ${workspaceName}`}>
@@ -1016,6 +1018,16 @@ export function Settings() {
                         </a>
                     </div>
                 </Card>
+                <Card className="settings-card" style={{ marginTop: '1rem' }}>
+                    <div className="card-icon-header">
+                        <div className="icon-circle"><MessageCircle size={22} /></div>
+                        <div><h2>Feedback</h2></div>
+                    </div>
+                    <p className="feedback-desc">Help us improve the app. Share your thoughts or report an issue.</p>
+                    <button className="feedback-send-btn" onClick={() => setShowFeedbackModal(true)}>
+                        <MessageCircle size={16} /> Send Feedback
+                    </button>
+                </Card>
             </div>
 
             {/* MODALS */}
@@ -1123,6 +1135,57 @@ export function Settings() {
                     <Button variant="primary" onClick={handleSave} disabled={loading} className="floating-save-btn">
                         {saved ? <><Check size={18} /> Saved</> : loading ? 'Saving...' : <><Check size={18} /> Save Changes</>}
                     </Button>
+                </div>
+            )}
+
+            {/* Feedback Modal */}
+            {showFeedbackModal && (
+                <div className="modal-overlay" onClick={() => { setShowFeedbackModal(false); setFeedbackSent(false); setFeedbackText(''); }}>
+                    <div className="modal-card mini-modal" onClick={e => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <h3>Send Feedback</h3>
+                            <button className="modal-close" onClick={() => { setShowFeedbackModal(false); setFeedbackSent(false); setFeedbackText(''); }}>
+                                <X size={20} />
+                            </button>
+                        </div>
+                        {feedbackSent ? (
+                            <div className="modal-body p-6 text-center">
+                                <p className="text-green-400 mb-4">Thank you for your feedback!</p>
+                                <Button variant="primary" onClick={() => { setShowFeedbackModal(false); setFeedbackSent(false); setFeedbackText(''); }}>
+                                    Close
+                                </Button>
+                            </div>
+                        ) : (
+                            <div className="modal-body p-6">
+                                <p className="text-sm text-gray-400 mb-4">
+                                    Share your thoughts, report a bug, or suggest an improvement.
+                                </p>
+                                <textarea
+                                    value={feedbackText}
+                                    onChange={e => setFeedbackText(e.target.value)}
+                                    placeholder="Your feedback..."
+                                    rows={4}
+                                    className="feedback-textarea"
+                                />
+                                <div className="flex gap-3 mt-4">
+                                    <Button variant="secondary" className="flex-1" onClick={() => { setShowFeedbackModal(false); setFeedbackText(''); }}>
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        variant="primary"
+                                        className="flex-1"
+                                        disabled={!feedbackText.trim()}
+                                        onClick={() => {
+                                            console.log('Feedback:', feedbackText);
+                                            setFeedbackSent(true);
+                                        }}
+                                    >
+                                        Send
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
         </div>

@@ -108,7 +108,8 @@ export async function getFinancialAdvice(
             return result.response.text();
         });
     } catch (error: any) {
-        return `AI Error: ${error.message}`;
+        console.error('AI Error:', error);
+        return "Sorry, I couldn't process your request right now. Please try again.";
     }
 }
 
@@ -245,6 +246,7 @@ export async function scanReceipt(file: File): Promise<any> {
             return { ...JSON.parse(text), type: 'expense' };
         });
     } catch (error: any) {
-        throw new Error(`Failed to scan receipt: ${error.message}`);
+        console.error('Receipt scan error:', error);
+        throw new Error('Failed to scan receipt. Please try again.');
     }
 }
