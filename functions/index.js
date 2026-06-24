@@ -134,7 +134,7 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
 
   const inviterName = data.invitedByName || "A team member";
   const workspaceName = data.workspaceName || "Shared Workspace";
-  const inviteLink = `https://advanced-money-tracker.web.app/invite?id=${inviteId}`;
+  const inviteLink = `https://app.advancedmoneytracker.com/invite?id=${inviteId}`;
 
   const templateParams = {
     to_email: data.email,
@@ -143,6 +143,7 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
     workspace_name: workspaceName,
     role: data.role || "member",
     invite_link: inviteLink,
+    invite_link_html: `<a href="${inviteLink}" style="display:inline-block;padding:12px 24px;background:#3B82F6;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">Accept Invitation</a>`,
     subject: `${inviterName} invited you to join ${workspaceName}`
   };
 
