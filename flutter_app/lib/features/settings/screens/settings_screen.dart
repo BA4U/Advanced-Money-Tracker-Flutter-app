@@ -28,6 +28,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -929,6 +930,30 @@ class _PreferencesTab extends ConsumerWidget {
                     onChanged: onLanguageChanged,
                   ),
                   const SizedBox(height: 24),
+                  const Text('Voice & Accessibility', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+                  const SizedBox(height: 16),
+                  FutureBuilder<List<Map<String, dynamic>>>(
+                    future: FlutterTts().getVoices.then((v) => List<Map<String, dynamic>>.from(v)),
+                    builder: (context, snapshot) {
+                      final voices = snapshot.data ?? [];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FutureBuilder<String?>(
+                            future: SharedPreferences.getInstance().then((p) => p.getString('tts_voice_name')),
+                            builder: (ctx, prefSnap) {
+                              final selectedVoice = prefSnap.data ?? '';
+                              return _buildVoiceDropdown(voices, selectedVoice, (voiceName) async {
+                                final prefs = await SharedPreferences.getInstance();
+                                await prefs.setString('tts_voice_name', voiceName);
+                              });
+                            },
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
                   const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                   const SizedBox(height: 8),
                   if (tier != 'pro')
@@ -1023,6 +1048,78 @@ class _PreferencesTab extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildVoiceDropdown(List<Map<String, dynamic>> voices, String selectedVoice, ValueChanged<String> onChanged) {
+    if (voices.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            Icon(PhosphorIcons.waveform(), color: AppColors.textMuted, size: 18),
+            const SizedBox(width: 12),
+            const Text('Default system voice',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('AI Voice', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: voices.any((v) => v['name'] == selectedVoice) ? selectedVoice : null,
+              isExpanded: true,
+              hint: Row(
+                children: [
+                  Icon(PhosphorIcons.waveform(), color: AppColors.textMuted, size: 18),
+                  const SizedBox(width: 12),
+                  const Text('Default system voice',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                ],
+              ),
+              items: voices.map((v) {
+                final name = v['name'] as String? ?? 'Unknown';
+                final locale = v['locale'] as String? ?? '';
+                return DropdownMenuItem(
+                  value: name,
+                  child: Text(
+                    '${name}${locale.isNotEmpty ? ' ($locale)' : ''}',
+                    style: const TextStyle(color: AppColors.textMain, fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) onChanged(value);
+              },
+              icon: Icon(PhosphorIcons.caretDown(), size: 18),
+              style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
+              dropdownColor: AppColors.surface,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text('Select a TTS voice for AI Coach responses',
+          style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+      ],
     );
   }
 
