@@ -227,7 +227,6 @@ export function Goals() {
     <div className="goals-page animate-fade-in">
       <div className="goals-header">
         <div className="goals-title">
-          <h1>{t('nav.goals')}</h1>
           <p>{t('goals.subtitle', { defaultValue: 'Plan targets. Track progress. Stay on pace.' })}</p>
         </div>
 

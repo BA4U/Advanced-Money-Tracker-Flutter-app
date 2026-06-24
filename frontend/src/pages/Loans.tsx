@@ -174,7 +174,6 @@ export function Loans() {
         <div className="loans-page animate-fade-in">
             <div className="loans-header">
                 <div className="loans-title">
-                    <h1>{t('loans.title')}</h1>
                     <p>{t('loans.subtitle')}</p>
                 </div>
 

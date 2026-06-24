@@ -244,6 +244,7 @@ class _Sidebar extends ConsumerWidget {
     final location = GoRouterState.of(context).uri.toString();
     final navItems = ref.watch(filteredNavItemsProvider);
     final user = ref.watch(currentUserProvider);
+    final screenWidth = MediaQuery.of(context).size.width;
 
     return Container(
       width: isDrawer ? null : 288,
@@ -261,8 +262,8 @@ class _Sidebar extends ConsumerWidget {
               children: [
                 Image.asset(
                   'assets/images/logo_horizontal.png',
-                  height: 54,
-                  width: double.infinity,
+                  height: 44,
+                  width: isDrawer ? screenWidth * 0.45 : 200,
                   alignment: Alignment.centerLeft,
                   fit: BoxFit.contain,
                   errorBuilder: (context, error, stackTrace) => Row(
