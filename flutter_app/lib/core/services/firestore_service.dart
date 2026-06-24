@@ -330,11 +330,11 @@ class FirestoreService {
   Future<void> updateUserName(String uid, String newName) async {
     final batch = _db.batch();
     
-    // 1. Update user profile
-    batch.update(userDoc(uid), {
+    // 1. Update user profile - Use set with merge to be safe if doc missing
+    batch.set(userDoc(uid), {
       'displayName': newName,
       'lastNameChangeAt': DateTime.now().millisecondsSinceEpoch,
-    });
+    }, SetOptions(merge: true));
 
     // 2. Fetch user's workspaces and update member map
     final userSnapshot = await userDoc(uid).get();
@@ -359,11 +359,7 @@ class FirestoreService {
       });
     }
 
-    // 3. Update Activity Logs (batch size limit 500, but we assume fewer for now, or just do it in one batch)
-    final logsSnapshot = await logs.where('userId', isEqualTo: uid).get();
-    for (final doc in logsSnapshot.docs) {
-      batch.update(doc.reference, {'userName': newName});
-    }
+    // REMOVED: Activity Log updates (Rules prohibit updates to logs for audit integrity)
 
     await batch.commit();
   }
@@ -389,7 +385,7 @@ class FirestoreService {
       updates['planExpiresAt'] = null;
     }
 
-    await userDoc(uid).update(updates);
+    await userDoc(uid).set(updates, SetOptions(merge: true));
   }
 
   // ── Backend-Driven Notification System ───────────────────────────────────

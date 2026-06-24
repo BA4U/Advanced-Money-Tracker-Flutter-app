@@ -608,34 +608,42 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
           ),
           const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
-              final currentFilter = ref.read(reportsFilterProvider);
-              final List<Transaction> filtered = _filterTransactions();
-              final profileInfo = _includeProfile ? {
-                'name': user?.displayName ?? 'Anonymous',
-                'email': user?.email ?? 'N/A',
-              } : null;
+            onPressed: () async {
+              try {
+                final currentFilter = ref.read(reportsFilterProvider);
+                final List<Transaction> filtered = _filterTransactions();
+                final profileInfo = _includeProfile ? {
+                  'name': user?.displayName ?? 'Anonymous',
+                  'email': user?.email ?? 'N/A',
+                } : null;
 
-              final exportService = ref.read(exportServiceProvider);
-              final reportTitle = currentFilter.timeRange == 'Custom' && currentFilter.customRange != null
-                  ? 'Financial Report (${DateFormat('MMM dd').format(currentFilter.customRange!.start)} - ${DateFormat('MMM dd').format(currentFilter.customRange!.end)})'
-                  : 'Financial Report ($_range)';
+                final exportService = ref.read(exportServiceProvider);
+                final reportTitle = currentFilter.timeRange == 'Custom' && currentFilter.customRange != null
+                    ? 'Financial Report (${DateFormat('MMM dd').format(currentFilter.customRange!.start)} - ${DateFormat('MMM dd').format(currentFilter.customRange!.end)})'
+                    : 'Financial Report ($_range)';
 
-              if (_format == 'PDF') {
-                exportService.generateTransactionsReport(
-                  filtered, 
-                  reportTitle,
-                  profileInfo: profileInfo,
-                  categoryTypes: categoryTypes,
-                  goals: _includeGoals ? (goalsAsync.value ?? []) : null,
-                  loans: _includeLoans ? (loansAsync.value ?? []) : null,
-                );
-              } else if (_format == 'Excel') {
-                exportService.exportToExcel(filtered);
-              } else {
-                exportService.exportToCsv(filtered);
+                if (_format == 'PDF') {
+                  await exportService.generateTransactionsReport(
+                    filtered, 
+                    reportTitle,
+                    profileInfo: profileInfo,
+                    categoryTypes: categoryTypes ?? [],
+                    goals: _includeGoals ? (goalsAsync.value ?? []) : null,
+                    loans: _includeLoans ? (loansAsync.value ?? []) : null,
+                  );
+                } else if (_format == 'Excel') {
+                  await exportService.exportToExcel(filtered);
+                } else {
+                  await exportService.exportToCsv(filtered);
+                }
+                if (mounted) Navigator.pop(context);
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Export failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+                  );
+                }
               }
-              Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryColor,
