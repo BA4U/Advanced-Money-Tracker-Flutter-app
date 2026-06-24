@@ -267,7 +267,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(context.l10n.reportsSubtitle,
-                  style: const TextStyle(fontSize: 14, color: AppColors.goldenYellow, fontWeight: FontWeight.w500),
+                  style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -281,7 +281,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
               label: Text(context.l10n.export, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFD60A),
+                backgroundColor: AppColors.goldenYellow,
                 foregroundColor: Colors.black,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 minimumSize: const Size(0, 36),

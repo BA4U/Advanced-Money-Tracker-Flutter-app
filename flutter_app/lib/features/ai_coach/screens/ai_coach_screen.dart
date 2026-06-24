@@ -614,7 +614,6 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('AI Coach', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           _buildUsageIndicator(),
         ],
@@ -726,7 +725,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             const SizedBox(height: 24),
             const Text('Ask me about your spending, how to save more, or explain complex financial terms!',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.goldenYellow, fontSize: 15, height: 1.5)),
+              style: TextStyle(color: AppColors.white, fontSize: 18, height: 1.5)),
             const SizedBox(height: 40),
             if (_dynamicSuggestions.isEmpty) ...[
               _buildSuggestionCard('How can I save more this month?'),
