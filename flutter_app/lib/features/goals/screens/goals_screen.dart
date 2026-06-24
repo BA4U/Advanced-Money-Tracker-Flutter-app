@@ -88,7 +88,7 @@ class GoalsScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(context.l10n.goalsSubtitle,
-                      style: const TextStyle(fontSize: 14, color: AppColors.goldenYellow, fontWeight: FontWeight.w500)),
+                      style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                     const SizedBox(height: 16),
                     _buildSummarySection(context, totalTarget, totalSaved, remaining, overallPercent, isWeb),
                     const SizedBox(height: 32),

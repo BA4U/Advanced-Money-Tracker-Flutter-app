@@ -262,8 +262,8 @@ class _Sidebar extends ConsumerWidget {
               children: [
                 Image.asset(
                   'assets/images/logo_horizontal.png',
-                  height: 44,
-                  width: isDrawer ? screenWidth * 0.45 : 200,
+                  height: 37,
+                  width: isDrawer ? screenWidth * 0.38 : 170,
                   alignment: Alignment.centerLeft,
                   fit: BoxFit.contain,
                   errorBuilder: (context, error, stackTrace) => Row(
