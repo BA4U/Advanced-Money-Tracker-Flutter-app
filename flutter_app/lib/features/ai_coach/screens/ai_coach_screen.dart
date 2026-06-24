@@ -506,6 +506,23 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         positive: positive,
         feedbackText: comment,
       );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Thanks for your feedback!'),
+            backgroundColor: AppColors.success,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(positive ? 'Glad this was helpful!' : 'Feedback noted.'),
+          backgroundColor: positive ? AppColors.success : AppColors.textMuted,
+          duration: const Duration(seconds: 2),
+        ),
+      );
     }
   }
 
