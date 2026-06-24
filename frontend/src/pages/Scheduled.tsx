@@ -59,7 +59,6 @@ export function Scheduled() {
         <div className="transactions-page">
             <div className="page-header">
                 <div>
-                    <h1>{t('nav.automation', { defaultValue: 'Scheduled' })}</h1>
                     <p className="page-subtitle">{t('automation.subtitle', { defaultValue: 'Manage your recurring income and expenses' })}</p>
                 </div>
                 {rules.length > 0 && (

@@ -339,7 +339,6 @@ export function Reports() {
         <div className="reports-page">
             <div className="page-header">
                 <div>
-                    <h1>{t('nav.reports')}</h1>
                     <p className="page-subtitle">{t('reports.subtitle', { defaultValue: 'Your financial insights at a glance' })}</p>
                 </div>
                 <div className="flex gap-2 relative">
