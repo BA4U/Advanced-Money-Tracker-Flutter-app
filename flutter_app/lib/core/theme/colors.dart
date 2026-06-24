@@ -24,4 +24,5 @@ class AppColors {
   static const pink = Color(0xFFEC4899);
   static const slate = Color(0xFF64748B);
   static const goldenYellow = Color(0xFFFFD60A);
+  static const white = Colors.white;
 }

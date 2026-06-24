@@ -74,7 +74,7 @@ class LoansScreen extends ConsumerWidget {
                     padding: const EdgeInsets.all(24),
                     children: [
                       Text('Manage debts, track interest, and plan repayments.', 
-                        style: const TextStyle(fontSize: 14, color: AppColors.goldenYellow, fontWeight: FontWeight.w500)),
+                        style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                       const SizedBox(height: 16),
                       if (isWeb)
                         GridView.builder(
