@@ -8,6 +8,20 @@ import '../models/permissions.dart';
 import '../services/email_service.dart';
 import '../services/fcm_sender.dart';
 
+/// In-memory rate limiter: max 5 invites per 60s per workspace
+final _inviteRateBuckets = <String, List<int>>{};
+
+void _checkInviteRateLimit(String workspaceId) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final cutoff = now - 60000;
+  final bucket = _inviteRateBuckets.putIfAbsent(workspaceId, () => []);
+  bucket.removeWhere((ts) => ts < cutoff);
+  if (bucket.length >= 5) {
+    throw Exception('Too many invites sent. Please wait a moment before sending more.');
+  }
+  bucket.add(now);
+}
+
 final sendInviteV2Provider = Provider.autoDispose<
     Future<void> Function({
       required String workspaceId,
@@ -27,6 +41,8 @@ final sendInviteV2Provider = Provider.autoDispose<
 
     final firestore = ref.read(firestoreServiceProvider);
     final normalizedEmail = targetEmail.trim().toLowerCase();
+
+    _checkInviteRateLimit(workspaceId);
 
     // Check if a pending invite already exists
     final pendingInvites = await firestore.db
@@ -193,6 +209,18 @@ final cancelInviteProvider =
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .doc(inviteId)
         .update({'status': 'cancelled'});
+  };
+});
+
+/// Change the role on a pending invite before acceptance.
+final changeInviteRoleProvider =
+    Provider.autoDispose<Future<void> Function({required String inviteId, required String role})>((ref) {
+  return ({required String inviteId, required String role}) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.db
+        .collection(FirebaseConstants.workspaceInvitesCollection)
+        .doc(inviteId)
+        .update({'role': role});
   };
 });
 
