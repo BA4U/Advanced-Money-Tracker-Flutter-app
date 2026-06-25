@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/storage_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
@@ -96,11 +97,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final image = await picker.pickImage(source: ImageSource.gallery, imageQuality: 50);
     
     if (image != null) {
-      final bytes = await image.readAsBytes();
-      final base64Image = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-      
-      setState(() => _photoURL = base64Image);
-      await _saveProfileUpdate({'photoURL': base64Image});
+      try {
+        final user = ref.read(currentUserProvider);
+        if (user == null) return;
+
+        final storageService = ref.read(storageServiceProvider);
+        final url = await storageService.uploadProfileImage(user.uid, image);
+
+        setState(() => _photoURL = url);
+        await _saveProfileUpdate({'photoURL': url});
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
