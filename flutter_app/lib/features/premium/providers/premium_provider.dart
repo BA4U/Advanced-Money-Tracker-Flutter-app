@@ -131,10 +131,13 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         id: 'premium',
         name: 'Savvy',
         price: 499,
-        yearlyPrice: 3999, // ~33% discount for yearly
+        originalPrice: 599,
+        yearlyPrice: 3999,
+        originalYearlyPrice: 4999,
         currency: 'INR',
         billingCycle: 'month',
         badge: 'MOST POPULAR',
+        offerLabel: 'LIMITED TIME',
         description: 'For growing wealth',
         features: [
           'Everything in Free',
@@ -149,7 +152,9 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         id: 'pro',
         name: 'Pro Max',
         price: 999,
-        yearlyPrice: 7999, // ~33% discount for yearly
+        originalPrice: 1299,
+        yearlyPrice: 7999,
+        originalYearlyPrice: 9999,
         currency: 'INR',
         billingCycle: 'month',
         description: 'For ultimate wealth building',
