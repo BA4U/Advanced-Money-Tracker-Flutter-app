@@ -1516,6 +1516,21 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     const SizedBox(height: 12),
                     ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
                     _buildPendingInvites(ws.id ?? '', isAdmin),
+                    if (isOwner && !ws.isPersonal) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Divider(height: 1, thickness: 0.5),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _confirmDeleteWorkspace(ws),
+                          icon: Icon(PhosphorIcons.trash(), size: 14),
+                          label: const Text('Delete Workspace', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                          style: TextButton.styleFrom(foregroundColor: AppColors.danger.withOpacity(0.7), padding: EdgeInsets.zero),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1575,11 +1590,24 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
               color: AppColors.surface,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               offset: const Offset(0, 30),
-              onSelected: (value) {
+              onSelected: (value) async {
                 if (value == 'remove') {
                   _removeMember(context, ref, ws.id!, memberId, member.displayName ?? member.email);
                 } else if (member.role != value) {
-                  ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                  try {
+                    await ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Role updated to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                      );
+                    }
+                  }
                 }
               },
               itemBuilder: (context) => [
@@ -1646,17 +1674,41 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 16),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        Text(invite.role.toUpperCase(), style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
-                      ],
-                    ),
+                    child: Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String>(
+                    color: AppColors.surface,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    offset: const Offset(0, 30),
+                    onSelected: (value) async {
+                      if (invite.id == null) return;
+                      try {
+                        await ref.read(changeInviteRoleProvider)(inviteId: invite.id!, role: value);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Role changed to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                          );
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
+                      _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
+                      _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                    ],
+                    child: _buildRoleBadge(invite.role, isManageable: true),
+                  ),
+                  const SizedBox(width: 4),
                   IconButton(
                     icon: Icon(PhosphorIcons.x(), size: 16, color: AppColors.danger),
-                    onPressed: invite.id != null ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!) : null,
+                    onPressed: invite.id != null ? () => _cancelInvite(context, invite.id!) : null,
                     constraints: const BoxConstraints(),
                     padding: EdgeInsets.zero,
                   ),
@@ -1667,6 +1719,43 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         );
       },
     );
+  }
+
+  Future<void> _cancelInvite(BuildContext context, String inviteId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Cancel Invitation', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.textMain, fontSize: 18)),
+        content: const Text('The invitee will no longer be able to join. Continue?', style: TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Go Back', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel Invite', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(cancelInviteProvider)(inviteId: inviteId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invitation cancelled'), backgroundColor: AppColors.success),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+        );
+      }
+    }
   }
 
   Widget _buildCreateWorkspaceButton(bool isFree, int count) {
@@ -1954,7 +2043,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           autofocus: true,
           maxLength: 30,
           keyboardType: TextInputType.name,
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s&#]'))], // Added numbers and symbols
           style: const TextStyle(color: AppColors.textMain),
           decoration: InputDecoration(
             labelText: 'Workspace Name',
