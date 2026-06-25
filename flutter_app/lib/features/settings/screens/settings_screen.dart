@@ -18,7 +18,6 @@ import '../../../core/services/secure_storage_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
-import '../../../core/providers/onboarding_provider.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -141,9 +140,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       }
 
       if (mounted) {
-        if (updates.containsKey('aboutMe') && (updates['aboutMe'] as String).isNotEmpty) {
-          ref.read(onboardingProvider.notifier).markAboutMeUpdated();
-        }
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Profile updated successfully'), backgroundColor: AppColors.success),
         );

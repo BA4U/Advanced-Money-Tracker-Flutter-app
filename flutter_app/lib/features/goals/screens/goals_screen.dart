@@ -7,7 +7,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/providers/onboarding_provider.dart';
 import '../models/goal.dart';
 import '../widgets/goal_modal.dart';
 import '../widgets/goal_card.dart';
@@ -53,15 +52,6 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
-
-    ref.listen(goalsStreamProvider(user.uid), (prev, next) {
-      if (!ref.read(onboardingProvider).isActive) return;
-      final prevCount = prev?.valueOrNull?.length ?? 0;
-      final nextCount = next.valueOrNull?.length ?? 0;
-      if (nextCount > prevCount && prev != null && prev.hasValue) {
-        ref.read(onboardingProvider.notifier).markGoalCreated();
-      }
-    });
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
