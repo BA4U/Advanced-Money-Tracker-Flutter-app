@@ -1210,7 +1210,7 @@ abstract class AppLocalizations {
   /// No description provided for @goPremium.
   ///
   /// In en, this message translates to:
-  /// **'Go Premium'**
+  /// **'Go Savvy'**
   String get goPremium;
 
   /// No description provided for @unlockAICoach.
@@ -1222,7 +1222,7 @@ abstract class AppLocalizations {
   /// No description provided for @upgradeToPro.
   ///
   /// In en, this message translates to:
-  /// **'Upgrade to Pro'**
+  /// **'Upgrade to Pro Max'**
   String get upgradeToPro;
 
   /// No description provided for @unlockProMax.

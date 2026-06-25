@@ -114,7 +114,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
     return [
       SubscriptionTier(
         id: 'free',
-        name: 'Basic Free',
+        name: 'Free',
         price: 0,
         currency: 'INR',
         billingCycle: 'forever',
@@ -129,7 +129,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       ),
       SubscriptionTier(
         id: 'premium',
-        name: 'Premium',
+        name: 'Savvy',
         price: 499,
         yearlyPrice: 3999, // ~33% discount for yearly
         currency: 'INR',
