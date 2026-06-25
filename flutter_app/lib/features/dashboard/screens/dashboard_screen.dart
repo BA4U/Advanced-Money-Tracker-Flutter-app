@@ -7,7 +7,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
-import '../../../core/providers/onboarding_provider.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
 import '../../goals/models/goal.dart';
@@ -226,15 +225,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     if (user == null) return const LoadingWidget();
 
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
-
-    ref.listen(dashboardDataStreamProvider(user.uid), (prev, next) {
-      if (!ref.read(onboardingProvider).isActive) return;
-      final prevCount = prev?.valueOrNull?.transactions.length ?? 0;
-      final nextCount = next.valueOrNull?.transactions.length ?? 0;
-      if (nextCount > prevCount && prev != null && prev.hasValue) {
-        ref.read(onboardingProvider.notifier).markTransactionCreated();
-      }
-    });
 
     return dataAsync.maybeWhen(
       data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),

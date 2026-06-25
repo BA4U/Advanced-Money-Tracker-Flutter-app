@@ -17,7 +17,6 @@ import '../../features/workspace_v2/widgets/notification_panel.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
-import 'onboarding/onboarding_coordinator.dart';
 
 /// Maps a route to its localized navigation label.
 String navLabelFor(BuildContext context, String? route, String fallback) {
@@ -93,7 +92,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                 ),
               ],
             ),
-            const OnboardingCoordinator(),
           ],
         ),
       ),
