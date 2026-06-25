@@ -7,7 +7,7 @@ import '../models/category_type.dart';
 final categoryTypesProvider = StreamProvider<List<CategoryType>>((ref) {
   // EDGE CASE FIX: Wait for user profile sync before querying categories
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final user = ref.read(currentUserProvider);
   if (user == null) return Stream.value([]);

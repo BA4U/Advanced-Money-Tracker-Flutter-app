@@ -8,14 +8,12 @@ import '../../core/utils/error_handler.dart';
 import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
-import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
 import '../../features/workspace_v2/providers/navigation_provider.dart';
 import '../../features/workspace_v2/providers/notification_provider.dart';
 import '../../features/workspace_v2/providers/permissions_provider.dart';
 import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
-import '../../core/services/firestore_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
@@ -47,16 +45,17 @@ class AppScaffold extends ConsumerStatefulWidget {
 }
 
 class _AppScaffoldState extends ConsumerState<AppScaffold> {
+  final _addButtonKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     // Watch the global user sync status
     final syncStatus = ref.watch(userSyncProvider);
     final user = ref.watch(currentUserProvider);
-    final isOffline = ref.watch(isOfflineProvider).value ?? false;
 
     // If logged in but sync not finished, show the professional loading screen.
     // This prevents "Permission Denied" errors from providers.
-    if (user != null && syncStatus.value != true) {
+    if (user != null && syncStatus.valueOrNull != true) {
       return _buildSyncingScreen(syncStatus.error);
     }
 
@@ -69,30 +68,34 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       backgroundColor: AppColors.bgDeep,
       drawer: isMobile ? const Drawer(child: _Sidebar(isDrawer: true)) : null,
       body: SafeArea(
-        child: Row(
+        child: Stack(
           children: [
-            if (!isMobile) const _Sidebar(),
-            Expanded(
-              child: Column(
-                children: [
-                  const _TopBar(),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+            Row(
+              children: [
+                if (!isMobile) const _Sidebar(),
+                Expanded(
+                  child: Column(
+                    children: [
+                      const _TopBar(),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+                            ),
+                            child: widget.child,
+                          ),
                         ),
-                        child: widget.child,
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),
       ),
-      bottomNavigationBar: isMobile ? _BottomNav(location: location) : null,
+      bottomNavigationBar: isMobile ? _BottomNav(location: location, addButtonKey: _addButtonKey) : null,
     );
   }
 
@@ -152,7 +155,8 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
 class _BottomNav extends ConsumerWidget {
   final String location;
-  const _BottomNav({required this.location});
+  final GlobalKey addButtonKey;
+  const _BottomNav({required this.location, required this.addButtonKey});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -209,6 +213,7 @@ class _BottomNav extends ConsumerWidget {
           return BottomNavigationBarItem(
             icon: isAdd 
               ? Container(
+                  key: addButtonKey,
                   width: 44, height: 44,
                   decoration: const BoxDecoration(
                     color: AppColors.primaryColor, 
@@ -411,9 +416,9 @@ class _TopBar extends ConsumerWidget {
 class _OfflineIndicator extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isOffline = ref.watch(isOfflineProvider).value ?? false;
-    if (!isOffline) return const SizedBox.shrink();
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
 
+    if (!isOffline) return const SizedBox.shrink();
     return Tooltip(
       message: 'Working Offline - Data will sync when connected',
       child: Container(

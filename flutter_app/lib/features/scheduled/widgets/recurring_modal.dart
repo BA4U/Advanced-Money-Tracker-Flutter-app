@@ -79,7 +79,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
-      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
       if (widget.item == null) {
         final saveFuture = firestore.recurring.add(recurring.toMap());

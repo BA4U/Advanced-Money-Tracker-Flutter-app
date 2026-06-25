@@ -94,7 +94,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
-      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
       if (widget.goal == null) {
         final saveFuture = firestore.goals.add(goal.toMap());
