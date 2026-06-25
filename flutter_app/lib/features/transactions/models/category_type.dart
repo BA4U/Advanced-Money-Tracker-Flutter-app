@@ -4,6 +4,7 @@ class CategoryType {
   final String color;
   final String transactionType; // 'income' or 'expense'
   final String? icon;
+  final double budgetLimit;
 
   CategoryType({
     required this.id,
@@ -11,6 +12,7 @@ class CategoryType {
     required this.color,
     required this.transactionType,
     this.icon,
+    this.budgetLimit = 0.0,
   });
 
   factory CategoryType.fromMap(Map<String, dynamic> map, String id) {
@@ -20,6 +22,7 @@ class CategoryType {
       color: map['color'] as String? ?? '#3B82F6',
       transactionType: map['transactionType'] as String? ?? 'expense',
       icon: map['icon'] as String?,
+      budgetLimit: (map['budgetLimit'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
@@ -29,6 +32,7 @@ class CategoryType {
       'color': color,
       'transactionType': transactionType,
       'icon': icon,
+      'budgetLimit': budgetLimit,
     };
   }
 }

@@ -497,32 +497,34 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       ),
     );
 
-    if (comment != null && comment.isNotEmpty) {
+    if (comment != null) {
       final user = ref.read(currentUserProvider);
       if (user == null) return;
-      await ref.read(geminiServiceProvider).logFeedback(
-        userId: user.uid,
-        messageId: messageId,
-        positive: positive,
-        feedbackText: comment,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Thanks for your feedback!'),
-            backgroundColor: AppColors.success,
-            duration: Duration(seconds: 2),
-          ),
+      
+      try {
+        await ref.read(geminiServiceProvider).logFeedback(
+          userId: user.uid,
+          messageId: messageId,
+          positive: positive,
+          feedbackText: comment,
         );
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(comment.isNotEmpty ? 'Thanks for your feedback!' : (positive ? 'Glad this was helpful!' : 'Feedback noted.')),
+              backgroundColor: AppColors.success,
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to save feedback.'), backgroundColor: AppColors.danger),
+          );
+        }
       }
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(positive ? 'Glad this was helpful!' : 'Feedback noted.'),
-          backgroundColor: positive ? AppColors.success : AppColors.textMuted,
-          duration: const Duration(seconds: 2),
-        ),
-      );
     }
   }
 
@@ -573,25 +575,37 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    if (description == null) return; // User cancelled
+
     // Log the report silently
     try {
       await FirebaseFirestore.instance.collection('user_reports').add({
         'userId': user.uid,
         'type': 'ai_error',
-        'description': description ?? '',
+        'description': description,
         'errorDetails': errorDetails,
         'timestamp': FieldValue.serverTimestamp(),
       });
-    } catch (_) {}
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Report sent. Thank you!'),
-          backgroundColor: AppColors.success,
-          duration: Duration(seconds: 2),
-        ),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Report sent. Thank you!'),
+            backgroundColor: AppColors.success,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to send report.'),
+            backgroundColor: AppColors.danger,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
     }
   }
 
