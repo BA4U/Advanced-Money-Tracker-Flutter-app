@@ -574,7 +574,7 @@ export function Settings() {
                                     <div className="tier-badge-container">
                                         <div className={`tier-badge ${userTier}`}>
                                             {userTier === 'pro' ? <Crown size={12} /> : userTier === 'premium' ? <Shield size={12} /> : <User size={12} />}
-                                            <span>{userTier.toUpperCase()} PLAN</span>
+                                            <span>{userTier === 'pro' ? 'PRO MAX' : userTier === 'premium' ? 'SAVVY' : 'FREE'}</span>
                                         </div>
                                         {planExpiresAt && userTier !== 'free' && (
                                             <span className="expiry-text">

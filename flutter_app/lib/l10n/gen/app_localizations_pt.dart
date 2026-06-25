@@ -559,13 +559,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tagline => 'Controle suas finanças com inteligência';
 
   @override
-  String get goPremium => 'Seja Premium';
+  String get goPremium => 'Seja Savvy';
 
   @override
   String get unlockAICoach => 'Desbloqueie o Coach IA e mais';
 
   @override
-  String get upgradeToPro => 'Fazer upgrade para Pro';
+  String get upgradeToPro => 'Atualizar para Pro Max';
 
   @override
   String get unlockProMax => 'Desbloqueie recursos Pro Max';
