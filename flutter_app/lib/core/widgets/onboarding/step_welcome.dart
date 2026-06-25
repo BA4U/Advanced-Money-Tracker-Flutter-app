@@ -76,8 +76,7 @@ class StepWelcome extends ConsumerWidget {
             const SizedBox(height: 12),
             TextButton(
               onPressed: () {
-                final notifier = ref.read(onboardingProvider.notifier);
-                notifier.skipStep();
+                ref.read(onboardingProvider.notifier).advanceStep();
               },
               child: Text(
                 'Skip',

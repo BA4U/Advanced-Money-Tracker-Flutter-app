@@ -7,6 +7,8 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
+import '../../../core/widgets/onboarding/spotlight_helper.dart';
+import '../../../core/providers/onboarding_provider.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
 import '../../goals/models/goal.dart';
@@ -29,7 +31,7 @@ final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).transactions
       .where('userId', isEqualTo: workspaceId)
@@ -42,7 +44,7 @@ final transactionsStreamProvider = StreamProvider.family<List<Transaction>, Stri
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).userGoals(workspaceId)
       .snapshots()
@@ -54,7 +56,7 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, work
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).userDoc(userId)
       .snapshots()
@@ -81,7 +83,7 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).recurring
       .where('userId', isEqualTo: workspaceId)
@@ -109,10 +111,10 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
 
   // For other streams, we are more lenient. If they error, we show empty lists
   // instead of crashing the whole dashboard.
-  final transactions = txAsync.value ?? [];
-  final goals = goalsAsync.value ?? [];
-  final userData = userAsync.value ?? {};
-  final recurring = recAsync.value ?? [];
+  final transactions = txAsync.valueOrNull ?? [];
+  final goals = goalsAsync.valueOrNull ?? [];
+  final userData = userAsync.valueOrNull ?? {};
+  final recurring = recAsync.valueOrNull ?? [];
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
@@ -209,70 +211,100 @@ class DashboardData {
   });
 }
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  final _smartInputKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
+    final onboarding = ref.watch(onboardingProvider);
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
-    return dataAsync.maybeWhen(
-      data: (data) => _DashboardView(data: data),
-      error: (e, stack) => Scaffold(
-        backgroundColor: AppColors.bgDeep,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
-                const SizedBox(height: 24),
-                const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 8),
-                Text(ErrorHandler.userFriendlyError(e), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: Colors.white),
-                  child: const Text('Retry'),
+    ref.listen(dashboardDataStreamProvider(user.uid), (prev, next) {
+      if (!ref.read(onboardingProvider).isActive) return;
+      final prevCount = prev?.valueOrNull?.transactions.length ?? 0;
+      final nextCount = next.valueOrNull?.transactions.length ?? 0;
+      if (nextCount > prevCount && prev != null && prev.hasValue) {
+        ref.read(onboardingProvider.notifier).markTransactionCreated();
+      }
+    });
+
+    return Stack(
+      children: [
+        dataAsync.maybeWhen(
+          data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
+          error: (e, stack) => Scaffold(
+            backgroundColor: AppColors.bgDeep,
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
+                    const SizedBox(height: 24),
+                    const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 8),
+                    Text(ErrorHandler.userFriendlyError(e), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: Colors.white),
+                      child: const Text('Retry'),
+                    ),
+                    TextButton(
+                      onPressed: () => ref.read(authServiceProvider).signOut(),
+                      child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: () => ref.read(authServiceProvider).signOut(),
-                  child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
-                ),
-              ],
+              ),
             ),
           ),
+          orElse: () => _DashboardView(data: DashboardData(
+            name: user.displayName ?? 'User',
+            totalIncome: 0,
+            totalExpense: 0,
+            transactions: [],
+            goals: [],
+            currency: 'INR',
+            balance: 0,
+            projectedBalance: 0,
+            categoryBreakdown: {},
+          ), smartInputKey: _smartInputKey),
         ),
-      ),
-      orElse: () => _DashboardView(data: DashboardData(
-        name: user.displayName ?? 'User',
-        totalIncome: 0,
-        totalExpense: 0,
-        transactions: [],
-        goals: [],
-        currency: 'INR',
-        balance: 0,
-        projectedBalance: 0,
-        categoryBreakdown: {},
-      )),
+        if (onboarding.isActive && onboarding.step == OnboardingStep.smartInput)
+          SpotlightOverlay(
+            targetKey: _smartInputKey,
+            title: 'Quick Log Your Income',
+            description: 'Try typing "income 50,000" in the Quick Log text bar above, or tap the \u{1F3A4} mic button to speak it. The fastest way to log income!',
+            stepIndicator: 'Step 2 of 5',
+            onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
+          ),
+      ],
     );
   }
 }
 
 class _DashboardView extends ConsumerWidget {
   final DashboardData data;
-  const _DashboardView({required this.data});
+  final GlobalKey smartInputKey;
+  const _DashboardView({required this.data, required this.smartInputKey});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWeb = MediaQuery.of(context).size.width > 900;
     final categoriesAsync = ref.watch(categoryTypesProvider);
-    final categories = categoriesAsync.value ?? [];
+    final categories = categoriesAsync.valueOrNull ?? [];
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -331,7 +363,7 @@ class _DashboardView extends ConsumerWidget {
                           children: [
                             _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                             const SizedBox(height: 12),
-                            SmartAiInput(currency: data.currency),
+                            Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
                             const SizedBox(height: 32),
                             _RecentActivitySection(data: data),
                           ],
@@ -359,7 +391,7 @@ class _DashboardView extends ConsumerWidget {
                     children: [
                       _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
-                      SmartAiInput(currency: data.currency),
+                      Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
                       const SizedBox(height: 32),
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),

@@ -79,7 +79,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
-      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
       if (widget.loan == null) {
         final saveFuture = firestore.loans.add(loan.toMap());

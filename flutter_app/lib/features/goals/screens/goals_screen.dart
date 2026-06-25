@@ -7,6 +7,8 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/onboarding/spotlight_helper.dart';
+import '../../../core/providers/onboarding_provider.dart';
 import '../models/goal.dart';
 import '../widgets/goal_modal.dart';
 import '../widgets/goal_card.dart';
@@ -23,7 +25,7 @@ final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -38,22 +40,42 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, user
   });
 });
 
-class GoalsScreen extends ConsumerWidget {
+class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GoalsScreen> createState() => _GoalsScreenState();
+}
+
+class _GoalsScreenState extends ConsumerState<GoalsScreen> {
+  final _createGoalKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
+
+    final onboarding = ref.watch(onboardingProvider);
+
+    ref.listen(goalsStreamProvider(user.uid), (prev, next) {
+      if (!ref.read(onboardingProvider).isActive) return;
+      final prevCount = prev?.valueOrNull?.length ?? 0;
+      final nextCount = next.valueOrNull?.length ?? 0;
+      if (nextCount > prevCount && prev != null && prev.hasValue) {
+        ref.read(onboardingProvider.notifier).markGoalCreated();
+      }
+    });
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
     final sortMode = ref.watch(goalSortProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
-    return Scaffold(
-      backgroundColor: AppColors.bgDeep,
-      body: goalsAsync.when(
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: AppColors.bgDeep,
+          body: goalsAsync.when(
         loading: () => const LoadingWidget(message: 'Loading your goals...'),
         error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (rawGoals) {
@@ -113,7 +135,20 @@ class GoalsScreen extends ConsumerWidget {
           );
         },
       ),
-    );
+    ),
+    if (onboarding.isActive && onboarding.step == OnboardingStep.goals)
+      SpotlightOverlay(
+        targetKey: _createGoalKey,
+        title: 'Set Your First Goal',
+        description: 'Tap the + button below to create a goal.\n\n'
+            'Step 1: Choose a category — try "Emergency Fund" or "Trip".\n'
+            'Step 2: Set a target amount and deadline.\n'
+            'Step 3: Tap Save — that is it!',
+        stepIndicator: 'Step 4 of 5',
+        onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
+      ),
+  ],
+);
   }
 
   /// Two-column layout that lets each card keep its natural height,
@@ -143,6 +178,7 @@ class GoalsScreen extends ConsumerWidget {
   Widget _buildAddGoalButton(BuildContext context, bool isWeb) {
     return Center(
       child: Container(
+        key: _createGoalKey,
         width: double.infinity,
         constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
         child: ElevatedButton.icon(

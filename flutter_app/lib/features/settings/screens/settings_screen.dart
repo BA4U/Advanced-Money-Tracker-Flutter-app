@@ -18,6 +18,8 @@ import '../../../core/services/secure_storage_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../../core/widgets/onboarding/spotlight_helper.dart';
+import '../../../core/providers/onboarding_provider.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
@@ -44,6 +46,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   final _nameController = TextEditingController();
   final _aboutMeController = TextEditingController();
   final _apiKeyController = TextEditingController();
+  final _aboutMeKey = GlobalKey();
   
   String _currency = 'INR';
   String _language = 'en';
@@ -139,6 +142,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       }
 
       if (mounted) {
+        if (updates.containsKey('aboutMe') && (updates['aboutMe'] as String).isNotEmpty) {
+          ref.read(onboardingProvider.notifier).markAboutMeUpdated();
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Profile updated successfully'), backgroundColor: AppColors.success),
         );
@@ -267,39 +273,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
 
-    return Scaffold(
-      backgroundColor: AppColors.bgDeep,
-      appBar: AppBar(
-        title: const Text('Manage your profile, preferences, and workspace.',
-          style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          labelColor: AppColors.primaryColor,
-          unselectedLabelColor: AppColors.textMuted,
-          indicatorColor: AppColors.primaryColor,
-          indicatorWeight: 3,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-          tabs: [
-            Tab(text: context.l10n.profile, icon: Icon(PhosphorIcons.user(), size: 20)),
-            Tab(text: context.l10n.preferences, icon: Icon(PhosphorIcons.sliders(), size: 20)),
-            Tab(text: context.l10n.workspace, icon: Icon(PhosphorIcons.users(), size: 20)),
-            Tab(text: context.l10n.categories, icon: Icon(PhosphorIcons.tag(), size: 20)),
-          ],
-        ),
-      ),
-      body: Center(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 1000),
-          child: TabBarView(
+    final onboarding = ref.watch(onboardingProvider);
+
+    return Stack(
+      children: [
+        Scaffold(
+          backgroundColor: AppColors.bgDeep,
+          appBar: AppBar(
+            title: const Text('Manage your profile, preferences, and workspace.',
+              style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            bottom: TabBar(
+              controller: _tabController,
+              isScrollable: true,
+              labelColor: AppColors.primaryColor,
+              unselectedLabelColor: AppColors.textMuted,
+              indicatorColor: AppColors.primaryColor,
+              indicatorWeight: 3,
+              labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              tabs: [
+                Tab(text: context.l10n.profile, icon: Icon(PhosphorIcons.user(), size: 20)),
+                Tab(text: context.l10n.preferences, icon: Icon(PhosphorIcons.sliders(), size: 20)),
+                Tab(text: context.l10n.workspace, icon: Icon(PhosphorIcons.users(), size: 20)),
+                Tab(text: context.l10n.categories, icon: Icon(PhosphorIcons.tag(), size: 20)),
+              ],
+            ),
+          ),
+          body: Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 1000),
+              child: TabBarView(
             controller: _tabController,
             children: [
               _ProfileTab(
                 nameController: _nameController,
                 aboutMeController: _aboutMeController,
+                aboutMeKey: _aboutMeKey,
                 photoURL: _photoURL,
                 onPickImage: _pickImage,
                 isSaving: _isSaving,
@@ -331,13 +342,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           ),
         ),
       ),
-    );
+    ),
+    if (onboarding.isActive && onboarding.step == OnboardingStep.settings)
+      SpotlightOverlay(
+        targetKey: _aboutMeKey,
+        title: 'Personalize Your Profile',
+        description: 'In the Profile tab, scroll down to "More about you" and write a short bio about yourself.',
+        stepIndicator: 'Step 5 of 5',
+        onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
+      ),
+  ],
+);
   }
 }
 
 class _ProfileTab extends ConsumerWidget {
   final TextEditingController nameController;
   final TextEditingController aboutMeController;
+  final GlobalKey aboutMeKey;
   final String? photoURL;
   final VoidCallback onPickImage;
   final VoidCallback onSave;
@@ -346,6 +368,7 @@ class _ProfileTab extends ConsumerWidget {
   const _ProfileTab({
     required this.nameController,
     required this.aboutMeController,
+    required this.aboutMeKey,
     this.photoURL,
     required this.onPickImage,
     required this.onSave,
@@ -459,6 +482,7 @@ class _ProfileTab extends ConsumerWidget {
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
+                      key: aboutMeKey,
                       controller: aboutMeController,
                       maxLines: 3,
                       maxLength: 150,

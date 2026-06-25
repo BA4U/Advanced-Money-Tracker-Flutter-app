@@ -54,10 +54,6 @@ class OnboardingNotifier extends StateNotifier<OnboardingState> {
     }
   }
 
-  void skipStep() {
-    advanceStep();
-  }
-
   void markTransactionCreated() {
     if (state.step == OnboardingStep.smartInput) {
       state = state.copyWith(transactionCreated: true, step: OnboardingStep.manualAdd);

@@ -4,9 +4,6 @@ import 'package:go_router/go_router.dart';
 import '../../providers/onboarding_provider.dart';
 import '../../services/auth_service.dart';
 import 'step_welcome.dart';
-import 'step_transactions.dart';
-import 'step_goals.dart';
-import 'step_settings.dart';
 import 'step_complete.dart';
 
 class OnboardingCoordinator extends ConsumerStatefulWidget {
@@ -24,7 +21,7 @@ class _OnboardingCoordinatorState extends ConsumerState<OnboardingCoordinator> {
     final user = ref.watch(currentUserProvider);
     final syncStatus = ref.watch(userSyncProvider);
 
-    if (_checkedUserId != user?.uid && user != null && syncStatus.value == true) {
+    if (_checkedUserId != user?.uid && user != null && syncStatus.valueOrNull == true) {
       _checkedUserId = user.uid;
       Future.microtask(() {
         ref.read(onboardingProvider.notifier).checkAndStart(user.uid);
@@ -48,22 +45,32 @@ class _OnboardingCoordinatorState extends ConsumerState<OnboardingCoordinator> {
     final onboarding = ref.watch(onboardingProvider);
     if (!onboarding.isActive) return const SizedBox.shrink();
 
+    final isFullScreen = onboarding.step == OnboardingStep.welcome || onboarding.step == OnboardingStep.complete;
+
     return Stack(
       children: [
         if (onboarding.step == OnboardingStep.welcome)
           const StepWelcome(),
-        if (onboarding.step == OnboardingStep.smartInput || onboarding.step == OnboardingStep.manualAdd)
-          StepTransactionsOverlay(step: onboarding.step),
-        if (onboarding.step == OnboardingStep.goals)
-          const StepGoalsOverlay(),
-        if (onboarding.step == OnboardingStep.settings)
-          const StepSettingsOverlay(),
         if (onboarding.step == OnboardingStep.complete)
           StepComplete(onFinish: () async {
             if (user != null) {
               await ref.read(onboardingProvider.notifier).completeOnboarding(user.uid);
             }
           }),
+        if (!isFullScreen)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            right: 16,
+            child: TextButton(
+              onPressed: () => ref.read(onboardingProvider.notifier).advanceStep(),
+              style: TextButton.styleFrom(
+                backgroundColor: Colors.black38,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              child: const Text('Skip', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+            ),
+          ),
       ],
     );
   }

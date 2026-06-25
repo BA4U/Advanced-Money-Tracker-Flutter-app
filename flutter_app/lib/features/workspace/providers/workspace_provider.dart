@@ -52,7 +52,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     // EDGE CASE FIX: We now listen to the UserSync provider.
     // This ensures we ONLY load workspaces once the profile is confirmed in Firestore.
     ref.listen(userSyncProvider, (prev, next) {
-      if (next.value == true) {
+      if (next.valueOrNull == true) {
         final user = ref.read(currentUserProvider);
         if (user != null) {
           _loadWorkspaces(user.uid, user.email ?? '');
@@ -62,7 +62,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   }
 
   Future<void> _init() async {
-    final syncReady = ref.read(userSyncProvider).value ?? false;
+    final syncReady = ref.read(userSyncProvider).valueOrNull ?? false;
     if (!syncReady) {
       // Still syncing profile, wait for the listener above
       return;
