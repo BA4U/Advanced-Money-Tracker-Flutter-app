@@ -19,6 +19,7 @@ import '../../core/services/firestore_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
+import 'onboarding/onboarding_coordinator.dart';
 
 /// Maps a route to its localized navigation label.
 String navLabelFor(BuildContext context, String? route, String fallback) {
@@ -69,26 +70,31 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       backgroundColor: AppColors.bgDeep,
       drawer: isMobile ? const Drawer(child: _Sidebar(isDrawer: true)) : null,
       body: SafeArea(
-        child: Row(
+        child: Stack(
           children: [
-            if (!isMobile) const _Sidebar(),
-            Expanded(
-              child: Column(
-                children: [
-                  const _TopBar(),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+            Row(
+              children: [
+                if (!isMobile) const _Sidebar(),
+                Expanded(
+                  child: Column(
+                    children: [
+                      const _TopBar(),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+                            ),
+                            child: widget.child,
+                          ),
                         ),
-                        child: widget.child,
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
+            const OnboardingCoordinator(),
           ],
         ),
       ),
