@@ -889,15 +889,15 @@ class _ProfileTab extends ConsumerWidget {
 
             if (tier == 'pro') {
               badgeColor = const Color(0xFF8B5CF6);
-              label = 'PRO PLAN';
+              label = 'PRO MAX';
               icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
             } else if (tier == 'premium') {
               badgeColor = AppColors.success;
-              label = 'PREMIUM';
+              label = 'SAVVY';
               icon = PhosphorIcons.sketchLogo(PhosphorIconsStyle.fill);
             } else {
               badgeColor = AppColors.textMuted;
-              label = 'FREE PLAN';
+              label = 'FREE';
               icon = PhosphorIcons.user();
             }
 
@@ -1352,7 +1352,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   if (isFree && workspaces.length >= 1)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text('Upgrade to PREMIUM to create unlimited shared workspaces.',
+                      child: Text('Upgrade to Savvy to create unlimited shared workspaces.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                     ),

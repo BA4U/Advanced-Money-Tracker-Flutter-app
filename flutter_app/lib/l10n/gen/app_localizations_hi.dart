@@ -559,13 +559,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get tagline => 'अपने पैसों को स्मार्ट तरीके से ट्रैक करें';
 
   @override
-  String get goPremium => 'प्रीमियम लें';
+  String get goPremium => 'सैवी लें';
 
   @override
   String get unlockAICoach => 'AI कोच और बहुत कुछ अनलॉक करें';
 
   @override
-  String get upgradeToPro => 'प्रो में अपग्रेड करें';
+  String get upgradeToPro => 'प्रो मैक्स में अपग्रेड करें';
 
   @override
   String get unlockProMax => 'प्रो मैक्स सुविधाएँ अनलॉक करें';
