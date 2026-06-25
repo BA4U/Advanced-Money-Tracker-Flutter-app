@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/cache_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
@@ -26,19 +28,44 @@ final transactionsProvider = StreamProvider.family<List<Transaction>, String>((r
   if (syncStatus.value != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
-  
-  return firestore.transactions
-      .where('userId', isEqualTo: activeWorkspaceId)
-      .snapshots()
-      .map((snapshot) {
+
+  return _transactionsWithCache(firestore, cache, activeWorkspaceId);
+});
+
+Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  // Load from cache first for instant display
+  final cachedJson = cache.getJson<List<dynamic>>('tx_$workspaceId');
+  if (cachedJson != null && cachedJson.isNotEmpty) {
+    final txs = cachedJson.map((j) {
+      final map = Map<String, dynamic>.from(j as Map);
+      final id = map.remove('id') as String? ?? '';
+      return Transaction.fromMap(map, id);
+    }).toList();
+    txs.sort((a, b) => b.date.compareTo(a.date));
+    yield txs;
+  }
+
+  // Then listen to Firestore for live data
+  await for (final snapshot in firestore.transactions
+      .where('userId', isEqualTo: workspaceId)
+      .snapshots()) {
     final txs = snapshot.docs
         .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
         .toList();
     txs.sort((a, b) => b.date.compareTo(a.date));
-    return txs;
-  });
-});
+
+    // Cache for next launch
+    final cacheList = snapshot.docs.map((doc) => <String, dynamic>{
+      'id': doc.id,
+      ...doc.data() as Map<String, dynamic>,
+    }).toList();
+    unawaited(cache.putJson('tx_$workspaceId', cacheList));
+
+    yield txs;
+  }
+}
 
 final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
   // EDGE CASE FIX: Wait for user sync
@@ -65,6 +92,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   String _categoryFilter = 'all';
   String _timeRangeFilter = 'all';
   DateTimeRange? _customDateRange;
+  int _displayedPages = 1;
+  static const int _pageSize = 10;
 
   @override
   Widget build(BuildContext context) {
@@ -157,11 +186,29 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                         ? EmptyState(message: context.l10n.noTransactionsFound)
                         : ListView.builder(
                             padding: const EdgeInsets.only(bottom: 100),
-                            itemCount: sortedDates.length,
+                            itemCount: sortedDates.length > _pageSize * _displayedPages
+                                ? _pageSize * _displayedPages + 1
+                                : sortedDates.length,
                             itemBuilder: (context, dateIndex) {
+                              // Render "Load More" at the end if there are more pages
+                              if (dateIndex == _pageSize * _displayedPages &&
+                                  sortedDates.length > _pageSize * _displayedPages) {
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  child: Center(
+                                    child: TextButton.icon(
+                                      onPressed: () => setState(() => _displayedPages++),
+                                      icon: Icon(PhosphorIcons.caretDown(), size: 18, color: AppColors.primaryColor),
+                                      label: const Text('Load More',
+                                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                );
+                              }
+
                               final dateKey = sortedDates[dateIndex];
                               final dayTransactions = groupedTransactions[dateKey]!;
-                              
+                               
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -219,7 +266,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               DropdownMenuItem(value: 'expense', child: Text(l10n.expensesFilter)),
               DropdownMenuItem(value: 'income', child: Text(l10n.income)),
             ],
-            onChanged: (val) => setState(() => _typeFilter = val!),
+            onChanged: (val) => setState(() { _typeFilter = val!; _displayedPages = 1; }),
           ),
           const SizedBox(width: 8),
 
@@ -231,7 +278,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               DropdownMenuItem(value: 'all', child: Text(l10n.allCategories)),
               ...uniqueCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))),
             ],
-            onChanged: (val) => setState(() => _categoryFilter = val!),
+            onChanged: (val) => setState(() { _categoryFilter = val!; _displayedPages = 1; }),
           ),
           const SizedBox(width: 8),
 
@@ -250,10 +297,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               if (val == 'custom') {
                 await _pickDateRange();
                 if (_customDateRange != null) {
-                  setState(() => _timeRangeFilter = 'custom');
+                  setState(() { _timeRangeFilter = 'custom'; _displayedPages = 1; });
                 }
               } else {
-                setState(() => _timeRangeFilter = val!);
+                setState(() { _timeRangeFilter = val!; _displayedPages = 1; });
               }
             },
           ),

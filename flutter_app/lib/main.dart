@@ -10,6 +10,7 @@ import 'core/providers/locale_provider.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
+import 'core/services/cache_service.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -48,6 +49,9 @@ void main() async {
 
     // Call the platform-specific initializer
     await platform.getPlatformInitializer().initMain();
+
+    // Initialize local cache (Hive)
+    await CacheService.init();
     
   } catch (e) {
     debugPrint('Critical Initialization Error: $e');
