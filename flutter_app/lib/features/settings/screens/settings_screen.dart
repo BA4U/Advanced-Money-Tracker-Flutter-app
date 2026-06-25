@@ -108,19 +108,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    setState(() => _isSaving = true);
+
     try {
       if (updates.containsKey('displayName')) {
         final newName = updates['displayName'] as String;
         final success = await _tryUpdateName(newName);
-        if (!success) return; 
+        if (!success) {
+          if (mounted) setState(() => _isSaving = false);
+          return;
+        }
       }
       
       final otherUpdates = Map<String, dynamic>.from(updates)..remove('displayName');
       if (otherUpdates.isNotEmpty) {
-        await ref.read(firestoreServiceProvider).userDoc(user.uid).update(otherUpdates);
+        // Use set with merge to avoid "document not found" errors if the doc was never created
+        await ref.read(firestoreServiceProvider).userDoc(user.uid).set(otherUpdates, SetOptions(merge: true));
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profile updated successfully'), backgroundColor: AppColors.success),
+        );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.userFriendlyError(e))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger));
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -155,45 +171,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final currentName = data['displayName'] as String? ?? '';
     if (currentName == newName) return true;
 
-    final lastNameChangeAt = data['lastNameChangeAt'] as int? ?? 0;
-    final lastChange = DateTime.fromMillisecondsSinceEpoch(lastNameChangeAt);
-    if (DateTime.now().difference(lastChange).inDays < 30) {
-      final daysLeft = 30 - DateTime.now().difference(lastChange).inDays;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Name changes are locked for 30 days. You can change it in $daysLeft days.'),
-          backgroundColor: AppColors.danger,
-        ));
-      }
-      return false;
-    }
-
-    bool confirm = false;
-    if (mounted) {
-      confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.surface,
-          title: const Text('Confirm Name Change', style: TextStyle(color: AppColors.textMain)),
-          content: const Text('Are you sure you want to change your name? You will NOT be able to change it again for the next 30 days.', style: TextStyle(color: AppColors.textMuted)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Change Name', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      ) ?? false;
-    }
+    // REMOVED CONFIRMATION POPUP AS REQUESTED
     
-    if (!confirm) return false;
-
     await firestore.updateUserName(user.uid, newName);
+    
+    // Log name change to activity history
+    final activeWorkspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+    await firestore.recordLog(
+      workspaceId: activeWorkspaceId,
+      userId: user.uid,
+      userName: currentName, // Use old name for the log record "Actor"
+      action: 'Updated name to $newName',
+      entityType: 'Profile',
+      entityName: newName,
+    );
+
     await auth_api.FirebaseAuth.instance.currentUser?.updateDisplayName(newName);
     
     return true;
@@ -215,10 +207,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       
       if (!success) {
         final userDoc = await firestore.userDoc(user.uid).get();
-        _nameController.text = userDoc.data()?['displayName'] as String? ?? '';
+        if (userDoc.exists) {
+          _nameController.text = userDoc.data()?['displayName'] as String? ?? '';
+        }
       }
 
-      await firestore.userDoc(user.uid).update({
+      // Use set with merge instead of update to be resilient
+      await firestore.userDoc(user.uid).set({
         'currency': _currency,
         'language': _language,
         'budgetAlerts': _budgetAlerts,
@@ -226,7 +221,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
         'aboutMe': _aboutMeController.text.trim(),
-      });
+      }, SetOptions(merge: true));
 
       final secureStorage = ref.read(secureStorageServiceProvider);
       await secureStorage.write('gemini_api_key', _apiKeyController.text.trim());
@@ -295,6 +290,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 aboutMeController: _aboutMeController,
                 photoURL: _photoURL,
                 onPickImage: _pickImage,
+                isSaving: _isSaving,
                 onSave: () => _saveProfileUpdate({
                   'displayName': _nameController.text.trim(),
                   'aboutMe': _aboutMeController.text.trim(),
@@ -333,6 +329,7 @@ class _ProfileTab extends ConsumerWidget {
   final String? photoURL;
   final VoidCallback onPickImage;
   final VoidCallback onSave;
+  final bool isSaving;
 
   const _ProfileTab({
     required this.nameController,
@@ -340,6 +337,7 @@ class _ProfileTab extends ConsumerWidget {
     this.photoURL,
     required this.onPickImage,
     required this.onSave,
+    this.isSaving = false,
   });
 
   String _maskEmail(String? email) {
@@ -472,14 +470,16 @@ class _ProfileTab extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
               ElevatedButton(
-                onPressed: onSave,
+                onPressed: isSaving ? null : onSave,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryColor,
                   minimumSize: const Size(double.infinity, 54),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                child: Text(context.l10n.saveChanges, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                child: isSaving 
+                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : Text(context.l10n.saveChanges, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               ),
               const SizedBox(height: 24),
               const Text('LEGAL & APP INFO',
@@ -1374,7 +1374,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     
     return GestureDetector(
       onLongPress: isOwner ? () => _confirmDeleteWorkspace(ws) : null,
-      onTap: !isActive ? () => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!) : null,
+      onTap: !isActive ? () {
+        if (ws.id != null) ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
+      } : null,
       child: Container(
         margin: const EdgeInsets.only(bottom: 20),
         decoration: BoxDecoration(
@@ -1443,7 +1445,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                       ),
                       Switch(
                         value: isActive,
-                        onChanged: !isActive ? (v) => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!) : null,
+                        onChanged: !isActive ? (v) {
+                          if (ws.id != null) ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
+                        } : null,
                         activeColor: AppColors.income,
                       ),
                     ],
@@ -1455,7 +1459,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                         Expanded(child: _buildInviteButton(ws, isFree)),
                       const SizedBox(width: 12),
                       IconButton(
-                        onPressed: () => _toggleExpanded(ws.id!),
+                        onPressed: () {
+                          if (ws.id != null) _toggleExpanded(ws.id!);
+                        },
                         icon: Icon(isExpanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(), size: 20),
                         style: IconButton.styleFrom(
                           backgroundColor: AppColors.bgDeep,
@@ -1481,7 +1487,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                         const Text('Members', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
                         if (!isOwner && isActive)
                           TextButton.icon(
-                            onPressed: () => _leaveWorkspace(context, ref, ws.id!, ws.name),
+                            onPressed: () {
+                              if (ws.id != null) _leaveWorkspace(context, ref, ws.id!, ws.name);
+                            },
                             icon: Icon(PhosphorIcons.signOut(), size: 14),
                             label: const Text('Leave', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
                             style: TextButton.styleFrom(foregroundColor: AppColors.danger, padding: EdgeInsets.zero),
@@ -1490,7 +1498,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     ),
                     const SizedBox(height: 12),
                     ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
-                    _buildPendingInvites(ws.id!, isAdmin),
+                    _buildPendingInvites(ws.id ?? '', isAdmin),
                   ],
                 ),
               ),
@@ -1941,7 +1949,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(
             onPressed: () async {
-              if (controller.text.trim().isNotEmpty) {
+              if (controller.text.trim().isNotEmpty && workspace.id != null) {
                 await ref.read(workspaceProvider.notifier).renameWorkspace(workspace.id!, controller.text.trim());
                 if (context.mounted) Navigator.pop(context);
               }
@@ -2168,11 +2176,12 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     await ref.read(firestoreServiceProvider).initializeDefaultCategories(user.uid);
   }
 
-  void _showCategoryEditor(BuildContext context, WidgetRef ref, {CategoryType? category, String? initialType}) {
+    void _showCategoryEditor(BuildContext context, WidgetRef ref, {CategoryType? category, String? initialType}) {
     final nameController = TextEditingController(text: category?.name ?? '');
     String type = category?.transactionType ?? initialType ?? 'expense';
     Color pickerColor = Color(int.parse((category?.color ?? '#3B82F6').replaceAll('#', '0xFF')));
     String selectedIcon = category?.icon ?? 'tag';
+    final budgetController = TextEditingController(text: (category?.budgetLimit ?? 0) > 0 ? category!.budgetLimit.toStringAsFixed(2) : '');
 
     final List<Map<String, dynamic>> iconOptions = [
       {'name': 'money', 'icon': PhosphorIcons.money()},
@@ -2190,6 +2199,8 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
       {'name': 'tag', 'icon': PhosphorIcons.tag()},
       {'name': 'heart', 'icon': PhosphorIcons.heart()},
     ];
+
+    final isExpenseCategory = type == 'expense';
 
     showModalBottomSheet(
       context: context,
@@ -2293,6 +2304,25 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                       },
                     ),
                   ),
+                  if (isExpenseCategory) ...[
+                    const SizedBox(height: 24),
+                    const Text('Set Budget (Optional)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: budgetController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
+                      decoration: InputDecoration(
+                        labelText: 'Monthly Budget',
+                        hintText: 'e.g. 5000',
+                        prefixText: '₹ ',
+                        prefixStyle: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                        helperText: 'Leave empty for no budget limit',
+                        helperStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 32),
                   ElevatedButton(
                     onPressed: () async {
@@ -2300,7 +2330,10 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                       final user = ref.read(currentUserProvider);
                       final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
 
+                      if (workspaceId == null) return;
+
                       final colorHex = '#${pickerColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+                      final budgetLimit = double.tryParse(budgetController.text.trim()) ?? 0.0;
 
                       final data = {
                         'name': nameController.text.trim(),
@@ -2309,15 +2342,24 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'icon': selectedIcon,
                         'userId': workspaceId,
                         'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                        'budgetLimit': budgetLimit,
                       };
 
-                      if (category == null) {
-                        data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
-                        await FirebaseFirestore.instance.collection('categoryTypes').add(data);
-                      } else {
-                        await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).update(data);
+                      try {
+                        if (category == null) {
+                          data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
+                          await FirebaseFirestore.instance.collection('categoryTypes').add(data);
+                        } else {
+                          await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).set(data, SetOptions(merge: true));
+                        }
+                        if (context.mounted) Navigator.pop(context);
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to save category: ${e.toString()}'), backgroundColor: AppColors.danger),
+                          );
+                        }
                       }
-                      if (context.mounted) Navigator.pop(context);
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primaryColor,

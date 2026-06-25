@@ -319,10 +319,9 @@ function CategoryModal({
                     />
 
                     <Input
-                        label={`Monthly Budget Limit (${currencySymbol})`}
+                        label={`Monthly Budget Limit (${currencySymbol}) (Optional)`}
                         type="number"
                         step="0.01"
-                        required
                         value={formData.budgetLimit}
                         onChange={(e) => setFormData({ ...formData, budgetLimit: parseFloat(e.target.value) || 0 })}
                     />
