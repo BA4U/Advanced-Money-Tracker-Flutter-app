@@ -9,6 +9,7 @@ import '../../../core/services/connectivity_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/services/budget_alert_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -101,6 +102,19 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           user.uid,
           txn.toMap(),
           (title, body) {
+            ref.read(localNotificationServiceProvider).showNotification(
+              id: DateTime.now().millisecondsSinceEpoch.hashCode,
+              title: title,
+              body: body,
+            );
+          },
+        );
+
+        // Check budget thresholds for expense transactions (non-blocking)
+        ref.read(budgetAlertServiceProvider).checkTransactionBudget(
+          userId: user.uid,
+          txData: txn.toMap(),
+          showNotification: (title, body) {
             ref.read(localNotificationServiceProvider).showNotification(
               id: DateTime.now().millisecondsSinceEpoch.hashCode,
               title: title,
