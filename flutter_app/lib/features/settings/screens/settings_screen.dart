@@ -18,7 +18,6 @@ import '../../../core/services/secure_storage_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
-import '../../../core/widgets/onboarding/spotlight_helper.dart';
 import '../../../core/providers/onboarding_provider.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
@@ -273,38 +272,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
 
-    final onboarding = ref.watch(onboardingProvider);
-
-    return Stack(
-      children: [
-        Scaffold(
-          backgroundColor: AppColors.bgDeep,
-          appBar: AppBar(
-            title: const Text('Manage your profile, preferences, and workspace.',
-              style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            bottom: TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              labelColor: AppColors.primaryColor,
-              unselectedLabelColor: AppColors.textMuted,
-              indicatorColor: AppColors.primaryColor,
-              indicatorWeight: 3,
-              labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-              tabs: [
-                Tab(text: context.l10n.profile, icon: Icon(PhosphorIcons.user(), size: 20)),
-                Tab(text: context.l10n.preferences, icon: Icon(PhosphorIcons.sliders(), size: 20)),
-                Tab(text: context.l10n.workspace, icon: Icon(PhosphorIcons.users(), size: 20)),
-                Tab(text: context.l10n.categories, icon: Icon(PhosphorIcons.tag(), size: 20)),
-              ],
-            ),
-          ),
-          body: Center(
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 1000),
-              child: TabBarView(
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      appBar: AppBar(
+        title: const Text('Manage your profile, preferences, and workspace.',
+          style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        bottom: TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          labelColor: AppColors.primaryColor,
+          unselectedLabelColor: AppColors.textMuted,
+          indicatorColor: AppColors.primaryColor,
+          indicatorWeight: 3,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          tabs: [
+            Tab(text: context.l10n.profile, icon: Icon(PhosphorIcons.user(), size: 20)),
+            Tab(text: context.l10n.preferences, icon: Icon(PhosphorIcons.sliders(), size: 20)),
+            Tab(text: context.l10n.workspace, icon: Icon(PhosphorIcons.users(), size: 20)),
+            Tab(text: context.l10n.categories, icon: Icon(PhosphorIcons.tag(), size: 20)),
+          ],
+        ),
+      ),
+      body: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 1000),
+          child: TabBarView(
             controller: _tabController,
             children: [
               _ProfileTab(
@@ -328,7 +323,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 onCurrencyChanged: (v) => setState(() => _currency = v!),
                 onLanguageChanged: (v) {
                   setState(() => _language = v!);
-                  // Apply the new language across the whole app immediately.
                   ref.read(localeProvider.notifier).setLocale(v!);
                 },
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
@@ -342,17 +336,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
           ),
         ),
       ),
-    ),
-    if (onboarding.isActive && onboarding.step == OnboardingStep.settings)
-      SpotlightOverlay(
-        targetKey: _aboutMeKey,
-        title: 'Personalize Your Profile',
-        description: 'In the Profile tab, scroll down to "More about you" and write a short bio about yourself.',
-        stepIndicator: 'Step 5 of 5',
-        onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
-      ),
-  ],
-);
+    );
   }
 }
 
@@ -673,10 +657,11 @@ class _ProfileTab extends ConsumerWidget {
           const SnackBar(content: Text('Thank you for your feedback!'), backgroundColor: AppColors.success),
         );
       }
-    } catch (_) {
+      } catch (e) {
+      debugPrint('Feedback submission error: $e');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not send feedback. Please try again.'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     }
@@ -2390,9 +2375,10 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         }
                         if (context.mounted) Navigator.pop(context);
                       } catch (e) {
+                        debugPrint('Category save error: $e');
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Failed to save category: ${e.toString()}'), backgroundColor: AppColors.danger),
+                            const SnackBar(content: Text('Failed to save category. Please try again.'), backgroundColor: AppColors.danger),
                           );
                         }
                       }

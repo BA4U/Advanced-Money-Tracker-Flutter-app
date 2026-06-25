@@ -62,6 +62,8 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
             targetGlobal.dy - overlayGlobal.dy + renderBox.size.height / 2,
           );
         });
+      } else if (mounted) {
+        Future.delayed(const Duration(milliseconds: 100), _updateTarget);
       }
     });
   }
@@ -74,30 +76,40 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
 
   @override
   Widget build(BuildContext context) {
-    if (_targetCenter == null) return const SizedBox.shrink();
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
+
+        if (_targetCenter == null) {
+          return Stack(
+            children: [
+              Positioned.fill(child: Container(color: Colors.black.withOpacity(0.55))),
+              Center(child: _buildCardContent()),
+            ],
+          );
+        }
+
         final center = _targetCenter!;
         final showAbove = center.dy > size.height * 0.55;
 
         return Stack(
           children: [
             Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _pulseAnim,
-                builder: (context, _) {
-                  return CustomPaint(
-                    painter: _SpotlightPainter(
-                      barrierColor: Colors.black.withOpacity(0.55),
-                      cutoutCenter: center,
-                      cutoutRadius: widget.spotlightRadius,
-                      glowColor: AppColors.primaryColor,
-                      pulseValue: _pulseAnim.value,
-                    ),
-                  );
-                },
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _pulseAnim,
+                  builder: (context, _) {
+                    return CustomPaint(
+                      painter: _SpotlightPainter(
+                        barrierColor: Colors.black.withOpacity(0.55),
+                        cutoutCenter: center,
+                        cutoutRadius: widget.spotlightRadius,
+                        glowColor: AppColors.primaryColor,
+                        pulseValue: _pulseAnim.value,
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
             _buildInstructionCard(showAbove, center, size),
@@ -125,63 +137,110 @@ class _SpotlightOverlayState extends State<SpotlightOverlay>
       top: top,
       left: left.clamp(12, screenSize.width - cardWidth - 12),
       width: cardWidth,
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: const [
-              BoxShadow(color: Colors.black38, blurRadius: 24, offset: Offset(0, 8)),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(widget.title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.textMain,
-                )),
-              const SizedBox(height: 12),
-              Text(widget.description,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textMuted,
-                  fontWeight: FontWeight.w500,
-                  height: 1.4,
-                )),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(widget.stepIndicator,
-                    style: TextStyle(
-                      color: AppColors.textMuted.withOpacity(0.4),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    )),
-                  if (widget.onSkip != null)
-                    GestureDetector(
-                      onTap: widget.onSkip,
-                      child: Text('Skip',
-                        style: TextStyle(
-                          color: AppColors.textMuted.withOpacity(0.6),
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        )),
-                    ),
-                ],
-              ),
-            ],
-          ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (!showAbove) _buildArrow(up: true),
+          _buildCardContent(),
+          if (showAbove) _buildArrow(up: false),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArrow({required bool up}) {
+    return CustomPaint(
+      size: const Size(24, 10),
+      painter: _ArrowPainter(color: AppColors.surface, up: up),
+    );
+  }
+
+  Widget _buildCardContent() {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [
+            BoxShadow(color: Colors.black38, blurRadius: 24, offset: Offset(0, 8)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.title,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: AppColors.textMain,
+              )),
+            const SizedBox(height: 12),
+            Text(widget.description,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted,
+                fontWeight: FontWeight.w500,
+                height: 1.4,
+              )),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(widget.stepIndicator,
+                  style: TextStyle(
+                    color: AppColors.textMuted.withOpacity(0.4),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  )),
+                if (widget.onSkip != null)
+                  GestureDetector(
+                    onTap: widget.onSkip,
+                    child: Text('Skip',
+                      style: TextStyle(
+                        color: AppColors.textMuted.withOpacity(0.6),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      )),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _ArrowPainter extends CustomPainter {
+  final Color color;
+  final bool up;
+
+  _ArrowPainter({required this.color, required this.up});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final path = Path();
+    if (up) {
+      path.moveTo(0, size.height);
+      path.lineTo(size.width / 2, 0);
+      path.lineTo(size.width, size.height);
+    } else {
+      path.moveTo(0, 0);
+      path.lineTo(size.width / 2, size.height);
+      path.lineTo(size.width, 0);
+    }
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.up != up;
 }
 
 class _SpotlightPainter extends CustomPainter {

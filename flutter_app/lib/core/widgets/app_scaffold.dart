@@ -8,20 +8,16 @@ import '../../core/utils/error_handler.dart';
 import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
-import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
 import '../../features/workspace_v2/providers/navigation_provider.dart';
 import '../../features/workspace_v2/providers/notification_provider.dart';
 import '../../features/workspace_v2/providers/permissions_provider.dart';
 import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
-import '../../core/services/firestore_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
-import '../providers/onboarding_provider.dart';
 import 'onboarding/onboarding_coordinator.dart';
-import 'onboarding/spotlight_helper.dart';
 
 /// Maps a route to its localized navigation label.
 String navLabelFor(BuildContext context, String? route, String fallback) {
@@ -57,8 +53,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     // Watch the global user sync status
     final syncStatus = ref.watch(userSyncProvider);
     final user = ref.watch(currentUserProvider);
-    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
-    final onboarding = ref.watch(onboardingProvider);
 
     // If logged in but sync not finished, show the professional loading screen.
     // This prevents "Permission Denied" errors from providers.
@@ -100,14 +94,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
               ],
             ),
             const OnboardingCoordinator(),
-            if (onboarding.isActive && onboarding.step == OnboardingStep.manualAdd)
-              SpotlightOverlay(
-                targetKey: _addButtonKey,
-                title: 'Add a Manual Expense',
-                description: 'Tap the + button below to add a manual expense. Pick a category, enter the amount, and add a note.',
-                stepIndicator: 'Step 3 of 5',
-                onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
-              ),
           ],
         ),
       ),

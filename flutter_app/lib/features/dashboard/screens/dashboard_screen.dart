@@ -7,7 +7,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
-import '../../../core/widgets/onboarding/spotlight_helper.dart';
 import '../../../core/providers/onboarding_provider.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
@@ -226,7 +225,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
-    final onboarding = ref.watch(onboardingProvider);
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
     ref.listen(dashboardDataStreamProvider(user.uid), (prev, next) {
@@ -238,59 +236,47 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       }
     });
 
-    return Stack(
-      children: [
-        dataAsync.maybeWhen(
-          data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
-          error: (e, stack) => Scaffold(
-            backgroundColor: AppColors.bgDeep,
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
-                    const SizedBox(height: 24),
-                    const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 8),
-                    Text(ErrorHandler.userFriendlyError(e), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                    const SizedBox(height: 24),
-                    ElevatedButton(
-                      onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
-                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: Colors.white),
-                      child: const Text('Retry'),
-                    ),
-                    TextButton(
-                      onPressed: () => ref.read(authServiceProvider).signOut(),
-                      child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
-                    ),
-                  ],
+    return dataAsync.maybeWhen(
+      data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
+      error: (e, stack) => Scaffold(
+        backgroundColor: AppColors.bgDeep,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
+                const SizedBox(height: 24),
+                const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                Text(ErrorHandler.userFriendlyError(e), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: Colors.white),
+                  child: const Text('Retry'),
                 ),
-              ),
+                TextButton(
+                  onPressed: () => ref.read(authServiceProvider).signOut(),
+                  child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
+                ),
+              ],
             ),
           ),
-          orElse: () => _DashboardView(data: DashboardData(
-            name: user.displayName ?? 'User',
-            totalIncome: 0,
-            totalExpense: 0,
-            transactions: [],
-            goals: [],
-            currency: 'INR',
-            balance: 0,
-            projectedBalance: 0,
-            categoryBreakdown: {},
-          ), smartInputKey: _smartInputKey),
         ),
-        if (onboarding.isActive && onboarding.step == OnboardingStep.smartInput)
-          SpotlightOverlay(
-            targetKey: _smartInputKey,
-            title: 'Quick Log Your Income',
-            description: 'Try typing "income 50,000" in the Quick Log text bar above, or tap the \u{1F3A4} mic button to speak it. The fastest way to log income!',
-            stepIndicator: 'Step 2 of 5',
-            onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
-          ),
-      ],
+      ),
+      orElse: () => _DashboardView(data: DashboardData(
+        name: user.displayName ?? 'User',
+        totalIncome: 0,
+        totalExpense: 0,
+        transactions: [],
+        goals: [],
+        currency: 'INR',
+        balance: 0,
+        projectedBalance: 0,
+        categoryBreakdown: {},
+      ), smartInputKey: _smartInputKey),
     );
   }
 }

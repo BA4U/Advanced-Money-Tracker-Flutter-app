@@ -7,7 +7,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/onboarding/spotlight_helper.dart';
 import '../../../core/providers/onboarding_provider.dart';
 import '../models/goal.dart';
 import '../widgets/goal_modal.dart';
@@ -55,8 +54,6 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
-    final onboarding = ref.watch(onboardingProvider);
-
     ref.listen(goalsStreamProvider(user.uid), (prev, next) {
       if (!ref.read(onboardingProvider).isActive) return;
       final prevCount = prev?.valueOrNull?.length ?? 0;
@@ -71,11 +68,9 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     final sortMode = ref.watch(goalSortProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
-    return Stack(
-      children: [
-        Scaffold(
-          backgroundColor: AppColors.bgDeep,
-          body: goalsAsync.when(
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: goalsAsync.when(
         loading: () => const LoadingWidget(message: 'Loading your goals...'),
         error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (rawGoals) {
@@ -135,21 +130,9 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
           );
         },
       ),
-    ),
-    if (onboarding.isActive && onboarding.step == OnboardingStep.goals)
-      SpotlightOverlay(
-        targetKey: _createGoalKey,
-        title: 'Set Your First Goal',
-        description: 'Tap the + button below to create a goal.\n\n'
-            'Step 1: Choose a category — try "Emergency Fund" or "Trip".\n'
-            'Step 2: Set a target amount and deadline.\n'
-            'Step 3: Tap Save — that is it!',
-        stepIndicator: 'Step 4 of 5',
-        onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
-      ),
-  ],
-);
+    );
   }
+
 
   /// Two-column layout that lets each card keep its natural height,
   /// avoiding the dead space caused by fixed aspect-ratio grid cells.

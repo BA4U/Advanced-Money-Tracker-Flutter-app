@@ -638,9 +638,10 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
                 }
                 if (mounted) Navigator.pop(context);
               } catch (e) {
+                debugPrint('Export error: $e');
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Export failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+                    const SnackBar(content: Text('Export failed. Please try again.'), backgroundColor: AppColors.danger),
                   );
                 }
               }
