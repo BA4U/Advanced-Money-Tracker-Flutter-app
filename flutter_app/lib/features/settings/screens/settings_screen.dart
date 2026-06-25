@@ -44,6 +44,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   final _nameController = TextEditingController();
   final _aboutMeController = TextEditingController();
   final _apiKeyController = TextEditingController();
+  final _aboutMeKey = GlobalKey();
   
   String _currency = 'INR';
   String _language = 'en';
@@ -300,6 +301,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
               _ProfileTab(
                 nameController: _nameController,
                 aboutMeController: _aboutMeController,
+                aboutMeKey: _aboutMeKey,
                 photoURL: _photoURL,
                 onPickImage: _pickImage,
                 isSaving: _isSaving,
@@ -317,7 +319,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 onCurrencyChanged: (v) => setState(() => _currency = v!),
                 onLanguageChanged: (v) {
                   setState(() => _language = v!);
-                  // Apply the new language across the whole app immediately.
                   ref.read(localeProvider.notifier).setLocale(v!);
                 },
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
@@ -338,6 +339,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
 class _ProfileTab extends ConsumerWidget {
   final TextEditingController nameController;
   final TextEditingController aboutMeController;
+  final GlobalKey aboutMeKey;
   final String? photoURL;
   final VoidCallback onPickImage;
   final VoidCallback onSave;
@@ -346,6 +348,7 @@ class _ProfileTab extends ConsumerWidget {
   const _ProfileTab({
     required this.nameController,
     required this.aboutMeController,
+    required this.aboutMeKey,
     this.photoURL,
     required this.onPickImage,
     required this.onSave,
@@ -459,6 +462,7 @@ class _ProfileTab extends ConsumerWidget {
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
+                      key: aboutMeKey,
                       controller: aboutMeController,
                       maxLines: 3,
                       maxLength: 150,
@@ -649,10 +653,11 @@ class _ProfileTab extends ConsumerWidget {
           const SnackBar(content: Text('Thank you for your feedback!'), backgroundColor: AppColors.success),
         );
       }
-    } catch (_) {
+      } catch (e) {
+      debugPrint('Feedback submission error: $e');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not send feedback. Please try again.'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     }
@@ -2366,9 +2371,10 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         }
                         if (context.mounted) Navigator.pop(context);
                       } catch (e) {
+                        debugPrint('Category save error: $e');
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Failed to save category: ${e.toString()}'), backgroundColor: AppColors.danger),
+                            const SnackBar(content: Text('Failed to save category. Please try again.'), backgroundColor: AppColors.danger),
                           );
                         }
                       }

@@ -35,6 +35,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // --- Notifications — user can read/update/delete own, create any ---
+    // The app displays real-time notification badges via notificationsStreamProvider.
+    match /notifications/{notificationId} {
+      allow read, update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
+      allow create: if isSignedIn();
+    }
+
     // --- Users Collection ---
     match /users/{userId} {
       allow read, write: if isOwner(userId);

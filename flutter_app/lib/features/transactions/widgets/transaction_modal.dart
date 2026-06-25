@@ -63,7 +63,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
-    final categories = ref.read(categoryTypesProvider).value ?? [];
+    final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
     final selectedCat = categories.firstWhere((c) => c.name == _category, orElse: () => categories.firstWhere((c) => true, orElse: () => CategoryType(id: '', name: 'General', color: '#3B82F6', transactionType: 'expense', icon: 'tag')));
 
     final txn = Transaction(
@@ -85,7 +85,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
-      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
       
       if (widget.transaction == null) {
         // In offline mode, Firestore.add returns a Future that only completes 
