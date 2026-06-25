@@ -87,6 +87,11 @@ dependencies:
   path_provider_macos: ^2.0.7
   path_provider_windows: ^2.3.0
 
+  # Performance
+  firebase_storage: ^11.7.0
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+
 dependency_overrides:
   intl: ^0.20.2
 
