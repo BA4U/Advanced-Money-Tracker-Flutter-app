@@ -19,7 +19,9 @@ import '../../core/services/firestore_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
+import '../providers/onboarding_provider.dart';
 import 'onboarding/onboarding_coordinator.dart';
+import 'onboarding/spotlight_helper.dart';
 
 /// Maps a route to its localized navigation label.
 String navLabelFor(BuildContext context, String? route, String fallback) {
@@ -48,16 +50,19 @@ class AppScaffold extends ConsumerStatefulWidget {
 }
 
 class _AppScaffoldState extends ConsumerState<AppScaffold> {
+  final _addButtonKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     // Watch the global user sync status
     final syncStatus = ref.watch(userSyncProvider);
     final user = ref.watch(currentUserProvider);
-    final isOffline = ref.watch(isOfflineProvider).value ?? false;
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
+    final onboarding = ref.watch(onboardingProvider);
 
     // If logged in but sync not finished, show the professional loading screen.
     // This prevents "Permission Denied" errors from providers.
-    if (user != null && syncStatus.value != true) {
+    if (user != null && syncStatus.valueOrNull != true) {
       return _buildSyncingScreen(syncStatus.error);
     }
 
@@ -95,10 +100,18 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
               ],
             ),
             const OnboardingCoordinator(),
+            if (onboarding.isActive && onboarding.step == OnboardingStep.manualAdd)
+              SpotlightOverlay(
+                targetKey: _addButtonKey,
+                title: 'Add a Manual Expense',
+                description: 'Tap the + button below to add a manual expense. Pick a category, enter the amount, and add a note.',
+                stepIndicator: 'Step 3 of 5',
+                onSkip: () => ref.read(onboardingProvider.notifier).advanceStep(),
+              ),
           ],
         ),
       ),
-      bottomNavigationBar: isMobile ? _BottomNav(location: location) : null,
+      bottomNavigationBar: isMobile ? _BottomNav(location: location, addButtonKey: _addButtonKey) : null,
     );
   }
 
@@ -158,7 +171,8 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
 class _BottomNav extends ConsumerWidget {
   final String location;
-  const _BottomNav({required this.location});
+  final GlobalKey addButtonKey;
+  const _BottomNav({required this.location, required this.addButtonKey});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -215,6 +229,7 @@ class _BottomNav extends ConsumerWidget {
           return BottomNavigationBarItem(
             icon: isAdd 
               ? Container(
+                  key: addButtonKey,
                   width: 44, height: 44,
                   decoration: const BoxDecoration(
                     color: AppColors.primaryColor, 
@@ -417,9 +432,9 @@ class _TopBar extends ConsumerWidget {
 class _OfflineIndicator extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isOffline = ref.watch(isOfflineProvider).value ?? false;
-    if (!isOffline) return const SizedBox.shrink();
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
 
+    if (!isOffline) return const SizedBox.shrink();
     return Tooltip(
       message: 'Working Offline - Data will sync when connected',
       child: Container(

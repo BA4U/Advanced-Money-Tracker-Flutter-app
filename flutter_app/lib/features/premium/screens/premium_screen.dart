@@ -303,7 +303,7 @@ class _PricingCardState extends State<_PricingCard> {
 
   void _updateRemaining() {
     if (widget.tier.offerEndsAt == null) return;
-    final diff = Duration(milliseconds: widget.tier.offerEndsAt! - DateTime.now().millisecondsSinceEpoch);
+    Duration diff = Duration(milliseconds: widget.tier.offerEndsAt! - DateTime.now().millisecondsSinceEpoch);
     if (diff.isNegative) diff = Duration.zero;
     if (_remaining != diff) {
       setState(() => _remaining = diff);

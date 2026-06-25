@@ -25,7 +25,7 @@ import '../../../core/utils/l10n_ext.dart';
 final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final cache = ref.read(cacheServiceProvider);
@@ -70,7 +70,7 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
 final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return 'INR';
+  if (syncStatus.valueOrNull != true) return 'INR';
 
   final firestore = ref.read(firestoreServiceProvider);
   final doc = await firestore.userDoc(userId).get();
@@ -153,7 +153,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             }).toList();
           }
 
-          final currency = currencyAsync.value ?? 'INR';
+          final currency = currencyAsync.valueOrNull ?? 'INR';
 
           // Grouping transactions by date
           final Map<String, List<Transaction>> groupedTransactions = {};
@@ -179,7 +179,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   Text(context.l10n.transactionsSubtitle,
                     style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 16),
-                  _buildFilterRow(categoriesAsync.value ?? []),
+                  _buildFilterRow(categoriesAsync.valueOrNull ?? []),
                   const SizedBox(height: 24),
                   Expanded(
                     child: filtered.isEmpty

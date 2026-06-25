@@ -107,7 +107,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       if (user == null) return;
 
       final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-      final categories = ref.read(categoryTypesProvider).value ?? [];
+      final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
 
       final parsed = _parseLocally(text, categories);
       
