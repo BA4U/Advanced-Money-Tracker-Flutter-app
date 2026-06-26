@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/suggestion_service.dart';
 import '../../../core/utils/formatters.dart';
@@ -21,7 +22,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -59,7 +60,7 @@ class LoansScreen extends ConsumerWidget {
       backgroundColor: AppColors.bgDeep,
       body: loansAsync.when(
         loading: () => const LoadingWidget(message: 'Calculating your debts...'),
-        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (loans) => loans.isEmpty
             ? EmptyState(
                 message: 'No loans yet', 
@@ -72,11 +73,9 @@ class LoansScreen extends ConsumerWidget {
                   child: ListView(
                     padding: const EdgeInsets.all(24),
                     children: [
-                      const Text('Loans & EMIs', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
-                      const SizedBox(height: 4),
-                      Text('Track your debts, manage interest rates, and plan your repayment journey.', 
-                        style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 24),
+                      Text('Manage debts, track interest, and plan repayments.', 
+                        style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 16),
                       if (isWeb)
                         GridView.builder(
                           shrinkWrap: true,

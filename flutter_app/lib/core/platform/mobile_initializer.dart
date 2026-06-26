@@ -27,27 +27,33 @@ class MobileInitializer implements PlatformInitializer {
     final localNotif = ref.read(localNotificationServiceProvider);
     localNotif.initialize().then((_) async {
       final firestore = ref.read(firestoreServiceProvider);
-      
-      // Check Master Control in Firestore
-      final engagementConfig = await firestore.getDoc('notification_configs', 'engagement_config');
-      final isActive = engagementConfig?['isActive'] ?? true;
+      final user = ref.read(currentUserProvider);
+
+      if (user != null) {
+        // Start pending_push listener — Firebase Functions write here to deliver
+        // targeted push notifications without an app update.
+        localNotif.startPendingPushListener(user.uid);
+      }
+
+      // Check master engagement switch (notification_rules/engagement_master)
+      final masterConfig = await firestore.getDoc('notification_rules', 'engagement_master');
+      final isActive = masterConfig?['isActive'] ?? true;
 
       if (isActive) {
-        final user = ref.read(currentUserProvider);
         if (user != null) {
-          // Fetch Daily Motivation specific config
-          final motivationConfig = await firestore.getDoc('notification_configs', 'daily_motivation');
-          
+          // Fetch scheduled notification configs from notification_rules
+          final motivationConfig = await firestore.getDoc('notification_rules', 'daily_motivation');
+
           localNotif.scheduleSmartEngagement(
             user.displayName ?? 'there',
             dailyActive: motivationConfig?['isActive'] ?? true,
-            dailyMessage: motivationConfig?['message'],
+            dailyMessage: motivationConfig?['body'],
           );
         }
       } else {
-        debugPrint('[SmartNotification] Engagement is disabled by Admin. Cancelling existing notifications.');
-        localNotif.cancelNotification(2001); // Motivation
-        localNotif.cancelNotification(2002); // Nudge
+        debugPrint('[Notifications] Master switch OFF — cancelling scheduled notifications.');
+        localNotif.cancelNotification(2001); // Daily motivation
+        localNotif.cancelNotification(2002); // We miss you
       }
     });
     

@@ -30,9 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            // Load keystore from key.properties (create this file - NEVER commit with real passwords)
+            def keyPropsFile = rootProject.file('key.properties')
+            if (keyPropsFile.exists()) {
+                def keyProps = new Properties()
+                keyProps.load(new FileInputStream(keyPropsFile))
+                storeFile = file(keyProps['storeFile'])
+                storePassword = keyProps['storePassword']
+                keyAlias = keyProps['keyAlias']
+                keyPassword = keyProps['keyPassword']
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.debug
+            signingConfig = signingConfigs.release
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

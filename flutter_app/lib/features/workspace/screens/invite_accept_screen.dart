@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../models/workspace.dart';
 import '../providers/workspace_provider.dart';
 
@@ -56,7 +57,7 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
       });
     } catch (e) {
       setState(() {
-        _error = "Error loading invitation: $e";
+        _error = ErrorHandler.userFriendlyError(e);
         _loading = false;
       });
     }
@@ -77,7 +78,7 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = ErrorHandler.userFriendlyError(e);
           _loading = false;
         });
       }

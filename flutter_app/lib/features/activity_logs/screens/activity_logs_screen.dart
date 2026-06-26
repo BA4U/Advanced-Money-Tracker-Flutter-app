@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../providers/activity_log_provider.dart';
@@ -23,7 +24,8 @@ class ActivityLogsScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Activity History', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20)),
+        title: const Text('Monitor all your past actions and account changes.',
+          style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         centerTitle: false,
       ),
@@ -61,7 +63,7 @@ class ActivityLogsScreen extends ConsumerWidget {
             const Text('Syncing Protected Logs', 
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textMain)),
             const SizedBox(height: 8),
-            Text('Syncing history... ($e)',
+            Text('Syncing history... (${ErrorHandler.userFriendlyError(e)})',
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
             const SizedBox(height: 24),

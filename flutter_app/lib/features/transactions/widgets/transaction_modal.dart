@@ -6,8 +6,10 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/services/budget_alert_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -61,7 +63,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
-    final categories = ref.read(categoryTypesProvider).value ?? [];
+    final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
     final selectedCat = categories.firstWhere((c) => c.name == _category, orElse: () => categories.firstWhere((c) => true, orElse: () => CategoryType(id: '', name: 'General', color: '#3B82F6', transactionType: 'expense', icon: 'tag')));
 
     final txn = Transaction(
@@ -83,7 +85,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
-      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
       
       if (widget.transaction == null) {
         // In offline mode, Firestore.add returns a Future that only completes 
@@ -95,17 +97,30 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           await saveFuture;
         }
         
-        // Trigger Free Marketing Rules Logic (non-blocking)
-        firestore.processMarketingRules(
-          user.uid, 
-          txn.toMap(), 
+        // Evaluate backend-driven notification rules (non-blocking)
+        firestore.evaluateNotificationRules(
+          user.uid,
+          txn.toMap(),
           (title, body) {
             ref.read(localNotificationServiceProvider).showNotification(
               id: DateTime.now().millisecondsSinceEpoch.hashCode,
               title: title,
               body: body,
             );
-          }
+          },
+        );
+
+        // Check budget thresholds for expense transactions (non-blocking)
+        ref.read(budgetAlertServiceProvider).checkTransactionBudget(
+          userId: user.uid,
+          txData: txn.toMap(),
+          showNotification: (title, body) {
+            ref.read(localNotificationServiceProvider).showNotification(
+              id: DateTime.now().millisecondsSinceEpoch.hashCode,
+              title: title,
+              body: body,
+            );
+          },
         );
 
         await firestore.recordLog(
@@ -140,7 +155,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -397,7 +412,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error deleting: $e'), backgroundColor: AppColors.danger),
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
           );
         }
       } finally {

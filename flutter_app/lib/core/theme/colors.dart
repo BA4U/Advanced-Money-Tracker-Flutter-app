@@ -1,4 +1,4 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/material.dart';
 
 class AppColors {
   AppColors._();
@@ -23,4 +23,6 @@ class AppColors {
   static const cyan = Color(0xFF06B6D4);
   static const pink = Color(0xFFEC4899);
   static const slate = Color(0xFF64748B);
+  static const goldenYellow = Color(0xFFFFD60A);
+  static const white = Colors.white;
 }

@@ -79,7 +79,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
                       ),
                       sectionsSpace: 4,
                       centerSpaceRadius: 35,
-                      sections: _buildSections(sortedEntries, totalExpense),
+                      sections: _buildSections(sortedEntries),
                     ),
                   ),
                   FittedBox(
@@ -122,7 +122,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
     );
   }
 
-  List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries, double total) {
+  List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries) {
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -224,6 +224,7 @@ class _LegendItem extends StatelessWidget {
   final bool isTouched;
 
   const _LegendItem({
+    super.key,
     required this.color,
     required this.label,
     required this.amount,

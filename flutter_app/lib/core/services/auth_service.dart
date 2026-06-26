@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firestore_service.dart';
 
@@ -32,8 +32,9 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
   SharedPreferences? prefs;
   try {
     prefs = await SharedPreferences.getInstance();
-  } catch (_) {
-    prefs = null; // Fall back to blocking sync if local storage unavailable
+  } catch (e) {
+    debugPrint('SharedPrefs init error: $e');
+    prefs = null;
   }
 
   final syncedKey = 'profile_synced_${user.uid}';
@@ -49,7 +50,9 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
   if (ok) {
     try {
       await prefs?.setBool(syncedKey, true);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Sync key save error: $e');
+    }
   }
   return ok;
 });

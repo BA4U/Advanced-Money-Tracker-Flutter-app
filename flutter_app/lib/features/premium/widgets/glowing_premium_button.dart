@@ -75,7 +75,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                   gradient: LinearGradient(
                     colors: isPremium 
                       ? [const Color(0xFF6366F1), const Color(0xFFA855F7)] // Purple gradient for Pro upgrade
-                      : [AppColors.primaryColor, const Color(0xFF6366F1)], // Blue/Orange for Premium
+                      : [AppColors.goldenYellow, const Color(0xFFD4AF37)], // Golden yellow gradient for Premium
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -85,7 +85,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                   children: [
                     Icon(
                       isPremium ? PhosphorIcons.crown(PhosphorIconsStyle.fill) : PhosphorIcons.crown(),
-                      color: Colors.white,
+                      color: Colors.black,
                       size: 22
                     ),
                     const SizedBox(width: 10),
@@ -96,16 +96,16 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                           Text(isPremium ? context.l10n.upgradeToPro : context.l10n.goPremium,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: -0.2)),
+                            style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: -0.2)),
                           const SizedBox(height: 2),
                           Text(isPremium ? context.l10n.unlockProMax : context.l10n.unlockAICoach,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                            style: const TextStyle(color: Colors.black54, fontSize: 10.5, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right, color: Colors.white70, size: 20),
+                    const Icon(Icons.chevron_right, color: Colors.black54, size: 20),
                   ],
                 ),
               ),

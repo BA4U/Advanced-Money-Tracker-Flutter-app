@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace/models/notification_model.dart';
 import '../providers/notification_provider.dart';
 import '../providers/invite_provider.dart';
@@ -41,7 +42,7 @@ class NotificationsScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
           child: Text(
-            'Error: $e',
+            ErrorHandler.userFriendlyError(e),
             style: const TextStyle(color: AppColors.danger),
           ),
         ),
@@ -137,7 +138,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
                           ref.read(markNotificationAsReadProvider)(note.id!);
                         }
                       } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.userFriendlyError(e))));
                       } finally {
                         if (mounted) setState(() => _isProcessing = false);
                       }
@@ -164,7 +165,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
                           ref.read(markNotificationAsReadProvider)(note.id!);
                         }
                       } catch (e) {
-                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.userFriendlyError(e))));
                       } finally {
                         if (mounted) setState(() => _isProcessing = false);
                       }

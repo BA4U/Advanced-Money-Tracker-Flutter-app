@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/utils/error_handler.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
@@ -51,7 +54,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Signup failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -132,7 +135,31 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       obscureText: !_confirmVisible,
                       validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
+                    Text.rich(
+                      TextSpan(
+                        text: 'By signing up, you agree to our ',
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                        children: [
+                          TextSpan(
+                            text: 'Terms of Service',
+                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                          ),
+                          const TextSpan(text: ' and '),
+                          TextSpan(
+                            text: 'Privacy Policy',
+                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                          ),
+                          const TextSpan(text: '.'),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       height: 48,

@@ -559,13 +559,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tagline => 'Controle suas finanças com inteligência';
 
   @override
-  String get goPremium => 'Seja Premium';
+  String get goPremium => 'Seja Savvy';
 
   @override
   String get unlockAICoach => 'Desbloqueie o Coach IA e mais';
 
   @override
-  String get upgradeToPro => 'Fazer upgrade para Pro';
+  String get upgradeToPro => 'Atualizar para Pro Max';
 
   @override
   String get unlockProMax => 'Desbloqueie recursos Pro Max';
@@ -598,7 +598,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get createNewGoal => 'Criar nova meta';
 
   @override
-  String get goalsSubtitle => 'Defina metas, acompanhe o progresso e alcance seus marcos.';
+  String get goalsSubtitle => 'Defina, acompanhe e alcance suas metas de economia.';
 
   @override
   String get left => 'Restante';

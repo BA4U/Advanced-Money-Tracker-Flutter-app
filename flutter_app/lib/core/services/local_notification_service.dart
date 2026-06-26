@@ -1,14 +1,67 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 final localNotificationServiceProvider = Provider((ref) => LocalNotificationService());
 
 class LocalNotificationService {
   final FlutterLocalNotificationsPlugin _flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+
+  // pending_push listener — Firebase Functions write here to push notifications
+  // to a specific user without an app update.
+  StreamSubscription<QuerySnapshot>? _pendingPushSub;
+
+  /// Start listening to users/{userId}/pending_push.
+  /// When Firebase Functions (or any Admin SDK call) writes a doc there,
+  /// the app shows it as a local notification and deletes the doc immediately.
+  void startPendingPushListener(String userId) {
+    _pendingPushSub?.cancel();
+    _pendingPushSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('pending_push')
+        .snapshots()
+        .listen((snapshot) async {
+      for (final change in snapshot.docChanges) {
+        if (change.type != DocumentChangeType.added) continue;
+        final data = change.doc.data() ?? {};
+
+        // Ignore expired notifications
+        final expiresAt = data['expiresAt'] as Timestamp?;
+        if (expiresAt != null && expiresAt.toDate().isBefore(DateTime.now())) {
+          await change.doc.reference.delete();
+          continue;
+        }
+
+        final title = data['title'] as String? ?? '';
+        final body = data['body'] as String? ?? '';
+
+        if (title.isNotEmpty && body.isNotEmpty) {
+          await showNotification(
+            id: change.doc.id.hashCode,
+            title: title,
+            body: body,
+            payload: data['payload'] as String?,
+          );
+        }
+        // Delete so it doesn't re-appear on next app open
+        await change.doc.reference.delete();
+      }
+    }, onError: (e) {
+      debugPrint('[PendingPush] Listener error: $e');
+    });
+    debugPrint('[PendingPush] Listener started for user $userId');
+  }
+
+  void stopPendingPushListener() {
+    _pendingPushSub?.cancel();
+    _pendingPushSub = null;
+  }
 
   Future<void> initialize() async {
     if (_initialized) return;

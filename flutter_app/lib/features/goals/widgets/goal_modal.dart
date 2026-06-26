@@ -5,6 +5,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../models/goal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -93,7 +94,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
 
     try {
       final firestore = ref.read(firestoreServiceProvider);
-      final isOffline = ref.read(isOfflineProvider).value ?? false;
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
       if (widget.goal == null) {
         final saveFuture = firestore.goals.add(goal.toMap());
@@ -151,7 +152,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -172,7 +173,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
       ),
       child: categoriesAsync.when(
         loading: () => const SizedBox(height: 300, child: Center(child: CircularProgressIndicator())),
-        error: (e, _) => Center(child: Text('Error loading categories: $e')),
+        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e))),
         data: (allCategories) {
           final goalCategories = allCategories
               .where((c) => c.transactionType == 'goal')
@@ -396,7 +397,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error deleting goal: $e'), backgroundColor: AppColors.danger),
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
           );
         }
       } finally {

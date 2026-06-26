@@ -6,7 +6,8 @@ import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
 import '../../features/transactions/models/transaction.dart';
 import '../../features/transactions/models/category_type.dart';
-
+import '../../features/goals/models/goal.dart';
+import '../../features/loans/models/loan.dart';
 import 'dart:convert';
 import 'dart:io' as io;
 import 'package:csv/csv.dart';
@@ -183,7 +184,12 @@ class ExportService {
   Future<void> generateTransactionsReport(
     List<Transaction> transactions, 
     String title, 
-    {Map<String, String>? profileInfo, List<CategoryType>? categoryTypes}
+    {
+      Map<String, String>? profileInfo, 
+      List<CategoryType>? categoryTypes,
+      List<Goal>? goals,
+      List<Loan>? loans,
+    }
   ) async {
     final pdf = pw.Document();
     
@@ -252,6 +258,57 @@ class ExportService {
               ),
             ],
           ),
+
+          if (goals != null && goals.isNotEmpty) ...[
+            pw.SizedBox(height: 30),
+            pw.Text('SAVINGS GOALS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
+            pw.SizedBox(height: 12),
+            pw.TableHelper.fromTextArray(
+              headers: ['GOAL', 'TARGET', 'SAVED', 'PROGRESS', 'DUE DATE'],
+              data: goals.map((g) {
+                final date = DateFormat('MMM dd, yyyy').format(DateTime.fromMillisecondsSinceEpoch(g.targetDate));
+                return [
+                  g.name,
+                  g.targetAmount.toStringAsFixed(2),
+                  g.currentSaved.toStringAsFixed(2),
+                  '${(g.progress * 100).toStringAsFixed(0)}%',
+                  date,
+                ];
+              }).toList(),
+              headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8),
+              headerDecoration: pw.BoxDecoration(color: primaryColor),
+              cellHeight: 22,
+              cellStyle: const pw.TextStyle(fontSize: 7),
+              rowDecoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey100, width: 0.5))),
+              headerAlignment: pw.Alignment.centerLeft,
+            ),
+          ],
+
+          if (loans != null && loans.isNotEmpty) ...[
+            pw.SizedBox(height: 30),
+            pw.Text('LOANS & EMIs', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),
+            pw.SizedBox(height: 12),
+            pw.TableHelper.fromTextArray(
+              headers: ['LOAN NAME', 'TOTAL', 'REMAINING', 'EMI', 'INTEREST', 'END DATE'],
+              data: loans.map((l) {
+                final date = DateFormat('MMM dd, yyyy').format(DateTime.fromMillisecondsSinceEpoch(l.endDate));
+                return [
+                  l.name,
+                  l.totalAmount.toStringAsFixed(2),
+                  l.remainingAmount.toStringAsFixed(2),
+                  l.emiAmount.toStringAsFixed(2),
+                  '${l.interestRate.toStringAsFixed(1)}%',
+                  date,
+                ];
+              }).toList(),
+              headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8),
+              headerDecoration: pw.BoxDecoration(color: expenseColor),
+              cellHeight: 22,
+              cellStyle: const pw.TextStyle(fontSize: 7),
+              rowDecoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey100, width: 0.5))),
+              headerAlignment: pw.Alignment.centerLeft,
+            ),
+          ],
 
           pw.SizedBox(height: 30),
           pw.Text('TRANSACTION DETAILS', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: textMuted)),

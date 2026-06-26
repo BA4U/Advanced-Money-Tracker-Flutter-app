@@ -10,9 +10,9 @@ import 'core/providers/locale_provider.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
+import 'core/services/cache_service.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
-// This ensures Vercel never even SEES the mobile-only packages like Adapty/Workmanager.
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 import 'core/widgets/splash_screen.dart';
@@ -32,24 +32,26 @@ void main() async {
   };
 
   try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    // Parallelize initialization to reduce splash screen time
+    await Future.wait([
+      Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      ),
+      dotenv.load(fileName: ".env"),
+    ]);
 
-    try {
-      await dotenv.load(fileName: ".env");
-      EmailService.configure(
-        publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
-        privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
-        serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
-        templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
-      );
-    } catch (e) {
-      debugPrint('Warning: .env failed to load.');
-    }
+    EmailService.configure(
+      publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
+      privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
+      serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
+      templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
+    );
 
     // Call the platform-specific initializer
     await platform.getPlatformInitializer().initMain();
+
+    // Initialize local cache (Hive)
+    await CacheService.init();
     
   } catch (e) {
     debugPrint('Critical Initialization Error: $e');
@@ -81,6 +83,12 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Safely initialize platform services after widget build
       platform.getPlatformInitializer().initAppState(ref);
+      
+      // Precache images for a smoother experience
+      if (mounted) {
+        precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
+        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
+      }
     });
   }
 

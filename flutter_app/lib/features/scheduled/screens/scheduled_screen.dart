@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
@@ -17,7 +18,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -46,7 +47,7 @@ class ScheduledScreen extends ConsumerWidget {
       backgroundColor: AppColors.bgDeep,
       body: recurringAsync.when(
         loading: () => const LoadingWidget(message: 'Loading scheduled items...'),
-        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (items) => items.isEmpty
             ? EmptyState(
                 message: 'Automate your regular expenses and income.', 
@@ -56,32 +57,44 @@ class ScheduledScreen extends ConsumerWidget {
             : Center(
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 1200),
-                  child: isWeb 
-                      ? GridView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 24,
-                            mainAxisSpacing: 24,
-                            childAspectRatio: 2.2,
-                          ),
-                          itemCount: items.length,
-                          itemBuilder: (context, index) => _RecurringCard(
-                            item: items[index],
-                            onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, items[index]) : null,
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                          itemCount: items.length,
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            return _RecurringCard(
-                              item: item,
-                              onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, item) : null,
-                            );
-                          },
-                        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
+                        child: Text('Manage your recurring expenses and income.',
+                          style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                      ),
+                      Expanded(
+                        child: isWeb 
+                            ? GridView.builder(
+                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  crossAxisSpacing: 24,
+                                  mainAxisSpacing: 24,
+                                  childAspectRatio: 2.2,
+                                ),
+                                itemCount: items.length,
+                                itemBuilder: (context, index) => _RecurringCard(
+                                  item: items[index],
+                                  onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, items[index]) : null,
+                                ),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                                itemCount: items.length,
+                                itemBuilder: (context, index) {
+                                  final item = items[index];
+                                  return _RecurringCard(
+                                    item: item,
+                                    onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, item) : null,
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
       ),
@@ -200,10 +213,10 @@ class _RecurringCard extends ConsumerWidget {
                       style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () async {
+                      onTap: RbacHelper.canEditScheduled(perms) ? () async {
                         final firestore = ref.read(firestoreServiceProvider);
                         await firestore.recurring.doc(item.id).update({'active': !isActive});
-                      },
+                      } : () => RbacHelper.showNoPermissionSnackbar(context),
                       child: _StatusToggle(active: isActive),
                     ),
                   ],
