@@ -479,6 +479,11 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final firestore = ref.read(firestoreServiceProvider);
     
     try {
+      // 0. Get member info before deleting everything (to cleanup user docs later)
+      final wsDoc = await firestore.workspaces.doc(workspaceId).get();
+      final wsData = wsDoc.data() as Map<String, dynamic>?;
+      final members = wsData?['members'] as Map<String, dynamic>?;
+
       // 1. Delete associated data FIRST (Security rules require workspace doc to exist to verify membership)
       // Transactions
       final txs = await firestore.transactions.where('workspaceId', isEqualTo: workspaceId).get();

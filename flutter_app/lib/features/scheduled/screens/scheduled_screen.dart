@@ -134,6 +134,7 @@ class _RecurringCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final perms = ref.watch(workspacePermissionsProvider);
     final isDue = item.isProcessingDue;
     final isActive = item.active;
     final color = item.type == 'income' ? AppColors.income : AppColors.expense;

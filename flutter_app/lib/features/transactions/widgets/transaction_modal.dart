@@ -31,6 +31,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
   late TextEditingController _amountController;
   late TextEditingController _noteController;
   late String _category;
+  String? _categoryId;
   late String _type;
   late DateTime _selectedDate;
   bool _loading = false;
@@ -41,6 +42,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     _amountController = TextEditingController(text: widget.transaction?.amount.toString() ?? '');
     _noteController = TextEditingController(text: widget.transaction?.note ?? '');
     _category = widget.transaction?.category ?? 'General';
+    _categoryId = widget.transaction?.categoryId;
     _type = widget.transaction?.type ?? 'expense';
     _selectedDate = widget.transaction != null
         ? DateTime.fromMillisecondsSinceEpoch(widget.transaction!.date)
@@ -70,6 +72,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       id: widget.transaction?.id,
       amount: double.parse(_amountController.text),
       category: _category,
+      categoryId: selectedCat.id.isNotEmpty ? selectedCat.id : _categoryId,
       categoryType: _type == 'income' ? 'salary' : 'need',
       date: _selectedDate.millisecondsSinceEpoch,
       note: _noteController.text,
@@ -272,7 +275,14 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                   return DropdownButtonFormField<String>(
                     value: _category,
                     items: catNames.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontWeight: FontWeight.w600)))).toList(),
-                    onChanged: (v) => setState(() => _category = v!),
+                    onChanged: (v) {
+                      setState(() {
+                        _category = v!;
+                        final catList = ref.read(categoryTypesProvider).valueOrNull ?? [];
+                        final matched = catList.where((c) => c.name == _category).firstOrNull;
+                        _categoryId = matched?.id;
+                      });
+                    },
                     decoration: InputDecoration(
                       labelText: 'Category',
                       labelStyle: const TextStyle(fontWeight: FontWeight.bold),

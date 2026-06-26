@@ -78,7 +78,8 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   if (syncStatus.valueOrNull != true) return ReportsData(
     totalIncome: 0, totalExpense: 0, transactions: [], 
     monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
-    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {}
+    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {},
+    categoryLabels: {},
   );
 
   final firestore = ref.read(firestoreServiceProvider);
@@ -144,7 +145,8 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     if (tx.type == 'expense') {
       monthlyData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
       monthlyCategoryMap.putIfAbsent(key, () => {});
-      monthlyCategoryMap[key]!.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+      final catKey = tx.categoryId ?? tx.category;
+      monthlyCategoryMap[key]!.update(catKey, (v) => v + tx.amount, ifAbsent: () => tx.amount);
     } else {
       monthlyIncome.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
     }
@@ -166,8 +168,11 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   }
 
   final categoryData = <String, double>{};
+  final categoryLabels = <String, String>{};
   for (final tx in transactions.where((t) => t.type == 'expense')) {
-    categoryData.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    final key = tx.categoryId ?? tx.category;
+    categoryData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    categoryLabels[key] = tx.category;
   }
 
   return ReportsData(
@@ -181,6 +186,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     dailyIncome: dailyIncome,
     monthlyCategoryMap: monthlyCategoryMap,
     dailyTxns: dailyTxns,
+    categoryLabels: categoryLabels,
   );
 });
 
@@ -195,6 +201,7 @@ class ReportsData {
   final Map<String, double> dailyIncome;
   final Map<String, Map<String, double>> monthlyCategoryMap;
   final Map<String, List<Transaction>> dailyTxns;
+  final Map<String, String> categoryLabels;
 
   ReportsData({
     required this.totalIncome,
@@ -207,6 +214,7 @@ class ReportsData {
     required this.dailyIncome,
     required this.monthlyCategoryMap,
     required this.dailyTxns,
+    required this.categoryLabels,
   });
 
   double get netSavings => totalIncome - totalExpense;
@@ -782,6 +790,26 @@ class _TrendReport extends ConsumerStatefulWidget {
 class _TrendReportState extends ConsumerState<_TrendReport> {
   String _chartType = 'Line';
 
+  /// Resolve display name for a category key (id or legacy name).
+  String _catLabel(String key, List<CategoryType> types) {
+    final cat = types.where((t) => t.id == key).firstOrNull;
+    if (cat != null) return cat.name;
+    return widget.data.categoryLabels[key] ?? key;
+  }
+
+  /// Resolve color for a category key (id or legacy name).
+  Color _catColor(String key, List<CategoryType> types) {
+    final cat = types.where((t) => t.id == key).firstOrNull;
+    if (cat != null) {
+      try { return Color(int.parse(cat.color.replaceAll('#', '0xFF'))); } catch (_) {}
+    }
+    final existing = types.where((t) => t.name == key).firstOrNull;
+    if (existing != null) {
+      try { return Color(int.parse(existing.color.replaceAll('#', '0xFF'))); } catch (_) {}
+    }
+    return AppColors.primaryColor;
+  }
+
   @override
   Widget build(BuildContext context) {
     final categoryTypes = ref.watch(categoryTypesProvider).valueOrNull ?? [];
@@ -987,7 +1015,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
             final List<BarChartRodStackItem> stacks = [];
             
             catMap.forEach((cat, amt) {
-              final color = _getCatColor(cat, catTypes);
+              final color = _catColor(cat, catTypes);
               stacks.add(BarChartRodStackItem(currentY, currentY + amt, color));
               currentY += amt;
             });
@@ -1017,21 +1045,12 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
       children: activeCats.map((cat) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: _getCatColor(cat, catTypes), shape: BoxShape.circle)),
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: _catColor(cat, catTypes), shape: BoxShape.circle)),
           const SizedBox(width: 6),
-          Text(cat, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600)),
+          Text(_catLabel(cat, catTypes), style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600)),
         ],
       )).toList(),
     );
-  }
-
-  Color _getCatColor(String name, List<CategoryType> types) {
-    final type = types.firstWhere((t) => t.name == name, orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense'));
-    try {
-      return Color(int.parse(type.color.replaceAll('#', '0xFF')));
-    } catch (_) {
-      return AppColors.primaryColor;
-    }
   }
 
   String _getMonthName(String m) {

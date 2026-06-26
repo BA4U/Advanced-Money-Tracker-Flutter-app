@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../../core/services/auth_service.dart';
+import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 
 /// The role string of the current user in the active workspace.
