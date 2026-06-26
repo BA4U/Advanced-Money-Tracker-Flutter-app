@@ -2333,7 +2333,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: MediaQuery.of(context).size.width > 900 ? 2 : 1,
-                  mainAxisExtent: 70,
+                  mainAxisExtent: 80,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 0,
                 ),
