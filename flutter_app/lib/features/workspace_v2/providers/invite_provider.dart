@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/services/firestore_service.dart';
@@ -154,7 +153,8 @@ Future<void> _notifyInvitee({
     workspaceId: workspaceId,
   );
 
-  // Step 2: Look up registered user for in-app notification
+  // Step 2: Look up registered user for in-app notification + FCM push
+  // (non-critical — failures here won't rollback the invite)
   try {
     final userQuery = await firestore.db
         .collection(FirebaseConstants.usersCollection)
@@ -166,7 +166,7 @@ Future<void> _notifyInvitee({
 
     final targetUid = userQuery.docs.first.id;
 
-    // Create in-app notification
+    // Create in-app notification (appears in notification bell + screen)
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
         .add({
@@ -174,14 +174,14 @@ Future<void> _notifyInvitee({
       'type': 'workspace_invite',
       'title': 'Workspace Invitation',
       'message': '$invitedByName invited you to "$workspaceName"',
-      'link': '/workspace-invite/$inviteId',
+      'link': '/invite?id=$inviteId',
       'inviteId': inviteId,
       'workspaceId': workspaceId,
       'read': false,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    // Step 3: Send FCM push (non-critical, failures are just logged)
+    // Step 3: Send FCM push notification (non-critical)
     try {
       final userDoc = await firestore.db
           .collection(FirebaseConstants.usersCollection)
