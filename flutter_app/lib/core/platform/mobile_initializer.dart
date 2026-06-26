@@ -33,27 +33,30 @@ class MobileInitializer implements PlatformInitializer {
         // Start pending_push listener — Firebase Functions write here to deliver
         // targeted push notifications without an app update.
         localNotif.startPendingPushListener(user.uid);
-      }
 
-      // Check master engagement switch (notification_rules/engagement_master)
-      final masterConfig = await firestore.getDoc('notification_rules', 'engagement_master');
-      final isActive = masterConfig?['isActive'] ?? true;
+        // Check master engagement switch (notification_rules/engagement_master)
+        // This is now inside user != null to satisfy security rules (isSignedIn())
+        try {
+          final masterConfig = await firestore.getDoc('notification_rules', 'engagement_master');
+          final isActive = masterConfig?['isActive'] ?? true;
 
-      if (isActive) {
-        if (user != null) {
-          // Fetch scheduled notification configs from notification_rules
-          final motivationConfig = await firestore.getDoc('notification_rules', 'daily_motivation');
+          if (isActive) {
+            // Fetch scheduled notification configs from notification_rules
+            final motivationConfig = await firestore.getDoc('notification_rules', 'daily_motivation');
 
-          localNotif.scheduleSmartEngagement(
-            user.displayName ?? 'there',
-            dailyActive: motivationConfig?['isActive'] ?? true,
-            dailyMessage: motivationConfig?['body'],
-          );
+            localNotif.scheduleSmartEngagement(
+              user.displayName ?? 'there',
+              dailyActive: motivationConfig?['isActive'] ?? true,
+              dailyMessage: motivationConfig?['body'],
+            );
+          } else {
+            debugPrint('[Notifications] Master switch OFF — cancelling scheduled notifications.');
+            localNotif.cancelNotification(2001); // Daily motivation
+            localNotif.cancelNotification(2002); // We miss you
+          }
+        } catch (e) {
+          debugPrint('[Notifications] Failed to fetch rules: $e');
         }
-      } else {
-        debugPrint('[Notifications] Master switch OFF — cancelling scheduled notifications.');
-        localNotif.cancelNotification(2001); // Daily motivation
-        localNotif.cancelNotification(2002); // We miss you
       }
     });
     

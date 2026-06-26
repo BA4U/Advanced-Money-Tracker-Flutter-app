@@ -84,6 +84,12 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final catTypes = ref.read(categoryTypesProvider).valueOrNull ?? [];
+  String _resolveCatKey(Transaction tx) {
+    if (tx.categoryId != null) return tx.categoryId!;
+    final match = catTypes.where((c) => c.name == tx.category).firstOrNull;
+    return match?.id ?? tx.category;
+  }
   final filter = ref.watch(reportsFilterProvider);
   
   final snapshot = await firestore.transactions
@@ -145,7 +151,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     if (tx.type == 'expense') {
       monthlyData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
       monthlyCategoryMap.putIfAbsent(key, () => {});
-      final catKey = tx.categoryId ?? tx.category;
+      final catKey = _resolveCatKey(tx);
       monthlyCategoryMap[key]!.update(catKey, (v) => v + tx.amount, ifAbsent: () => tx.amount);
     } else {
       monthlyIncome.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
@@ -170,7 +176,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   final categoryData = <String, double>{};
   final categoryLabels = <String, String>{};
   for (final tx in transactions.where((t) => t.type == 'expense')) {
-    final key = tx.categoryId ?? tx.category;
+    final key = _resolveCatKey(tx);
     categoryData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
     categoryLabels[key] = tx.category;
   }

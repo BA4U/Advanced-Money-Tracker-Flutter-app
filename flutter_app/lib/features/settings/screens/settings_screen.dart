@@ -2537,6 +2537,26 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                       };
 
                       try {
+                        // Backfill: if the category name changed, update all transactions
+                        // with the old name so they link to the stable categoryId.
+                        if (category != null && category.name != nameController.text.trim()) {
+                          final oldTxnSnap = await FirebaseFirestore.instance
+                              .collection('transactions')
+                              .where('category', isEqualTo: category.name)
+                              .limit(500)
+                              .get();
+                          if (oldTxnSnap.docs.isNotEmpty) {
+                            final batch = FirebaseFirestore.instance.batch();
+                            for (final doc in oldTxnSnap.docs) {
+                              batch.update(doc.reference, {
+                                'category': nameController.text.trim(),
+                                'categoryId': category.id,
+                              });
+                            }
+                            await batch.commit();
+                          }
+                        }
+
                         if (category == null) {
                           data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
                           await FirebaseFirestore.instance.collection('categoryTypes').add(data);
