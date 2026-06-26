@@ -144,6 +144,7 @@ service cloud.firestore {
 
     // --- Miscellaneous ---
     match /system_config/{doc} { allow read: if isSignedIn(); }
+    match /notification_rules/{doc} { allow read: if isSignedIn(); }
     match /notification_configs/{doc} { allow read: if isSignedIn(); }
     match /subscription_tiers/{doc} { allow read: if isSignedIn(); allow write: if false; }
     match /payments/{id} { allow read: if isSignedIn() && resource.data.userId == request.auth.uid; allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }

@@ -2653,6 +2653,44 @@ class _CategoryTile extends StatelessWidget {
   }
 
   void _confirmDelete(BuildContext context) async {
+    final now = DateTime.now();
+    final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+
+    // Check if any current-month transactions use this category
+    final byIdQuery = await FirebaseFirestore.instance
+        .collection('transactions')
+        .where('categoryId', isEqualTo: cat.id)
+        .where('date', isGreaterThanOrEqualTo: monthStart)
+        .limit(1)
+        .get()
+        .then((s) => s.docs.isNotEmpty)
+        .catchError((_) => false);
+
+    final byNameQuery = await FirebaseFirestore.instance
+        .collection('transactions')
+        .where('category', isEqualTo: cat.name)
+        .where('date', isGreaterThanOrEqualTo: monthStart)
+        .limit(1)
+        .get()
+        .then((s) => s.docs.isNotEmpty)
+        .catchError((_) => false);
+
+    if (byIdQuery || byNameQuery) {
+      if (!context.mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Category In Use', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+          content: Text('"${cat.name}" is being used this month. Reassign or delete those transactions before removing this category.', style: const TextStyle(color: AppColors.textMuted)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
