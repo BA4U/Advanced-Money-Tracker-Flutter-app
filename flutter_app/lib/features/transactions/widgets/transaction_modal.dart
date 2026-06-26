@@ -274,7 +274,15 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                   
                   return DropdownButtonFormField<String>(
                     value: _category,
-                    items: catNames.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontWeight: FontWeight.w600)))).toList(),
+                    isExpanded: true,
+                    items: catNames.map((c) => DropdownMenuItem(
+                      value: c, 
+                      child: Text(c, 
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    )).toList(),
                     onChanged: (v) {
                       setState(() {
                         _category = v!;

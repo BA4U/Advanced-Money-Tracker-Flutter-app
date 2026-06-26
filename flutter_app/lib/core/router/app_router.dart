@@ -35,15 +35,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           state.matchedLocation == '/verify-email';
 
       if (!isLoggedIn && !isAuthRoute) {
-        return '/login';
+        final original = state.uri.toString();
+        return '/login?redirect=${Uri.encodeComponent(original)}';
       }
       if (isLoggedIn && isAuthRoute) {
         if (state.matchedLocation == '/verify-email') return null;
+        final redirect = state.uri.queryParameters['redirect'];
+        if (redirect != null && redirect.isNotEmpty) return redirect;
         return '/';
       }
       if (isLoggedIn && user != null && !user.emailVerified && !user.isAnonymous &&
           state.matchedLocation != '/verify-email') {
-        return '/verify-email';
+        final original = state.uri.toString();
+        return '/verify-email?redirect=${Uri.encodeComponent(original)}';
       }
       return null;
     },
@@ -59,6 +63,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/verify-email',
         builder: (context, state) => const EmailVerificationScreen(),
+      ),
+      GoRoute(
+        path: '/invite',
+        builder: (context, state) {
+          final id = state.uri.queryParameters['id'] ?? '';
+          return InviteAcceptScreen(inviteId: id);
+        },
       ),
       ShellRoute(
         builder: (context, state, child) => AppScaffold(child: child),
@@ -110,13 +121,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/subscription',
             builder: (context, state) => const SubscriptionScreen(),
-          ),
-          GoRoute(
-            path: '/invite',
-            builder: (context, state) {
-              final id = state.uri.queryParameters['id'] ?? '';
-              return InviteAcceptScreen(inviteId: id);
-            },
           ),
         ],
       ),
