@@ -213,10 +213,10 @@ class _RecurringCard extends ConsumerWidget {
                       style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () async {
+                      onTap: RbacHelper.canEditScheduled(perms) ? () async {
                         final firestore = ref.read(firestoreServiceProvider);
                         await firestore.recurring.doc(item.id).update({'active': !isActive});
-                      },
+                      } : () => RbacHelper.showNoPermissionSnackbar(context),
                       child: _StatusToggle(active: isActive),
                     ),
                   ],

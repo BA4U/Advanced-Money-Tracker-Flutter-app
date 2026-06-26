@@ -44,9 +44,9 @@ final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
 });
 
 /// The [WorkspaceLimits] for the current user's subscription plan.
-/// Defaults to [WorkspaceLimits.free] for Phase A; premium hook is ready.
 final workspaceLimitsProvider = Provider<WorkspaceLimits>((ref) {
-  return WorkspaceLimits.free;
+  final tier = ref.watch(userSubscriptionProvider);
+  return WorkspaceLimits.fromPlan(tier?.id ?? 'free');
 });
 
 /// Number of members in the currently active workspace.

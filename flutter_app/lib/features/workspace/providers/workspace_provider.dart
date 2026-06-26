@@ -532,14 +532,21 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         entityName: 'Workspace',
       );
 
-      // 4. Delete the workspace document LAST
+      // 4. Cleanup all members' user records (to prevent Ghost Workspaces)
+      if (members != null) {
+        final memberBatch = firestore.db.batch();
+        for (final mId in members.keys) {
+          memberBatch.set(firestore.userDoc(mId), {
+            'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
+            'workspaces': FieldValue.arrayRemove([workspaceId]),
+          }, SetOptions(merge: true));
+        }
+        await memberBatch.commit();
+      }
+
+      // 5. Delete the workspace document LAST
       await firestore.workspaces.doc(workspaceId).delete();
       
-      // 5. Remove workspace from owner's workspaces array
-      await firestore.userDoc(user.uid).update({
-        'workspaces': FieldValue.arrayRemove([workspaceId]),
-      });
-
       await _loadWorkspaces(user.uid, user.email ?? '');
     } catch (e) {
       print('Error deleting workspace: $e');
