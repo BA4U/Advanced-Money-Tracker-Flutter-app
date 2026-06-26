@@ -2536,13 +2536,13 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'budgetLimit': budgetLimit,
                       };
 
-                      try {
-                        // Backfill: if the category name changed, update all transactions
-                        // with the old name so they link to the stable categoryId.
-                        if (category != null && category.name != nameController.text.trim()) {
+                      // Backfill: best-effort — rename should succeed even if backfill fails
+                      if (category != null && category.name != nameController.text.trim()) {
+                        try {
                           final oldTxnSnap = await FirebaseFirestore.instance
                               .collection('transactions')
                               .where('category', isEqualTo: category.name)
+                              .where('userId', isEqualTo: workspaceId)
                               .limit(500)
                               .get();
                           if (oldTxnSnap.docs.isNotEmpty) {
@@ -2555,8 +2555,12 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                             }
                             await batch.commit();
                           }
+                        } catch (e) {
+                          debugPrint('Category backfill failed (non-fatal): $e');
                         }
+                      }
 
+                      try {
                         if (category == null) {
                           data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
                           await FirebaseFirestore.instance.collection('categoryTypes').add(data);
