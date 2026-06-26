@@ -257,7 +257,7 @@ class RolePresets {
     viewAmounts: true,
     exportData: true,
     inviteMembers: true,
-    manageMembers: false,
+    manageMembers: true,
   );
 
   static const editor = WorkspacePermissionsV2(
@@ -335,14 +335,25 @@ class WorkspaceLimits {
   static const premium = WorkspaceLimits._(
     plan: 'premium',
     maxMembers: 50,
+    enableCustomPermissions: false,
+    enableTimeScoping: false,
+    enableAmountMasking: false,
+    enableExport: false,
+  );
+
+  static const pro = WorkspaceLimits._(
+    plan: 'pro',
+    maxMembers: 100,
     enableCustomPermissions: true,
     enableTimeScoping: true,
     enableAmountMasking: true,
     enableExport: true,
   );
 
-  factory WorkspaceLimits.fromPlan(bool isPremium) {
-    return isPremium ? premium : free;
+  factory WorkspaceLimits.fromPlan(String tier) {
+    if (tier == 'pro') return pro;
+    if (tier == 'premium') return premium;
+    return free;
   }
 
   bool canInviteMore(int currentMemberCount) => currentMemberCount < maxMembers;

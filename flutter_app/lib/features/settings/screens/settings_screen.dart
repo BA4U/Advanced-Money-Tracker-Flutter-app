@@ -1386,7 +1386,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final isOwner = ws.ownerId == userId;
     final currentMember = userId != null ? ws.members[userId] : null;
     final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
-    final isAdmin = isOwner || userRole == 'admin';
+    final perms = ref.watch(workspacePermissionsProvider);
+    final canManage = RbacHelper.canManageMembers(perms);
     final isExpanded = _expandedWsIds.contains(ws.id);
     
     return GestureDetector(
@@ -1412,13 +1413,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       GestureDetector(
-                        onTap: isAdmin ? () => _showIconPicker(ws) : null,
+                        onTap: canManage ? () => _showIconPicker(ws) : null,
                         child: Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: AppColors.primaryColor.withOpacity(0.1), 
                             borderRadius: BorderRadius.circular(16),
-                            border: isAdmin ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
+                            border: canManage ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
                           ),
                           child: Icon(_getWorkspaceIcon(ws.icon, isOwner), color: AppColors.primaryColor, size: 24),
                         ),
@@ -1432,13 +1433,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                               children: [
                                 Flexible(
                                   child: GestureDetector(
-                                    onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
+                                    onTap: canManage ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
                                     child: Text(ws.name,
                                       style: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -0.5),
                                       maxLines: 1, overflow: TextOverflow.ellipsis),
                                   ),
                                 ),
-                                if (isAdmin && !isOwner) ...[
+                                if (canManage && !isOwner) ...[
                                   const SizedBox(width: 4),
                                   GestureDetector(
                                     onTap: () => _showRenameWorkspaceModal(context, ref, ws),
@@ -1472,7 +1473,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      if (isAdmin)
+                      if (canManage)
                         Expanded(child: _buildInviteButton(ws, isFree)),
                       const SizedBox(width: 12),
                       IconButton(
@@ -1514,8 +1515,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
-                    _buildPendingInvites(ws.id ?? '', isAdmin),
+                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, canManage, userId, userRole)).toList(),
+                    _buildPendingInvites(ws.id ?? '', canManage),
                     if (isOwner && !ws.isPersonal) ...[
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
@@ -1541,10 +1542,10 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
   }
 
-  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool currentIsAdmin, String? currentUserId, String currentUserRole) {
+  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool canManage, String? currentUserId, String currentUserRole) {
     final isTargetOwner = memberId == ws.ownerId;
     final isSelf = memberId == currentUserId;
-    final canManageThisMember = currentIsAdmin && !isTargetOwner && !isSelf &&
+    final canManageThisMember = canManage && !isTargetOwner && !isSelf &&
         !(currentUserRole == 'admin' && member.role == 'admin');
 
     String initials = member.displayName?.isNotEmpty == true ? member.displayName![0].toUpperCase() : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
@@ -1649,8 +1650,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
   }
 
-  Widget _buildPendingInvites(String workspaceId, bool isAdmin) {
-    if (!isAdmin) return const SizedBox.shrink();
+  Widget _buildPendingInvites(String workspaceId, bool canManage) {
+    if (!canManage) return const SizedBox.shrink();
     final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
 
     return sentInvitesAsync.when(
@@ -1683,6 +1684,10 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     offset: const Offset(0, 30),
                     onSelected: (value) async {
                       if (invite.id == null) return;
+                      if (value == 'cancel') {
+                        _cancelInvite(context, invite.id!);
+                        return;
+                      }
                       try {
                         await ref.read(changeInviteRoleProvider)(inviteId: invite.id!, role: value);
                         if (context.mounted) {
@@ -1702,15 +1707,10 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                       _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
                       _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
                       _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                      const PopupMenuDivider(),
+                      _buildPopupItem('cancel', 'Cancel Invitation', PhosphorIcons.trash(), isDanger: true),
                     ],
                     child: _buildRoleBadge(invite.role, isManageable: true),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: Icon(PhosphorIcons.x(), size: 16, color: AppColors.danger),
-                    onPressed: invite.id != null ? () => _cancelInvite(context, invite.id!) : null,
-                    constraints: const BoxConstraints(),
-                    padding: EdgeInsets.zero,
                   ),
                 ],
               ),
@@ -2022,14 +2022,18 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     }
   }
 
-  PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon) {
+  PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon, {bool isDanger = false}) {
     return PopupMenuItem(
       value: value,
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.textMuted),
+          Icon(icon, size: 18, color: isDanger ? AppColors.danger : AppColors.textMuted),
           const SizedBox(width: 12),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.textMain)),
+          Text(label, style: TextStyle(
+            fontWeight: FontWeight.w600, 
+            fontSize: 13, 
+            color: isDanger ? AppColors.danger : AppColors.textMain,
+          )),
         ],
       ),
     );
@@ -2056,7 +2060,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           autofocus: true,
           maxLength: 30,
           keyboardType: TextInputType.name,
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s&#]'))], // Added numbers and symbols
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s&#\-_.,!@()]'))], // Expanded symbols
           style: const TextStyle(color: AppColors.textMain),
           decoration: InputDecoration(
             labelText: 'Workspace Name',

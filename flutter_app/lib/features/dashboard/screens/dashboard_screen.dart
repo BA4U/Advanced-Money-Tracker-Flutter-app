@@ -18,6 +18,8 @@ import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../widgets/ai_insight_card.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 
@@ -281,6 +283,8 @@ class _DashboardView extends ConsumerWidget {
     final isWeb = MediaQuery.of(context).size.width > 900;
     final categoriesAsync = ref.watch(categoryTypesProvider);
     final categories = categoriesAsync.valueOrNull ?? [];
+    final perms = ref.watch(workspacePermissionsProvider);
+    final canCreate = RbacHelper.canCreateTransactions(perms);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -337,10 +341,12 @@ class _DashboardView extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
-                            const SizedBox(height: 12),
-                            Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
-                            const SizedBox(height: 32),
+                            if (canCreate) ...[
+                              _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
+                              const SizedBox(height: 12),
+                              Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
+                              const SizedBox(height: 32),
+                            ],
                             _RecentActivitySection(data: data),
                           ],
                         ),
@@ -365,10 +371,12 @@ class _DashboardView extends ConsumerWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
-                      const SizedBox(height: 12),
-                      Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
-                      const SizedBox(height: 32),
+                      if (canCreate) ...[
+                        _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
+                        const SizedBox(height: 12),
+                        Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
+                        const SizedBox(height: 32),
+                      ],
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
@@ -427,12 +435,13 @@ class _TimeRangeSelector extends ConsumerWidget {
   }
 }
 
-class _RecentActivitySection extends StatelessWidget {
+class _RecentActivitySection extends ConsumerWidget {
   final DashboardData data;
   const _RecentActivitySection({required this.data});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final perms = ref.watch(workspacePermissionsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -444,12 +453,12 @@ class _RecentActivitySection extends StatelessWidget {
           ...data.transactions.take(5).map((tx) => _TransactionItem(
             tx: tx,
             currency: data.currency,
-            onTap: () => showModalBottomSheet(
+            onTap: RbacHelper.canEditTransactions(perms) ? () => showModalBottomSheet(
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
               builder: (context) => TransactionModal(transaction: tx),
-            ),
+            ) : null,
           )),
       ],
     );
