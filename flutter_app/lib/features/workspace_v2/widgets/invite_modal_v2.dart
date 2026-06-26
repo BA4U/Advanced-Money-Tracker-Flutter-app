@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../../core/services/auth_service.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 import '../providers/invite_provider.dart';
