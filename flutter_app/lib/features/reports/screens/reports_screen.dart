@@ -800,7 +800,14 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
   String _catLabel(String key, List<CategoryType> types) {
     final cat = types.where((t) => t.id == key).firstOrNull;
     if (cat != null) return cat.name;
-    return widget.data.categoryLabels[key] ?? key;
+    final label = widget.data.categoryLabels[key] ?? key;
+    // If no category type exists with this id or name, it was deleted
+    if (key != label &&
+        types.where((t) => t.name == label).isEmpty &&
+        types.where((t) => t.name == key).isEmpty) {
+      return '$label (Deleted)';
+    }
+    return label;
   }
 
   /// Resolve color for a category key (id or legacy name).

@@ -2686,27 +2686,26 @@ class _CategoryTile extends ConsumerWidget {
     if (activeWorkspaceId == null) return;
 
     // Check if any current-month transactions use this category
-    final byIdQuery = await FirebaseFirestore.instance
-        .collection('transactions')
-        .where('userId', isEqualTo: activeWorkspaceId)
-        .where('categoryId', isEqualTo: cat.id)
-        .where('date', isGreaterThanOrEqualTo: monthStart)
-        .limit(1)
-        .get()
-        .then((s) => s.docs.isNotEmpty)
-        .catchError((_) => false);
+    // Single where() to avoid needing a composite index
+    List<Map<String, dynamic>> allTxnData;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('transactions')
+          .where('userId', isEqualTo: activeWorkspaceId)
+          .get();
+      allTxnData = snap.docs.map((d) => d.data()).toList();
+    } catch (_) {
+      allTxnData = [];
+    }
 
-    final byNameQuery = await FirebaseFirestore.instance
-        .collection('transactions')
-        .where('userId', isEqualTo: activeWorkspaceId)
-        .where('category', isEqualTo: cat.name)
-        .where('date', isGreaterThanOrEqualTo: monthStart)
-        .limit(1)
-        .get()
-        .then((s) => s.docs.isNotEmpty)
-        .catchError((_) => false);
+    final hasCurrentMonthTxn = allTxnData.any((data) {
+      final date = data['date'] as int? ?? 0;
+      return date >= monthStart &&
+          ((data['categoryId'] as String?) == cat.id ||
+           (data['category'] as String?) == cat.name);
+    });
 
-    if (byIdQuery || byNameQuery) {
+    if (hasCurrentMonthTxn) {
       if (!context.mounted) return;
       await showDialog(
         context: context,
