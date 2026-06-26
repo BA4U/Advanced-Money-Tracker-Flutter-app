@@ -75,9 +75,12 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       }
     } catch (e) {
       if (mounted) {
+        final message = e is Exception
+            ? e.toString().replaceFirst('Exception: ', '')
+            : ErrorHandler.userFriendlyError(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(ErrorHandler.userFriendlyError(e)),
+            content: Text(message),
             backgroundColor: AppColors.danger,
           ),
         );

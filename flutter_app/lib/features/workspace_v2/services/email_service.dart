@@ -25,13 +25,15 @@ class EmailService {
 
   static bool get isConfigured => _configured;
 
-  static Future<bool> sendInviteEmail({
+  static Future<void> sendInviteEmail({
     required String toEmail,
     required String inviterName,
     required String workspaceName,
     String? appDownloadLink,
   }) async {
-    if (!_configured) return false;
+    if (!_configured) {
+      throw Exception('Email service is not configured. Contact the developer to set it up.');
+    }
 
     try {
       await send(
@@ -50,11 +52,19 @@ class EmailService {
           privateKey: _privateKey!,
         ),
       );
-      return true;
+    } on EmailJSResponseStatus catch (e) {
+      debugPrint('EmailJS API Error: [${e.status}] ${e.text}');
+      if (e.status == 429) {
+        throw Exception('Too many invitations sent recently. Please wait a moment before sending more.');
+      }
+      if (e.status == 403) {
+        throw Exception('Could not send email to this address. It may have been blocked. Try a different email.');
+      }
+      throw Exception('Email service returned an error (${e.status}). Please try again later.');
     } catch (e, stack) {
-      debugPrint('EmailJS Error: $e');
+      debugPrint('EmailJS Network Error: $e');
       debugPrint('Stacktrace: $stack');
-      return false;
+      throw Exception('Could not connect to the email service. Check your internet connection and try again.');
     }
   }
 }

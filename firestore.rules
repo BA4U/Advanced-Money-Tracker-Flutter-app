@@ -29,6 +29,16 @@ service cloud.firestore {
       );
     }
 
+    // Role-based Editor check (Owner, Admin, or Editor)
+    function isWSEditor(workspaceId) {
+      let ws = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
+      let member = ws.members[request.auth.uid];
+      return isSignedIn() && (
+        ws.ownerId == request.auth.uid ||
+        (member != null && (member.role == 'admin' || member.role == 'editor'))
+      );
+    }
+
     // --- System Config ---
     match /system_config/{docId} {
       allow read: if isSignedIn();
@@ -42,8 +52,11 @@ service cloud.firestore {
     }
 
     // --- Users Collection ---
+    // Read: any signed-in user (needed for invite lookup, workspace member search).
+    // Write: only the owner.
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId);
 
       match /ai_chats/{chatId} {
         allow read, write, delete: if isOwner(userId);
@@ -79,11 +92,26 @@ service cloud.firestore {
     }
 
     // --- Data Collections (Workspace Aware) ---
-    match /transactions/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isMember(request.resource.data.workspaceId)))); }
-    match /goals/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isMember(request.resource.data.workspaceId)))); }
-    match /loans/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isMember(request.resource.data.workspaceId)))); }
-    match /recurring_transactions/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isMember(request.resource.data.workspaceId)))); }
-    match /categoryTypes/{id} { allow read: if isSignedIn(); allow write: if isSignedIn() && (isOwner(request.resource.data.userId) || isMember(request.resource.data.userId)); }
+    match /transactions/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+    }
+    match /goals/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+    }
+    match /loans/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+    }
+    match /recurring_transactions/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+    }
+    match /categoryTypes/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.userId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.userId))));
+    }
 
     // --- Activity Logs ---
     match /activity_logs/{logId} {
