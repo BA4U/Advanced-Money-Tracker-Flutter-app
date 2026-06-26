@@ -2248,7 +2248,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
-                  'Spends',
+                  'Expense',
                   PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
                   AppColors.expense,
                   'expense',
@@ -2571,7 +2571,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
   }
 }
 
-class _CategoryTile extends StatelessWidget {
+class _CategoryTile extends ConsumerWidget {
   final CategoryType cat;
   final VoidCallback onTap;
   const _CategoryTile({required this.cat, required this.onTap});
@@ -2596,7 +2596,7 @@ class _CategoryTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     Color itemColor;
     try {
       itemColor = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
@@ -2640,7 +2640,7 @@ class _CategoryTile extends StatelessWidget {
                 ),
                 IconButton(
                   icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.danger.withOpacity(0.5)),
-                  onPressed: () => _confirmDelete(context),
+                  onPressed: () => _confirmDelete(context, ref),
                   constraints: const BoxConstraints(),
                   padding: EdgeInsets.zero,
                 ),
@@ -2652,13 +2652,19 @@ class _CategoryTile extends StatelessWidget {
     );
   }
 
-  void _confirmDelete(BuildContext context) async {
+  void _confirmDelete(BuildContext context, WidgetRef ref) async {
     final now = DateTime.now();
     final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+
+    final user = ref.read(currentUserProvider);
+    final activeWorkspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+
+    if (activeWorkspaceId == null) return;
 
     // Check if any current-month transactions use this category
     final byIdQuery = await FirebaseFirestore.instance
         .collection('transactions')
+        .where('userId', isEqualTo: activeWorkspaceId)
         .where('categoryId', isEqualTo: cat.id)
         .where('date', isGreaterThanOrEqualTo: monthStart)
         .limit(1)
@@ -2668,6 +2674,7 @@ class _CategoryTile extends StatelessWidget {
 
     final byNameQuery = await FirebaseFirestore.instance
         .collection('transactions')
+        .where('userId', isEqualTo: activeWorkspaceId)
         .where('category', isEqualTo: cat.name)
         .where('date', isGreaterThanOrEqualTo: monthStart)
         .limit(1)
