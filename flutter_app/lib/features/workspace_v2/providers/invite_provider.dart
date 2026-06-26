@@ -141,6 +141,14 @@ Future<void> _notifyInvitee({
   required String workspaceId,
   required String inviteId,
 }) async {
+  // Step 1: Send email — critical, failure should rollback the invite
+  await EmailService.sendInviteEmail(
+    toEmail: targetEmail,
+    inviterName: invitedByName,
+    workspaceName: workspaceName,
+  );
+
+  // Step 2: Look up registered user for in-app notification
   try {
     final userQuery = await firestore.db
         .collection(FirebaseConstants.usersCollection)
@@ -148,24 +156,11 @@ Future<void> _notifyInvitee({
         .limit(1)
         .get();
 
-    if (userQuery.docs.isEmpty) {
-      await EmailService.sendInviteEmail(
-        toEmail: targetEmail,
-        inviterName: invitedByName,
-        workspaceName: workspaceName,
-      );
-      return;
-    }
-
-    // Even if user exists, we still want to send an email!
-    await EmailService.sendInviteEmail(
-      toEmail: targetEmail,
-      inviterName: invitedByName,
-      workspaceName: workspaceName,
-    );
+    if (userQuery.docs.isEmpty) return;
 
     final targetUid = userQuery.docs.first.id;
 
+    // Create in-app notification
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
         .add({
@@ -180,27 +175,31 @@ Future<void> _notifyInvitee({
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    final userDoc = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .doc(targetUid)
-        .get();
-    final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
-    if (fcmTokens != null && fcmTokens.isNotEmpty) {
-      await FcmSender.sendToMultipleTokens(
-        tokens: fcmTokens.cast<String>(),
-        title: 'Workspace Invitation',
-        body: '$invitedByName invited you to "$workspaceName"',
-        data: {
-          'type': 'workspace_invite',
-          'route': '/notifications',
-          'workspaceId': workspaceId,
-          'inviteId': inviteId,
-        },
-      );
+    // Step 3: Send FCM push (non-critical, failures are just logged)
+    try {
+      final userDoc = await firestore.db
+          .collection(FirebaseConstants.usersCollection)
+          .doc(targetUid)
+          .get();
+      final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
+      if (fcmTokens != null && fcmTokens.isNotEmpty) {
+        await FcmSender.sendToMultipleTokens(
+          tokens: fcmTokens.cast<String>(),
+          title: 'Workspace Invitation',
+          body: '$invitedByName invited you to "$workspaceName"',
+          data: {
+            'type': 'workspace_invite',
+            'route': '/notifications',
+            'workspaceId': workspaceId,
+            'inviteId': inviteId,
+          },
+        );
+      }
+    } catch (e) {
+      debugPrint('FCM push failed (non-critical): $e');
     }
   } catch (e) {
-    debugPrint('Failed to send invite notification/email: $e');
-    rethrow;
+    debugPrint('In-app notification creation failed (non-critical): $e');
   }
 }
 
