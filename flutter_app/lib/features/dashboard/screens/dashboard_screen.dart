@@ -504,7 +504,13 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textMain, letterSpacing: -0.3)),
+        Expanded(
+          child: Text(title, 
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textMain, letterSpacing: -0.3),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         if (onAction != null && actionLabel.isNotEmpty)
           TextButton(
             onPressed: onAction,
@@ -594,32 +600,33 @@ class _TotalBalanceCard extends ConsumerWidget {
               color: Colors.white.withOpacity(0.05),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
+                  const SizedBox(width: 8),
+                  Text(
                     '${context.l10n.estEndOfMonth}: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.6),
                       fontSize: 11,
                       fontWeight: FontWeight.w600
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
-                  style: TextStyle(
-                    color: diff > 0 ? AppColors.success : AppColors.danger,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900
+                  const SizedBox(width: 6),
+                  Text(
+                    '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
+                    style: TextStyle(
+                      color: diff > 0 ? AppColors.success : AppColors.danger,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
