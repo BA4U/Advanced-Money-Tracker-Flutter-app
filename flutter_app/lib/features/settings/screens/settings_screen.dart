@@ -1860,7 +1860,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+      try {
+        await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Workspace deleted'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -2087,7 +2100,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).removeMember(workspaceId, userId);
+      try {
+        await ref.read(workspaceProvider.notifier).removeMember(workspaceId, userId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Member removed'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -2111,7 +2137,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).leaveWorkspace(workspaceId);
+      try {
+        await ref.read(workspaceProvider.notifier).leaveWorkspace(workspaceId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Left workspace'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 }

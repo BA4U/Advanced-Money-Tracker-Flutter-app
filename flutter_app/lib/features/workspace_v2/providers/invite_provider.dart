@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/services/firestore_service.dart';
@@ -44,38 +46,50 @@ final sendInviteV2Provider = Provider.autoDispose<
 
     _checkInviteRateLimit(workspaceId);
 
-    // Check if a pending invite already exists
-    final pendingInvites = await firestore.db
-        .collection(FirebaseConstants.workspaceInvitesCollection)
-        .where('workspaceId', isEqualTo: workspaceId)
-        .where('email', isEqualTo: normalizedEmail)
-        .where('status', isEqualTo: 'pending')
-        .get();
+    // 1. Check if a pending invite already exists
+    // NOTE: This query requires a composite index (workspaceId, email, status).
+    // If it fails due to missing index, we catch and log but proceed to avoid blocking.
+    try {
+      final pendingInvites = await firestore.db
+          .collection(FirebaseConstants.workspaceInvitesCollection)
+          .where('workspaceId', isEqualTo: workspaceId)
+          .where('email', isEqualTo: normalizedEmail)
+          .where('status', isEqualTo: 'pending')
+          .limit(1)
+          .get();
 
-    if (pendingInvites.docs.isNotEmpty) {
-      throw Exception('An invitation is already pending for this email.');
+      if (pendingInvites.docs.isNotEmpty) {
+        throw Exception('An invitation is already pending for this email.');
+      }
+    } catch (e) {
+      if (e.toString().contains('index')) {
+        debugPrint('Firestore Warning: Missing index for workspace_invites query. Skipping duplicate check.');
+      } else if (e.toString().contains('permission-denied')) {
+        // Fallback for strict rules: proceed and let the creation fail if actually unauthorized
+        debugPrint('Firestore Warning: Permission denied on duplicate check. Proceeding anyway.');
+      } else {
+        rethrow;
+      }
     }
 
-    // Check if the user is already a member
-    final userQuery = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .where('email', isEqualTo: normalizedEmail)
-        .limit(1)
+    // 2. Check if the user is already a member
+    // We get this from the local state or fetch the workspace doc again
+    final workspaceDoc = await firestore.db
+        .collection(FirebaseConstants.workspacesCollection)
+        .doc(workspaceId)
         .get();
-
-    if (userQuery.docs.isNotEmpty) {
-      final targetUserId = userQuery.docs.first.id;
-      final workspaceDoc = await firestore.db
-          .collection(FirebaseConstants.workspacesCollection)
-          .doc(workspaceId)
-          .get();
-      
-      final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
-      if (members != null && members.containsKey(targetUserId)) {
+    
+    final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
+    if (members != null) {
+      bool alreadyMember = members.values.any((m) => 
+        (m as Map<String, dynamic>)['email']?.toString().toLowerCase() == normalizedEmail
+      );
+      if (alreadyMember) {
         throw Exception('This user is already a member of the workspace.');
       }
     }
 
+    // 3. Create the invitation document
     final docRef = await firestore.db
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .add({
@@ -91,15 +105,21 @@ final sendInviteV2Provider = Provider.autoDispose<
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    await _notifyInvitee(
-      firestore: firestore,
-      targetEmail: normalizedEmail,
-      workspaceName: workspaceName,
-      invitedByName:
-          user.displayName ?? user.email?.split('@').first ?? 'User',
-      workspaceId: workspaceId,
-      inviteId: docRef.id,
-    );
+    try {
+      await _notifyInvitee(
+        firestore: firestore,
+        targetEmail: normalizedEmail,
+        workspaceName: workspaceName,
+        invitedByName:
+            user.displayName ?? user.email?.split('@').first ?? 'User',
+        workspaceId: workspaceId,
+        inviteId: docRef.id,
+      );
+    } catch (e) {
+      // Rollback: delete the invite document if notification/email fails
+      await docRef.delete();
+      rethrow;
+    }
 
     await firestore.recordLog(
       workspaceId: workspaceId,
@@ -178,7 +198,10 @@ Future<void> _notifyInvitee({
         },
       );
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('Failed to send invite notification/email: $e');
+    rethrow;
+  }
 }
 
 /// Stream of pending invitations sent FROM a workspace (for owner/admin view).
