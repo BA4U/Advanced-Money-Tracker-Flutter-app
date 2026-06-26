@@ -2,9 +2,11 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/router/app_router.dart';
 
 final fcmServiceProvider = Provider<FcmService>((ref) => FcmService(ref));
 
@@ -110,5 +112,12 @@ class FcmService {
     }
   }
 
-  void _navigateTo(String type, String route) {}
+  void _navigateTo(String type, String route) {
+    try {
+      final router = _ref.read(routerProvider);
+      router.go(route);
+    } catch (e) {
+      debugPrint('[FCM] Navigation failed: $e');
+    }
+  }
 }
