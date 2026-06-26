@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Workspace Invitation</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f4f6f9; -webkit-font-smoothing: antialiased; }
+    .wrapper { background-color: #f4f6f9; padding: 32px 16px; }
+    .container { max-width: 520px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08); }
+    .header { background: linear-gradient(135deg, #00A3FF 0%, #0088DD 100%); padding: 24px 20px; text-align: center; }
+    .header h1 { color: #ffffff; font-size: 18px; font-weight: 700; letter-spacing: -0.2px; white-space: nowrap; }
+    .body-content { padding: 32px; }
+    .greeting { font-size: 16px; color: #1f2937; line-height: 1.6; }
+    .greeting strong { color: #111827; }
+    .detail-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 20px 0; }
+    .detail-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; }
+    .detail-row + .detail-row { border-top: 1px solid #e2e8f0; }
+    .detail-label { font-size: 13px; color: #64748b; font-weight: 500; text-transform: uppercase; letter-spacing: 0.4px; }
+    .detail-value { font-size: 15px; color: #1f2937; font-weight: 600; }
+    .role-badge { display: inline-block; background: #eef2ff; color: #00A3FF; font-size: 13px; font-weight: 600; padding: 4px 14px; border-radius: 20px; letter-spacing: 0.3px; text-transform: capitalize; border: 1px solid rgba(0,163,255,0.25); }
+    .btn-wrap { text-align: center; margin: 28px 0 12px; }
+    .btn { display: inline-block; background: linear-gradient(135deg, #00A3FF 0%, #0088DD 100%); color: #ffffff !important; text-decoration: none; font-size: 16px; font-weight: 600; padding: 14px 40px; border-radius: 10px; letter-spacing: 0.2px; box-shadow: 0 4px 14px rgba(0,163,255,0.35); transition: all 0.15s ease; }
+    .btn:hover { box-shadow: 0 6px 20px rgba(0,163,255,0.45); transform: translateY(-1px); }
+    .btn-fallback { font-size: 12px; color: #64748b; margin-top: 12px; }
+    .btn-fallback a { color: #00A3FF; }
+    .features { margin: 24px 0 0; }
+    .features h3 { font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
+    .feature-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+    .feature-item { display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #374151; width: calc(50% - 4px); }
+    .feature-item .dot { width: 6px; height: 6px; background: #00A3FF; border-radius: 50%; flex-shrink: 0; }
+    .footer { padding: 24px 32px; text-align: center; border-top: 1px solid #e2e8f0; }
+    .footer p { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    .footer a { color: #00A3FF; text-decoration: none; }
+    @media (max-width: 480px) {
+      .container { border-radius: 12px; }
+      .header { padding: 20px 16px; }
+      .body-content { padding: 24px 20px; }
+      .feature-item { width: 100%; }
+      .btn { display: block; padding: 14px 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="container">
+      <div class="header">
+        <h1>Advanced Money Tracker</h1>
+      </div>
+
+      <div class="body-content">
+        <p class="greeting">Hi <strong>{{to_name}}</strong>,</p>
+        <p class="greeting" style="margin-top: 8px;">
+          <strong>{{from_name}}</strong> has invited you to join
+          <strong>{{workspace_name}}</strong> on Advanced Money Tracker.
+          You've been assigned the role below.
+        </p>
+
+        <div class="detail-card">
+          <div class="detail-row">
+            <span class="detail-label">Invited By</span>
+            <span class="detail-value">{{from_name}}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">Your Role</span>
+            <span class="detail-value"><span class="role-badge">{{role}}</span></span>
+          </div>
+        </div>
+
+        <div class="btn-wrap">
+          <a class="btn" href="{{accept_link}}" target="_blank">Accept Invitation</a>
+          <p class="btn-fallback">
+            Button not working?
+            <a href="{{app_link}}" target="_blank">Open Advanced Money Tracker</a>
+            and go to your notifications.
+          </p>
+        </div>
+
+        <div class="features">
+          <h3>With Advanced Money Tracker you can</h3>
+          <div class="feature-grid">
+            <div class="feature-item"><span class="dot"></span> Track shared expenses</div>
+            <div class="feature-item"><span class="dot"></span> Set monthly budgets</div>
+            <div class="feature-item"><span class="dot"></span> Collaborate in real time</div>
+            <div class="feature-item"><span class="dot"></span> View AI-powered insights</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <p>
+          Advanced Money Tracker &mdash; Take control of your finances.<br />
+          If you weren't expecting this invitation, you can safely ignore this email.<br />
+          Need help? <a href="mailto:bg4uanujofficial@gmail.com">Contact Support</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

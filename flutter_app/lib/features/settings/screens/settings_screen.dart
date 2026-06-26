@@ -11,16 +11,19 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/storage_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../activity_logs/screens/activity_logs_screen.dart';
 import '../../transactions/models/category_type.dart';
 import '../../transactions/providers/category_provider.dart';
@@ -28,6 +31,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+import 'package:flutter_tts/flutter_tts.dart' hide ErrorHandler;
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -41,6 +45,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   final _nameController = TextEditingController();
   final _aboutMeController = TextEditingController();
   final _apiKeyController = TextEditingController();
+  final _aboutMeKey = GlobalKey();
   
   String _currency = 'INR';
   String _language = 'en';
@@ -94,11 +99,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final image = await picker.pickImage(source: ImageSource.gallery, imageQuality: 50);
     
     if (image != null) {
-      final bytes = await image.readAsBytes();
-      final base64Image = 'data:image/jpeg;base64,${base64Encode(bytes)}';
-      
-      setState(() => _photoURL = base64Image);
-      await _saveProfileUpdate({'photoURL': base64Image});
+      try {
+        final user = ref.read(currentUserProvider);
+        if (user == null) return;
+
+        final storageService = ref.read(storageServiceProvider);
+        final url = await storageService.uploadProfileImage(user.uid, image);
+
+        setState(() => _photoURL = url);
+        await _saveProfileUpdate({'photoURL': url});
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -106,19 +122,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    setState(() => _isSaving = true);
+
     try {
       if (updates.containsKey('displayName')) {
         final newName = updates['displayName'] as String;
         final success = await _tryUpdateName(newName);
-        if (!success) return; 
+        if (!success) {
+          if (mounted) setState(() => _isSaving = false);
+          return;
+        }
       }
       
       final otherUpdates = Map<String, dynamic>.from(updates)..remove('displayName');
       if (otherUpdates.isNotEmpty) {
-        await ref.read(firestoreServiceProvider).userDoc(user.uid).update(otherUpdates);
+        // Use set with merge to avoid "document not found" errors if the doc was never created
+        await ref.read(firestoreServiceProvider).userDoc(user.uid).set(otherUpdates, SetOptions(merge: true));
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profile updated successfully'), backgroundColor: AppColors.success),
+        );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Update failed: $e')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger));
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -153,45 +185,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     final currentName = data['displayName'] as String? ?? '';
     if (currentName == newName) return true;
 
-    final lastNameChangeAt = data['lastNameChangeAt'] as int? ?? 0;
-    final lastChange = DateTime.fromMillisecondsSinceEpoch(lastNameChangeAt);
-    if (DateTime.now().difference(lastChange).inDays < 30) {
-      final daysLeft = 30 - DateTime.now().difference(lastChange).inDays;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Name changes are locked for 30 days. You can change it in $daysLeft days.'),
-          backgroundColor: AppColors.danger,
-        ));
-      }
-      return false;
-    }
-
-    bool confirm = false;
-    if (mounted) {
-      confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: AppColors.surface,
-          title: const Text('Confirm Name Change', style: TextStyle(color: AppColors.textMain)),
-          content: const Text('Are you sure you want to change your name? You will NOT be able to change it again for the next 30 days.', style: TextStyle(color: AppColors.textMuted)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Change Name', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      ) ?? false;
-    }
+    // REMOVED CONFIRMATION POPUP AS REQUESTED
     
-    if (!confirm) return false;
-
     await firestore.updateUserName(user.uid, newName);
+    
+    // Log name change to activity history
+    final activeWorkspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+    await firestore.recordLog(
+      workspaceId: activeWorkspaceId,
+      userId: user.uid,
+      userName: currentName, // Use old name for the log record "Actor"
+      action: 'Updated name to $newName',
+      entityType: 'Profile',
+      entityName: newName,
+    );
+
     await auth_api.FirebaseAuth.instance.currentUser?.updateDisplayName(newName);
     
     return true;
@@ -213,10 +221,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       
       if (!success) {
         final userDoc = await firestore.userDoc(user.uid).get();
-        _nameController.text = userDoc.data()?['displayName'] as String? ?? '';
+        if (userDoc.exists) {
+          _nameController.text = userDoc.data()?['displayName'] as String? ?? '';
+        }
       }
 
-      await firestore.userDoc(user.uid).update({
+      // Use set with merge instead of update to be resilient
+      await firestore.userDoc(user.uid).set({
         'currency': _currency,
         'language': _language,
         'budgetAlerts': _budgetAlerts,
@@ -224,7 +235,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         'monthlySavingsGoal': _monthlySavingsGoal,
         'monthlyEarningGoal': _monthlyEarningGoal,
         'aboutMe': _aboutMeController.text.trim(),
-      });
+      }, SetOptions(merge: true));
 
       final secureStorage = ref.read(secureStorageServiceProvider);
       await secureStorage.write('gemini_api_key', _apiKeyController.text.trim());
@@ -237,7 +248,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.danger),
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -261,7 +272,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: Text(context.l10n.settings, style: const TextStyle(fontWeight: FontWeight.w900)),
+        title: const Text('Manage your profile, preferences, and workspace.',
+          style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         elevation: 0,
         bottom: TabBar(
@@ -290,8 +302,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
               _ProfileTab(
                 nameController: _nameController,
                 aboutMeController: _aboutMeController,
+                aboutMeKey: _aboutMeKey,
                 photoURL: _photoURL,
                 onPickImage: _pickImage,
+                isSaving: _isSaving,
                 onSave: () => _saveProfileUpdate({
                   'displayName': _nameController.text.trim(),
                   'aboutMe': _aboutMeController.text.trim(),
@@ -306,7 +320,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                 onCurrencyChanged: (v) => setState(() => _currency = v!),
                 onLanguageChanged: (v) {
                   setState(() => _language = v!);
-                  // Apply the new language across the whole app immediately.
                   ref.read(localeProvider.notifier).setLocale(v!);
                 },
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
@@ -327,16 +340,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
 class _ProfileTab extends ConsumerWidget {
   final TextEditingController nameController;
   final TextEditingController aboutMeController;
+  final GlobalKey aboutMeKey;
   final String? photoURL;
   final VoidCallback onPickImage;
   final VoidCallback onSave;
+  final bool isSaving;
 
   const _ProfileTab({
     required this.nameController,
     required this.aboutMeController,
+    required this.aboutMeKey,
     this.photoURL,
     required this.onPickImage,
     required this.onSave,
+    this.isSaving = false,
   });
 
   String _maskEmail(String? email) {
@@ -446,6 +463,7 @@ class _ProfileTab extends ConsumerWidget {
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
+                      key: aboutMeKey,
                       controller: aboutMeController,
                       maxLines: 3,
                       maxLength: 150,
@@ -469,14 +487,16 @@ class _ProfileTab extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
               ElevatedButton(
-                onPressed: onSave,
+                onPressed: isSaving ? null : onSave,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryColor,
                   minimumSize: const Size(double.infinity, 54),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                child: Text(context.l10n.saveChanges, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                child: isSaving 
+                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : Text(context.l10n.saveChanges, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               ),
               const SizedBox(height: 24),
               const Text('LEGAL & APP INFO',
@@ -494,20 +514,35 @@ class _ProfileTab extends ConsumerWidget {
                       context,
                       title: 'Privacy Policy',
                       icon: PhosphorIcons.shieldCheck(),
-                      url: 'https://advanced-money-tracker-website.vercel.app/privacy/',
+                      url: 'https://www.advancedmoneytracker.com/privacy/',
                     ),
                     const Divider(height: 1, indent: 56),
                     _buildLegalTile(
                       context,
                       title: 'Terms of Service',
                       icon: PhosphorIcons.fileText(),
-                      url: 'https://advanced-money-tracker-website.vercel.app/terms/',
+                      url: 'https://www.advancedmoneytracker.com/terms/',
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    _buildLegalTile(
+                      context,
+                      title: 'Data Safety',
+                      icon: PhosphorIcons.shieldStar(),
+                      url: 'https://www.advancedmoneytracker.com/data-safety/',
                     ),
                     const Divider(height: 1, indent: 56),
                     ListTile(
                       leading: Icon(PhosphorIcons.info(), color: AppColors.textMuted),
                       title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
                       trailing: Text(AppConstants.appVersion, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      onTap: () => _showFeedbackDialog(context, ref),
+                      leading: Icon(PhosphorIcons.chatTeardropDots(), color: AppColors.primaryColor),
+                      title: const Text('Send Feedback', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
+                      subtitle: const Text('Suggestions or issues? Let us know', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                      trailing: Icon(PhosphorIcons.caretRight(), size: 16, color: AppColors.textMuted),
                     ),
                   ],
                 ),
@@ -556,6 +591,77 @@ class _ProfileTab extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _showFeedbackDialog(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController();
+
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Send Feedback', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Have a suggestion or found an issue? We\'d love to hear from you.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              maxLines: 4,
+              maxLength: 500,
+              style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Tell us what\'s on your mind...',
+                hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 13),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
+                fillColor: AppColors.bgDeep.withOpacity(0.5),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
+            child: const Text('Submit', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (text == null || text.isEmpty) return;
+
+    try {
+      final user = auth_api.FirebaseAuth.instance.currentUser;
+      await FirebaseFirestore.instance.collection('user_feedback').add({
+        'userId': user?.uid ?? 'anonymous',
+        'email': user?.email ?? '',
+        'feedback': text,
+        'source': 'settings',
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Thank you for your feedback!'), backgroundColor: AppColors.success),
+        );
+      }
+      } catch (e) {
+      debugPrint('Feedback submission error: $e');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+        );
+      }
+    }
   }
 
   Future<void> _handleLogout(BuildContext context, WidgetRef ref) async {
@@ -758,7 +864,7 @@ class _ProfileTab extends ConsumerWidget {
         } else {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Deletion failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
             );
           }
         }
@@ -801,15 +907,15 @@ class _ProfileTab extends ConsumerWidget {
 
             if (tier == 'pro') {
               badgeColor = const Color(0xFF8B5CF6);
-              label = 'PRO PLAN';
+              label = 'PRO MAX';
               icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
             } else if (tier == 'premium') {
               badgeColor = AppColors.success;
-              label = 'PREMIUM';
+              label = 'SAVVY';
               icon = PhosphorIcons.sketchLogo(PhosphorIconsStyle.fill);
             } else {
               badgeColor = AppColors.textMuted;
-              label = 'FREE PLAN';
+              label = 'FREE';
               icon = PhosphorIcons.user();
             }
 
@@ -922,6 +1028,30 @@ class _PreferencesTab extends ConsumerWidget {
                     onChanged: onLanguageChanged,
                   ),
                   const SizedBox(height: 24),
+                  const Text('Voice & Accessibility', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
+                  const SizedBox(height: 16),
+                  FutureBuilder<List<Map<String, dynamic>>>(
+                    future: FlutterTts().getVoices.then((v) => List<Map<String, dynamic>>.from(v)),
+                    builder: (context, snapshot) {
+                      final voices = snapshot.data ?? [];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FutureBuilder<String?>(
+                            future: SharedPreferences.getInstance().then((p) => p.getString('tts_voice_name')),
+                            builder: (ctx, prefSnap) {
+                              final selectedVoice = prefSnap.data ?? '';
+                              return _buildVoiceDropdown(voices, selectedVoice, (voiceName) async {
+                                final prefs = await SharedPreferences.getInstance();
+                                await prefs.setString('tts_voice_name', voiceName);
+                              });
+                            },
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
                   const Text('AI Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
                   const SizedBox(height: 8),
                   if (tier != 'pro')
@@ -1019,6 +1149,78 @@ class _PreferencesTab extends ConsumerWidget {
     );
   }
 
+  Widget _buildVoiceDropdown(List<Map<String, dynamic>> voices, String selectedVoice, ValueChanged<String> onChanged) {
+    if (voices.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            Icon(PhosphorIcons.waveform(), color: AppColors.textMuted, size: 18),
+            const SizedBox(width: 12),
+            const Text('Default system voice',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('AI Voice', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textMuted)),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border.withOpacity(0.3)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: voices.any((v) => v['name'] == selectedVoice) ? selectedVoice : null,
+              isExpanded: true,
+              hint: Row(
+                children: [
+                  Icon(PhosphorIcons.waveform(), color: AppColors.textMuted, size: 18),
+                  const SizedBox(width: 12),
+                  const Text('Default system voice',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                ],
+              ),
+              items: voices.map((v) {
+                final name = v['name'] as String? ?? 'Unknown';
+                final locale = v['locale'] as String? ?? '';
+                return DropdownMenuItem(
+                  value: name,
+                  child: Text(
+                    '${name}${locale.isNotEmpty ? ' ($locale)' : ''}',
+                    style: const TextStyle(color: AppColors.textMain, fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) onChanged(value);
+              },
+              icon: Icon(PhosphorIcons.caretDown(), size: 18),
+              style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600),
+              dropdownColor: AppColors.surface,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text('Select a TTS voice for AI Coach responses',
+          style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+      ],
+    );
+  }
+
   Widget _buildDropdown<T>({
     required String label,
     required T value,
@@ -1064,6 +1266,44 @@ class _WorkspaceTab extends ConsumerStatefulWidget {
 
 class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   final Set<String> _expandedWsIds = {};
+
+  ImageProvider? _imageProviderFor(String? url) {
+    if (url == null || url.isEmpty || url.contains(r'${')) return null;
+    try {
+      if (url.startsWith('data')) {
+        return MemoryImage(base64Decode(url.split(',').last));
+      }
+      return NetworkImage(url);
+    } catch (_) {
+      return null;
+    }
+  }
+  final Map<String, String?> _memberPhotoUrls = {};
+
+  Future<void> _loadMemberPhotos(String workspaceId) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    try {
+      final doc = await firestore.db
+          .collection(FirebaseConstants.workspacesCollection)
+          .doc(workspaceId)
+          .get();
+      final members = doc.data()?['members'] as Map<String, dynamic>?;
+      if (members == null) return;
+      for (final memberId in members.keys) {
+        if (_memberPhotoUrls.containsKey(memberId)) continue;
+        try {
+          final userDoc = await firestore.db
+              .collection(FirebaseConstants.usersCollection)
+              .doc(memberId)
+              .get();
+          _memberPhotoUrls[memberId] = userDoc.data()?['photoURL'] as String?;
+        } catch (_) {
+          _memberPhotoUrls[memberId] = null;
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
   
   final List<Map<String, dynamic>> _workspaceIcons = [
     {'name': 'buildings', 'icon': PhosphorIcons.buildings()},
@@ -1093,6 +1333,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         _expandedWsIds.remove(id);
       } else {
         _expandedWsIds.add(id);
+        _loadMemberPhotos(id);
       }
     });
   }
@@ -1168,7 +1409,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   if (isFree && workspaces.length >= 1)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text('Upgrade to PREMIUM to create unlimited shared workspaces.',
+                      child: Text('Upgrade to Savvy to create unlimited shared workspaces.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                     ),
@@ -1185,12 +1426,15 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final isOwner = ws.ownerId == userId;
     final currentMember = userId != null ? ws.members[userId] : null;
     final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
-    final isAdmin = isOwner || userRole == 'admin';
+    final perms = ref.watch(workspacePermissionsProvider);
+    final canManage = RbacHelper.canManageMembers(perms);
     final isExpanded = _expandedWsIds.contains(ws.id);
     
     return GestureDetector(
       onLongPress: isOwner ? () => _confirmDeleteWorkspace(ws) : null,
-      onTap: !isActive ? () => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!) : null,
+      onTap: !isActive ? () {
+        if (ws.id != null) ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
+      } : null,
       child: Container(
         margin: const EdgeInsets.only(bottom: 20),
         decoration: BoxDecoration(
@@ -1209,13 +1453,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       GestureDetector(
-                        onTap: isAdmin ? () => _showIconPicker(ws) : null,
+                        onTap: canManage ? () => _showIconPicker(ws) : null,
                         child: Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: AppColors.primaryColor.withOpacity(0.1), 
                             borderRadius: BorderRadius.circular(16),
-                            border: isAdmin ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
+                            border: canManage ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
                           ),
                           child: Icon(_getWorkspaceIcon(ws.icon, isOwner), color: AppColors.primaryColor, size: 24),
                         ),
@@ -1229,13 +1473,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                               children: [
                                 Flexible(
                                   child: GestureDetector(
-                                    onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
+                                    onTap: canManage ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
                                     child: Text(ws.name,
                                       style: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -0.5),
                                       maxLines: 1, overflow: TextOverflow.ellipsis),
                                   ),
                                 ),
-                                if (isAdmin && !isOwner) ...[
+                                if (canManage && !isOwner) ...[
                                   const SizedBox(width: 4),
                                   GestureDetector(
                                     onTap: () => _showRenameWorkspaceModal(context, ref, ws),
@@ -1259,7 +1503,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                       ),
                       Switch(
                         value: isActive,
-                        onChanged: !isActive ? (v) => ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!) : null,
+                        onChanged: !isActive ? (v) {
+                          if (ws.id != null) ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
+                        } : null,
                         activeColor: AppColors.income,
                       ),
                     ],
@@ -1267,11 +1513,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      if (isAdmin)
+                      if (canManage)
                         Expanded(child: _buildInviteButton(ws, isFree)),
                       const SizedBox(width: 12),
                       IconButton(
-                        onPressed: () => _toggleExpanded(ws.id!),
+                        onPressed: () {
+                          if (ws.id != null) _toggleExpanded(ws.id!);
+                        },
                         icon: Icon(isExpanded ? PhosphorIcons.caretUp() : PhosphorIcons.caretDown(), size: 20),
                         style: IconButton.styleFrom(
                           backgroundColor: AppColors.bgDeep,
@@ -1297,7 +1545,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                         const Text('Members', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.textMain)),
                         if (!isOwner && isActive)
                           TextButton.icon(
-                            onPressed: () => _leaveWorkspace(context, ref, ws.id!, ws.name),
+                            onPressed: () {
+                              if (ws.id != null) _leaveWorkspace(context, ref, ws.id!, ws.name);
+                            },
                             icon: Icon(PhosphorIcons.signOut(), size: 14),
                             label: const Text('Leave', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
                             style: TextButton.styleFrom(foregroundColor: AppColors.danger, padding: EdgeInsets.zero),
@@ -1305,8 +1555,23 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
-                    _buildPendingInvites(ws.id!, isAdmin),
+                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, canManage, userId, userRole)).toList(),
+                    _buildPendingInvites(ws.id ?? '', canManage),
+                    if (isOwner && !ws.isPersonal) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Divider(height: 1, thickness: 0.5),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _confirmDeleteWorkspace(ws),
+                          icon: Icon(PhosphorIcons.trash(), size: 14),
+                          label: const Text('Delete Workspace', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                          style: TextButton.styleFrom(foregroundColor: AppColors.danger.withOpacity(0.7), padding: EdgeInsets.zero),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1317,13 +1582,14 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
   }
 
-  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool currentIsAdmin, String? currentUserId, String currentUserRole) {
+  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool canManage, String? currentUserId, String currentUserRole) {
     final isTargetOwner = memberId == ws.ownerId;
     final isSelf = memberId == currentUserId;
-    final canManageThisMember = currentIsAdmin && !isTargetOwner && !isSelf &&
+    final canManageThisMember = canManage && !isTargetOwner && !isSelf &&
         !(currentUserRole == 'admin' && member.role == 'admin');
 
     String initials = member.displayName?.isNotEmpty == true ? member.displayName![0].toUpperCase() : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
+    final photoUrl = _memberPhotoUrls[memberId];
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1332,7 +1598,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           CircleAvatar(
             radius: 20,
             backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-            child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
+            backgroundImage: photoUrl != null ? _imageProviderFor(photoUrl) : null,
+            child: photoUrl != null ? null : Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -1366,11 +1633,24 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
               color: AppColors.surface,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               offset: const Offset(0, 30),
-              onSelected: (value) {
+              onSelected: (value) async {
                 if (value == 'remove') {
                   _removeMember(context, ref, ws.id!, memberId, member.displayName ?? member.email);
                 } else if (member.role != value) {
-                  ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                  try {
+                    await ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Role updated to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                      );
+                    }
+                  }
                 }
               },
               itemBuilder: (context) => [
@@ -1412,8 +1692,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
   }
 
-  Widget _buildPendingInvites(String workspaceId, bool isAdmin) {
-    if (!isAdmin) return const SizedBox.shrink();
+  Widget _buildPendingInvites(String workspaceId, bool canManage) {
+    if (!canManage) return const SizedBox.shrink();
     final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
 
     return sentInvitesAsync.when(
@@ -1437,19 +1717,42 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 16),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        Text(invite.role.toUpperCase(), style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
-                      ],
-                    ),
+                    child: Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  IconButton(
-                    icon: Icon(PhosphorIcons.x(), size: 16, color: AppColors.danger),
-                    onPressed: invite.id != null ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!) : null,
-                    constraints: const BoxConstraints(),
-                    padding: EdgeInsets.zero,
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String>(
+                    color: AppColors.surface,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    offset: const Offset(0, 30),
+                    onSelected: (value) async {
+                      if (invite.id == null) return;
+                      if (value == 'cancel') {
+                        _cancelInvite(context, invite.id!);
+                        return;
+                      }
+                      try {
+                        await ref.read(changeInviteRoleProvider)(inviteId: invite.id!, role: value);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Role changed to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                          );
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
+                      _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
+                      _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                      const PopupMenuDivider(),
+                      _buildPopupItem('cancel', 'Cancel Invitation', PhosphorIcons.trash(), isDanger: true),
+                    ],
+                    child: _buildRoleBadge(invite.role, isManageable: true),
                   ),
                 ],
               ),
@@ -1458,6 +1761,43 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         );
       },
     );
+  }
+
+  Future<void> _cancelInvite(BuildContext context, String inviteId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Cancel Invitation', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.textMain, fontSize: 18)),
+        content: const Text('The invitee will no longer be able to join. Continue?', style: TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Go Back', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel Invite', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(cancelInviteProvider)(inviteId: inviteId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invitation cancelled'), backgroundColor: AppColors.success),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+        );
+      }
+    }
   }
 
   Widget _buildCreateWorkspaceButton(bool isFree, int count) {
@@ -1562,7 +1902,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+      try {
+        await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Workspace deleted'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -1641,7 +1994,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     setModalState(() => isCreating = false);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.danger),
+                        SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
                       );
                     }
                   }
@@ -1711,14 +2064,18 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     }
   }
 
-  PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon) {
+  PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon, {bool isDanger = false}) {
     return PopupMenuItem(
       value: value,
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.textMuted),
+          Icon(icon, size: 18, color: isDanger ? AppColors.danger : AppColors.textMuted),
           const SizedBox(width: 12),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.textMain)),
+          Text(label, style: TextStyle(
+            fontWeight: FontWeight.w600, 
+            fontSize: 13, 
+            color: isDanger ? AppColors.danger : AppColors.textMain,
+          )),
         ],
       ),
     );
@@ -1745,7 +2102,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           autofocus: true,
           maxLength: 30,
           keyboardType: TextInputType.name,
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s&#\-_.,!@()]'))], // Expanded symbols
           style: const TextStyle(color: AppColors.textMain),
           decoration: InputDecoration(
             labelText: 'Workspace Name',
@@ -1757,7 +2114,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(
             onPressed: () async {
-              if (controller.text.trim().isNotEmpty) {
+              if (controller.text.trim().isNotEmpty && workspace.id != null) {
                 await ref.read(workspaceProvider.notifier).renameWorkspace(workspace.id!, controller.text.trim());
                 if (context.mounted) Navigator.pop(context);
               }
@@ -1789,7 +2146,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).removeMember(workspaceId, userId);
+      try {
+        await ref.read(workspaceProvider.notifier).removeMember(workspaceId, userId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Member removed'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -1813,7 +2183,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).leaveWorkspace(workspaceId);
+      try {
+        await ref.read(workspaceProvider.notifier).leaveWorkspace(workspaceId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Left workspace'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 }
@@ -1832,7 +2215,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
 
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('Error: $e')),
+      error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e))),
       data: (allCategories) {
         // DEDUPLICATION LOGIC
         final uniqueCategoriesMap = <String, CategoryType>{};
@@ -1984,11 +2367,12 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     await ref.read(firestoreServiceProvider).initializeDefaultCategories(user.uid);
   }
 
-  void _showCategoryEditor(BuildContext context, WidgetRef ref, {CategoryType? category, String? initialType}) {
+    void _showCategoryEditor(BuildContext context, WidgetRef ref, {CategoryType? category, String? initialType}) {
     final nameController = TextEditingController(text: category?.name ?? '');
     String type = category?.transactionType ?? initialType ?? 'expense';
     Color pickerColor = Color(int.parse((category?.color ?? '#3B82F6').replaceAll('#', '0xFF')));
     String selectedIcon = category?.icon ?? 'tag';
+    final budgetController = TextEditingController(text: (category?.budgetLimit ?? 0) > 0 ? category!.budgetLimit.toStringAsFixed(2) : '');
 
     final List<Map<String, dynamic>> iconOptions = [
       {'name': 'money', 'icon': PhosphorIcons.money()},
@@ -2006,6 +2390,8 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
       {'name': 'tag', 'icon': PhosphorIcons.tag()},
       {'name': 'heart', 'icon': PhosphorIcons.heart()},
     ];
+
+    final isExpenseCategory = type == 'expense';
 
     showModalBottomSheet(
       context: context,
@@ -2109,6 +2495,25 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                       },
                     ),
                   ),
+                  if (isExpenseCategory) ...[
+                    const SizedBox(height: 24),
+                    const Text('Set Budget (Optional)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textMuted)),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: budgetController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
+                      decoration: InputDecoration(
+                        labelText: 'Monthly Budget',
+                        hintText: 'e.g. 5000',
+                        prefixText: '₹ ',
+                        prefixStyle: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w700),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+                        helperText: 'Leave empty for no budget limit',
+                        helperStyle: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 32),
                   ElevatedButton(
                     onPressed: () async {
@@ -2116,7 +2521,10 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                       final user = ref.read(currentUserProvider);
                       final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
 
+                      if (workspaceId == null) return;
+
                       final colorHex = '#${pickerColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+                      final budgetLimit = double.tryParse(budgetController.text.trim()) ?? 0.0;
 
                       final data = {
                         'name': nameController.text.trim(),
@@ -2125,15 +2533,25 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'icon': selectedIcon,
                         'userId': workspaceId,
                         'updatedAt': DateTime.now().millisecondsSinceEpoch,
+                        'budgetLimit': budgetLimit,
                       };
 
-                      if (category == null) {
-                        data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
-                        await FirebaseFirestore.instance.collection('categoryTypes').add(data);
-                      } else {
-                        await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).update(data);
+                      try {
+                        if (category == null) {
+                          data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
+                          await FirebaseFirestore.instance.collection('categoryTypes').add(data);
+                        } else {
+                          await FirebaseFirestore.instance.collection('categoryTypes').doc(category.id).set(data, SetOptions(merge: true));
+                        }
+                        if (context.mounted) Navigator.pop(context);
+                      } catch (e) {
+                        debugPrint('Category save error: $e');
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Failed to save category. Please try again.'), backgroundColor: AppColors.danger),
+                          );
+                        }
                       }
-                      if (context.mounted) Navigator.pop(context);
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primaryColor,

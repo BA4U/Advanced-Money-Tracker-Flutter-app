@@ -3,15 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
-import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/local_notification_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../transactions/models/transaction.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../transactions/providers/category_provider.dart';
+import '../../transactions/models/category_type.dart';
 
 class SmartAiInput extends ConsumerStatefulWidget {
   final String currency;
@@ -107,8 +107,9 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       if (user == null) return;
 
       final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+      final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
 
-      final parsed = await ref.read(geminiServiceProvider).parseTransaction(user.uid, text);
+      final parsed = _parseLocally(text, categories);
       
       if (parsed['status'] == 'error' || parsed['amount'] == null || parsed['amount'] <= 0) {
         if (mounted) {
@@ -117,28 +118,40 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         return;
       }
 
+      final type = parsed['type'] ?? 'expense';
+      final category = parsed['category'] ?? 'General';
+
+      // Find the specific category object to get the correct icon and type matching
+      final matchedCat = categories.firstWhere(
+        (c) => c.name.toLowerCase() == category.toLowerCase(),
+        orElse: () => categories.firstWhere(
+          (c) => c.transactionType == type,
+          orElse: () => CategoryType(id: '', name: category, color: '#3B82F6', transactionType: type)
+        )
+      );
+
       final tx = Transaction(
         userId: workspaceId,
         amount: (parsed['amount'] as num).toDouble(),
-        category: parsed['category'] ?? 'General',
-        categoryType: parsed['type'] == 'income' ? 'salary' : 'need',
+        category: matchedCat.name,
+        categoryType: matchedCat.transactionType,
         date: DateTime.now().millisecondsSinceEpoch,
         note: parsed['note'] ?? text,
-        type: parsed['type'] ?? 'expense',
-        icon: _inferIcon(parsed['category'] ?? ''),
+        type: type,
+        icon: matchedCat.icon ?? _inferIcon(matchedCat.name),
       );
 
       await ref.read(firestoreServiceProvider).transactions.add(tx.toMap());
       
-      // Trigger Free Marketing Rules Logic
-      ref.read(firestoreServiceProvider).processMarketingRules(
-        user.uid, 
-        tx.toMap(), 
+      // Evaluate backend-driven notification rules (non-blocking)
+      ref.read(firestoreServiceProvider).evaluateNotificationRules(
+        user.uid,
+        tx.toMap(),
         (title, body) => ref.read(localNotificationServiceProvider).showNotification(
           id: DateTime.now().millisecondsSinceEpoch.hashCode,
           title: title,
           body: body,
-        )
+        ),
       );
 
       if (mounted) {
@@ -153,14 +166,110 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         });
       }
     } catch (e) {
+      debugPrint('SmartInput save error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to parse: $e'), backgroundColor: AppColors.danger),
+          const SnackBar(content: Text('Could not save. Please try again.'), backgroundColor: AppColors.danger),
         );
       }
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
+  }
+
+  Map<String, dynamic> _parseLocally(String input, List<CategoryType> userCategories) {
+    final text = input.toLowerCase().trim();
+    
+    // 1. Extract Amount
+    double? amount;
+    String amountStr = '';
+    final amountRegex = RegExp(r'(\d+[.,]?\d*)\s*([kK]?)');
+    final match = amountRegex.firstMatch(text);
+    
+    if (match != null) {
+      amountStr = match.group(0)!;
+      final valuePart = match.group(1)!.replaceAll(',', '');
+      amount = double.tryParse(valuePart);
+      
+      if (amount != null && match.group(2)!.toLowerCase() == 'k') {
+        amount *= 1000;
+      }
+    }
+
+    if (amount == null || amount <= 0) {
+      return {'status': 'error', 'message': 'Could not find a valid amount.'};
+    }
+
+    // 2. Determine Type (Income vs Expense)
+    final incomeKeywords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus'];
+    final expenseKeywords = ['spent', 'paid', 'bought', 'gave', 'bill', 'purchase', 'debited', 'minus', 'gave'];
+    
+    String type = 'expense';
+    for (var k in incomeKeywords) {
+      if (text.contains(k)) {
+        type = 'income';
+        break;
+      }
+    }
+    // Expense keywords override if both exist (e.g. "Paid for refund" is unlikely but safe)
+    for (var k in expenseKeywords) {
+      if (text.contains(k)) {
+        type = 'expense';
+        break;
+      }
+    }
+
+    // 3. Match Category from User Categories
+    String? matchedCategory;
+    CategoryType? bestMatch;
+    
+    // Sort by name length descending to match most specific first (e.g. "Home Rent" before "Rent")
+    final sortedCats = [...userCategories]..sort((a, b) => b.name.length.compareTo(a.name.length));
+    
+    for (var cat in sortedCats) {
+      if (text.contains(cat.name.toLowerCase())) {
+        bestMatch = cat;
+        matchedCategory = cat.name;
+        break;
+      }
+    }
+
+    // Fallback category if no match
+    if (matchedCategory == null) {
+      final fallback = sortedCats.firstWhere(
+        (c) => (c.name.toLowerCase() == 'general' || c.name.toLowerCase() == 'other') && c.transactionType == type,
+        orElse: () => sortedCats.firstWhere(
+          (c) => c.transactionType == type,
+          orElse: () => userCategories.isNotEmpty ? userCategories.first : CategoryType(id: '', name: 'General', color: '', transactionType: type)
+        )
+      );
+      matchedCategory = fallback.name;
+    }
+
+    // 4. Extract Note
+    // Remove amount and category from text to get the note
+    String note = input;
+    note = note.replaceFirst(RegExp(amountStr, caseSensitive: false), '');
+    if (bestMatch != null) {
+      note = note.replaceFirst(RegExp(bestMatch.name, caseSensitive: false), '');
+    }
+    
+    // Clean up keywords from note
+    final allKeywords = [...incomeKeywords, ...expenseKeywords, 'on', 'for', 'at', 'to', 'from'];
+    for (var k in allKeywords) {
+      note = note.replaceFirst(RegExp('\\b$k\\b', caseSensitive: false), '');
+    }
+
+    note = note.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (note.isEmpty) note = input; // Fallback to full input if note is empty
+
+    return {
+      'status': 'success',
+      'amount': amount,
+      'type': type,
+      'category': matchedCategory,
+      'note': note,
+    };
   }
 
   String _inferIcon(String category) {

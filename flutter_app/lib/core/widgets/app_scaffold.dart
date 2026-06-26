@@ -4,17 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/utils/error_handler.dart';
 import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
-import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
 import '../../features/workspace_v2/providers/navigation_provider.dart';
 import '../../features/workspace_v2/providers/notification_provider.dart';
 import '../../features/workspace_v2/providers/permissions_provider.dart';
 import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
-import '../../core/services/firestore_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
@@ -46,16 +45,17 @@ class AppScaffold extends ConsumerStatefulWidget {
 }
 
 class _AppScaffoldState extends ConsumerState<AppScaffold> {
+  final _addButtonKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     // Watch the global user sync status
     final syncStatus = ref.watch(userSyncProvider);
     final user = ref.watch(currentUserProvider);
-    final isOffline = ref.watch(isOfflineProvider).value ?? false;
 
     // If logged in but sync not finished, show the professional loading screen.
     // This prevents "Permission Denied" errors from providers.
-    if (user != null && syncStatus.value != true) {
+    if (user != null && syncStatus.valueOrNull != true) {
       return _buildSyncingScreen(syncStatus.error);
     }
 
@@ -68,30 +68,34 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       backgroundColor: AppColors.bgDeep,
       drawer: isMobile ? const Drawer(child: _Sidebar(isDrawer: true)) : null,
       body: SafeArea(
-        child: Row(
+        child: Stack(
           children: [
-            if (!isMobile) const _Sidebar(),
-            Expanded(
-              child: Column(
-                children: [
-                  const _TopBar(),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+            Row(
+              children: [
+                if (!isMobile) const _Sidebar(),
+                Expanded(
+                  child: Column(
+                    children: [
+                      const _TopBar(),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+                            ),
+                            child: widget.child,
+                          ),
                         ),
-                        child: widget.child,
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),
       ),
-      bottomNavigationBar: isMobile ? _BottomNav(location: location) : null,
+      bottomNavigationBar: isMobile ? _BottomNav(location: location, addButtonKey: _addButtonKey) : null,
     );
   }
 
@@ -105,43 +109,28 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (!hasError)
-                Container(
-                  width: 80, height: 80,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryColor.withOpacity(0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const CircularProgressIndicator(
-                    color: AppColors.primaryColor,
-                    strokeWidth: 3,
-                  ),
-                )
-              else
-                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
-              
-              const SizedBox(height: 24),
-              Text(
-                hasError ? 'Sync Failed' : 'Initializing Tracker...',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                hasError ? 'Error: $error' : 'Setting up your secure environment',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppColors.textMuted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
               if (hasError) ...[
+                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
+                const SizedBox(height: 24),
+                const Text(
+                  'Sync Failed',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  ErrorHandler.userFriendlyError(error),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: () => ref.invalidate(userSyncProvider),
@@ -166,7 +155,8 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
 class _BottomNav extends ConsumerWidget {
   final String location;
-  const _BottomNav({required this.location});
+  final GlobalKey addButtonKey;
+  const _BottomNav({required this.location, required this.addButtonKey});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -223,6 +213,7 @@ class _BottomNav extends ConsumerWidget {
           return BottomNavigationBarItem(
             icon: isAdd 
               ? Container(
+                  key: addButtonKey,
                   width: 44, height: 44,
                   decoration: const BoxDecoration(
                     color: AppColors.primaryColor, 
@@ -258,6 +249,7 @@ class _Sidebar extends ConsumerWidget {
     final location = GoRouterState.of(context).uri.toString();
     final navItems = ref.watch(filteredNavItemsProvider);
     final user = ref.watch(currentUserProvider);
+    final screenWidth = MediaQuery.of(context).size.width;
 
     return Container(
       width: isDrawer ? null : 288,
@@ -268,28 +260,28 @@ class _Sidebar extends ConsumerWidget {
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+            padding: const EdgeInsets.fromLTRB(16, 44, 16, 24),
+            alignment: Alignment.centerLeft,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36, height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text('Money Tracker',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                    ),
-                  ],
+                Image.asset(
+                  'assets/images/logo_horizontal.png',
+                  height: 37,
+                  width: isDrawer ? screenWidth * 0.38 : 170,
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => Row(
+                    children: [
+                      Icon(PhosphorIcons.coin(), color: AppColors.primaryColor, size: 36),
+                      const SizedBox(width: 10),
+                      const Text('Money Tracker',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+                    ],
+                  ),
                 ),
                 if (user != null) ...[
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 24),
                   const WorkspaceSwitcher(),
                 ],
               ],
@@ -424,9 +416,9 @@ class _TopBar extends ConsumerWidget {
 class _OfflineIndicator extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isOffline = ref.watch(isOfflineProvider).value ?? false;
-    if (!isOffline) return const SizedBox.shrink();
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
 
+    if (!isOffline) return const SizedBox.shrink();
     return Tooltip(
       message: 'Working Offline - Data will sync when connected',
       child: Container(

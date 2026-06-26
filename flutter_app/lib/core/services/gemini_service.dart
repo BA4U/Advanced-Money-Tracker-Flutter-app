@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'secure_storage_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
 
@@ -76,6 +76,7 @@ String renderPromptTemplate(String template, Map<String, String> vars) {
 
 class GeminiService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final FirebaseAnalytics _analytics = FirebaseAnalytics.instance;
 
   // Config cache so we don't read Firestore on every single AI call.
   AiConfig? _cachedConfig;
@@ -96,6 +97,87 @@ class GeminiService {
     }
     _configFetchedAt = now;
     return _cachedConfig!;
+  }
+
+  Future<void> _logAiUsage({
+    required String userId,
+    required String model,
+    required String callType,
+    required int latencyMs,
+    required bool success,
+    String? errorCode,
+    int? promptTokens,
+    int? responseTokens,
+  }) async {
+    try {
+      await _db.collection('ai_usage_logs').add({
+        'userId': userId,
+        'model': model,
+        'callType': callType,
+        'latencyMs': latencyMs,
+        'success': success,
+        'errorCode': errorCode,
+        'promptTokens': promptTokens,
+        'responseTokens': responseTokens,
+        'timestamp': FieldValue.serverTimestamp(),
+        'date': DateTime.now().toIso8601String().split('T')[0],
+      });
+
+      await _analytics.logEvent(
+        name: 'ai_call_completed',
+        parameters: {
+          'user_id': userId,
+          'model': model,
+          'call_type': callType,
+          'latency_ms': latencyMs,
+          'success': success,
+        },
+      );
+    } catch (_) {
+      // Fail silently - logging should never break the main flow
+    }
+  }
+
+  Future<void> _reportError({
+    required String userId,
+    required String context,
+    required String errorMessage,
+    String? userMessage,
+  }) async {
+    try {
+      await _db.collection('error_logs').add({
+        'userId': userId,
+        'context': context,
+        'errorMessage': errorMessage,
+        'userMessage': userMessage,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  Future<void> logFeedback({
+    required String userId,
+    required String messageId,
+    required bool positive,
+    String? feedbackText,
+  }) async {
+    try {
+      await _db.collection('ai_feedback').add({
+        'userId': userId,
+        'messageId': messageId,
+        'positive': positive,
+        'feedbackText': feedbackText,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      await _analytics.logEvent(
+        name: 'ai_feedback',
+        parameters: {
+          'user_id': userId,
+          'positive': positive,
+        },
+      );
+    } catch (_) {}
   }
 
   Future<T> _callWithRotation<T>(
@@ -153,30 +235,53 @@ class GeminiService {
       }
 
       int startIndex = Random().nextInt(globalKeys.length);
-      Object? lastError;
       for (int i = 0; i < globalKeys.length; i++) {
         int currentIndex = (startIndex + i) % globalKeys.length;
-        try {
-          final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
-          final result = await task(model);
+        
+        // --- RETRY LOGIC FOR TRANSIENT ERRORS (503) ---
+        int retryCount = 0;
+        const maxRetries = 2;
+        
+        while (retryCount <= maxRetries) {
+          try {
+            final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
+            final result = await task(model);
 
-          if (countUsage) {
-            await _db.collection('users').doc(userId).update({
-              'aiUsageCount': currentUsage + 1,
-              'lastAiUsageDate': today,
-            });
+            if (countUsage) {
+              await _db.collection('users').doc(userId).update({
+                'aiUsageCount': currentUsage + 1,
+                'lastAiUsageDate': today,
+              });
+            }
+
+            await _logAiUsage(
+              userId: userId,
+              model: modelName,
+              callType: countUsage ? 'chat' : 'insight',
+              latencyMs: 0, // Would need stopwatch to measure
+              success: true,
+            );
+
+            return result;
+          } catch (e) {
+            final msg = e.toString();
+            
+            // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
+            if (msg.contains('503') || msg.contains('500')) {
+              retryCount++;
+              if (retryCount <= maxRetries) {
+                await Future.delayed(Duration(milliseconds: 500 * retryCount));
+                continue;
+              }
+            }
+            
+            // Rotate on rate limits and quota issues; surface other errors.
+            if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
+            rethrow;
           }
-
-          return result;
-        } catch (e) {
-          lastError = e;
-          // Rotate on rate limits and quota issues; surface other errors.
-          final msg = e.toString();
-          if (msg.contains('429') || msg.toLowerCase().contains('quota')) continue;
-          rethrow;
         }
       }
-      throw Exception('All internal AI channels busy. Try again later. ($lastError)');
+      throw Exception('All internal AI channels are busy right now. Please try again in a few minutes.');
     } catch (e) {
       rethrow;
     }
@@ -279,7 +384,8 @@ Format responses using clean Markdown.
       }
       return response;
     } catch (e) {
-      return e.toString();
+      await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
+      return "I'm having trouble processing your request right now. Please try again in a moment.";
     }
   }
 
@@ -296,6 +402,12 @@ Rules:
 3. Assign a logical category.
 4. Create a clean note/title in English.
 5. If no amount is found or input is unclear, return status: "error".
+
+Examples:
+- "Spent 200 on pizza" -> {"amount": 200, "category": "Food", "type": "expense", "note": "Pizza", "status": "success"}
+- "Salary received 50000" -> {"amount": 50000, "category": "Salary", "type": "income", "note": "Monthly Salary", "status": "success"}
+- "Paid rent 1500" -> {"amount": 1500, "category": "Rent", "type": "expense", "note": "House Rent", "status": "success"}
+- "Got 500 from freelance work" -> {"amount": 500, "category": "Freelance", "type": "income", "note": "Freelance payment", "status": "success"}
 
 Return ONLY valid JSON:
 {
@@ -324,7 +436,8 @@ Return ONLY valid JSON:
     } on _MockAIException {
       return _parseLocally(text);
     } catch (e) {
-      return {'status': 'error', 'message': e.toString()};
+      await _reportError(userId: userId, context: 'parseTransaction', errorMessage: e.toString());
+      return {'status': 'error', 'message': "Couldn't understand that. Try something like 'spent 200 on food'."};
     }
   }
 
@@ -391,9 +504,19 @@ Return ONLY valid JSON:
       final config = await getConfig();
       if (!config.insightEnabled) return null;
 
-      final today = DateTime.now().toIso8601String().split('T')[0];
       final userDoc = await _db.collection('users').doc(userId).get();
-      final cached = userDoc.data()?['aiInsight'] as Map<String, dynamic>?;
+      final userData = userDoc.data() ?? {};
+      final tier = userData['tier'] ?? 'free';
+      
+      // RESTRICTION: AI insights are for Premium/Pro only. 
+      // Free users get local rule-based tips only.
+      if (tier == 'free') return null;
+
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final cached = userData['aiInsight'] as Map<String, dynamic>?;
+      
+      // Frequency Check: Even for premium, we only regenerate if the old one is stale.
+      // We'll keep it daily for now but strictly cached.
       if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
         return cached;
       }

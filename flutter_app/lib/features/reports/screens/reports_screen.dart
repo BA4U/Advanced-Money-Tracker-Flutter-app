@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
@@ -16,6 +17,10 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../transactions/models/category_type.dart';
+import '../../goals/screens/goals_screen.dart';
+import '../../loans/screens/loans_screen.dart';
+import '../../../core/services/capability_service.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/utils/l10n_ext.dart';
 
 class ReportsFilter {
@@ -70,7 +75,7 @@ final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
 final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return ReportsData(
+  if (syncStatus.valueOrNull != true) return ReportsData(
     totalIncome: 0, totalExpense: 0, transactions: [], 
     monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
     dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {}
@@ -233,7 +238,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       body: SafeArea(
         child: reportsAsync.when(
           loading: () => const LoadingWidget(message: 'Analyzing your trends...'),
-          error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+          error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
           data: (data) => Column(
             children: [
               _buildHeader(context, data, perms),
@@ -261,9 +266,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(context.l10n.reports, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.textMain)),
                 Text(context.l10n.reportsSubtitle,
-                  style: TextStyle(fontSize: 12, color: AppColors.textMuted.withOpacity(0.7)),
+                  style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -277,7 +281,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
               label: Text(context.l10n.export, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFD60A),
+                backgroundColor: AppColors.goldenYellow,
                 foregroundColor: Colors.black,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 minimumSize: const Size(0, 36),
@@ -489,14 +493,21 @@ class _ExportOptionsModal extends ConsumerStatefulWidget {
 
 class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
   String _format = 'PDF';
-  String _range = 'Last 30 Days';
+  String _range = 'This Month';
   DateTimeRange? _customExportRange;
   bool _includeProfile = true;
+  bool _includeGoals = false;
+  bool _includeLoans = false;
 
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    final categoryTypes = ref.watch(categoryTypesProvider).value;
+    final categoryTypes = ref.watch(categoryTypesProvider).valueOrNull;
+    final capability = ref.watch(capabilityProvider).valueOrNull;
+    final isPro = capability?.canAccess(Feature.dataExport) ?? false;
+
+    final goalsAsync = ref.watch(goalsStreamProvider(user?.uid ?? ''));
+    final loansAsync = ref.watch(loansStreamProvider(user?.uid ?? ''));
 
     return Container(
       padding: const EdgeInsets.all(24),
@@ -515,32 +526,33 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
               IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           _buildOptionLabel('Select Format'),
           _buildChipRow(['PDF', 'Excel', 'CSV'], _format, (v) => setState(() => _format = v)),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           _buildOptionLabel('Date Range'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ...['Last 7 Days', 'Last 30 Days', 'This Year'].map((item) => ChoiceChip(
-                label: Text(item, style: TextStyle(color: _range == item ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
-                selected: _range == item,
-                onSelected: (selected) {
-                  if (selected) setState(() => _range = item);
-                },
-                selectedColor: AppColors.primaryColor,
-                backgroundColor: AppColors.bgDeep,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                side: BorderSide(color: _range == item ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
-              )).toList(),
-              ChoiceChip(
-                label: Text(_range.startsWith('Custom') ? _range : 'Custom Range', 
-                  style: TextStyle(color: _range.startsWith('Custom') ? Colors.white : AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
-                selected: _range.startsWith('Custom'),
-                onSelected: (selected) async {
-                  if (selected) {
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: AppColors.bgDeep,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border.withOpacity(0.3)),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _range.startsWith('Custom') ? 'Custom Range' : _range,
+                isExpanded: true,
+                dropdownColor: AppColors.surface,
+                icon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                items: ['This Month', 'Last 30 Days', 'Last 365 Days', 'Custom Range'].map((String value) {
+                  return DropdownMenuItem<String>(
+                    value: value,
+                    child: Text(value == 'Custom Range' && _range.startsWith('Custom') ? _range : value,
+                      style: const TextStyle(color: AppColors.textMain, fontSize: 13, fontWeight: FontWeight.w600)),
+                  );
+                }).toList(),
+                onChanged: (String? newValue) async {
+                  if (newValue == 'Custom Range') {
                     final picked = await showDateRangePicker(
                       context: context,
                       firstDate: DateTime(2020),
@@ -558,65 +570,90 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
                       ),
                     );
                     if (picked != null) {
-                      setState(() => _range = 'Custom (${DateFormat('MM/dd').format(picked.start)} - ${DateFormat('MM/dd').format(picked.end)})');
-                      // We'll use these dates in _filterTransactions below
-                      _customExportRange = picked;
+                      setState(() {
+                        _range = 'Custom (${DateFormat('MM/dd').format(picked.start)} - ${DateFormat('MM/dd').format(picked.end)})';
+                        _customExportRange = picked;
+                      });
                     }
+                  } else if (newValue != null) {
+                    setState(() => _range = newValue);
                   }
                 },
-                selectedColor: AppColors.primaryColor,
-                backgroundColor: AppColors.bgDeep,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                side: BorderSide(color: _range.startsWith('Custom') ? AppColors.primaryColor : AppColors.border.withOpacity(0.3)),
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
           SwitchListTile(
+            dense: true,
             contentPadding: EdgeInsets.zero,
-            title: const Text('Include My Details', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 14)),
-            subtitle: const Text('Name and Email only', style: TextStyle(fontSize: 11)),
+            title: const Text('Include My Details', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
+            subtitle: const Text('Name and Email only', style: TextStyle(fontSize: 10)),
             value: _includeProfile,
             onChanged: (v) => setState(() => _includeProfile = v),
             activeColor: AppColors.primaryColor,
           ),
-          const SizedBox(height: 32),
+          _buildPremiumExportOption(
+            title: 'Include Savings Goals',
+            subtitle: 'Add all active goals to report',
+            value: _includeGoals,
+            isLocked: !isPro,
+            onChanged: (v) => setState(() => _includeGoals = v),
+          ),
+          _buildPremiumExportOption(
+            title: 'Include Loans & EMI',
+            subtitle: 'Add debt summary to report',
+            value: _includeLoans,
+            isLocked: !isPro,
+            onChanged: (v) => setState(() => _includeLoans = v),
+          ),
+          const SizedBox(height: 24),
           ElevatedButton(
-            onPressed: () {
-              final currentFilter = ref.read(reportsFilterProvider);
-              final List<Transaction> filtered = _filterTransactions();
-              final profileInfo = _includeProfile ? {
-                'name': user?.displayName ?? 'Anonymous',
-                'email': user?.email ?? 'N/A',
-              } : null;
+            onPressed: () async {
+              try {
+                final currentFilter = ref.read(reportsFilterProvider);
+                final List<Transaction> filtered = _filterTransactions();
+                final profileInfo = _includeProfile ? {
+                  'name': user?.displayName ?? 'Anonymous',
+                  'email': user?.email ?? 'N/A',
+                } : null;
 
-              final exportService = ref.read(exportServiceProvider);
-              final reportTitle = currentFilter.timeRange == 'Custom' && currentFilter.customRange != null
-                  ? 'Financial Report (${DateFormat('MMM dd').format(currentFilter.customRange!.start)} - ${DateFormat('MMM dd').format(currentFilter.customRange!.end)})'
-                  : 'Financial Report ($_range)';
+                final exportService = ref.read(exportServiceProvider);
+                final reportTitle = currentFilter.timeRange == 'Custom' && currentFilter.customRange != null
+                    ? 'Financial Report (${DateFormat('MMM dd').format(currentFilter.customRange!.start)} - ${DateFormat('MMM dd').format(currentFilter.customRange!.end)})'
+                    : 'Financial Report ($_range)';
 
-              if (_format == 'PDF') {
-                exportService.generateTransactionsReport(
-                  filtered, 
-                  reportTitle,
-                  profileInfo: profileInfo,
-                  categoryTypes: categoryTypes,
-                );
-              } else if (_format == 'Excel') {
-                exportService.exportToExcel(filtered);
-              } else {
-                exportService.exportToCsv(filtered);
+                if (_format == 'PDF') {
+                  await exportService.generateTransactionsReport(
+                    filtered, 
+                    reportTitle,
+                    profileInfo: profileInfo,
+                    categoryTypes: categoryTypes ?? [],
+                    goals: _includeGoals ? (goalsAsync.valueOrNull ?? []) : null,
+                    loans: _includeLoans ? (loansAsync.valueOrNull ?? []) : null,
+                  );
+                } else if (_format == 'Excel') {
+                  await exportService.exportToExcel(filtered);
+                } else {
+                  await exportService.exportToCsv(filtered);
+                }
+                if (mounted) Navigator.pop(context);
+              } catch (e) {
+                debugPrint('Export error: $e');
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Export failed. Please try again.'), backgroundColor: AppColors.danger),
+                  );
+                }
               }
-              Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryColor,
-              minimumSize: const Size(double.infinity, 56),
+              minimumSize: const Size(double.infinity, 52),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
             child: Text('Download $_format', style: const TextStyle(fontWeight: FontWeight.w900)),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -646,6 +683,35 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
     );
   }
 
+  Widget _buildPremiumExportOption({
+    required String title,
+    required String subtitle,
+    required bool value,
+    required bool isLocked,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return Opacity(
+      opacity: isLocked ? 0.6 : 1.0,
+      child: SwitchListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Row(
+          children: [
+            Text(title, style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
+            if (isLocked) ...[
+              const SizedBox(width: 8),
+              Icon(PhosphorIcons.lock(PhosphorIconsStyle.fill), size: 12, color: Colors.orange),
+            ],
+          ],
+        ),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 10)),
+        value: value && !isLocked,
+        onChanged: isLocked ? (v) => context.push('/subscription') : onChanged,
+        activeColor: AppColors.primaryColor,
+      ),
+    );
+  }
+
   List<Transaction> _filterTransactions() {
     final now = DateTime.now();
     DateTime threshold;
@@ -654,10 +720,12 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
     if (_range.startsWith('Custom') && _customExportRange != null) {
       threshold = _customExportRange!.start;
       endThreshold = _customExportRange!.end.add(const Duration(days: 1));
-    } else if (_range == 'Last 7 Days') {
-      threshold = now.subtract(const Duration(days: 7));
+    } else if (_range == 'This Month') {
+      threshold = DateTime(now.year, now.month, 1);
     } else if (_range == 'Last 30 Days') {
       threshold = now.subtract(const Duration(days: 30));
+    } else if (_range == 'Last 365 Days') {
+      threshold = now.subtract(const Duration(days: 365));
     } else {
       threshold = DateTime(now.year, 1, 1);
     }
@@ -716,7 +784,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
 
   @override
   Widget build(BuildContext context) {
-    final categoryTypes = ref.watch(categoryTypesProvider).value ?? [];
+    final categoryTypes = ref.watch(categoryTypesProvider).valueOrNull ?? [];
 
     return ListView(
       padding: const EdgeInsets.all(24),

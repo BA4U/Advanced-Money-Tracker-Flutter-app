@@ -57,6 +57,9 @@ export function getPlanEntitlements(profile: UserProfile | null | undefined): Pl
     };
 }
 
-export function getPlanLabel(profile: UserProfile | null | undefined): 'Free' | 'Premium' {
-    return isPremiumActive(profile) ? 'Premium' : 'Free';
+export function getPlanLabel(profile: UserProfile | null | undefined): 'Free' | 'Savvy' | 'Pro Max' {
+    if (!profile) return 'Free';
+    if (profile.tier === 'pro') return 'Pro Max';
+    if (profile.tier === 'premium') return 'Savvy';
+    return 'Free';
 }

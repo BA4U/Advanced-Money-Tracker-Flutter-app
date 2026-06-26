@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/utils/error_handler.dart';
+import '../../../core/services/auth_service.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 import '../providers/invite_provider.dart';
@@ -37,13 +39,27 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
 
   Future<void> _sendInvite() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final targetEmail = _emailController.text.trim().toLowerCase();
+    final user = ref.read(currentUserProvider);
+
+    if (targetEmail == user?.email?.toLowerCase()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You cannot invite yourself to your own workspace.'),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
     setState(() => _loading = true);
 
     try {
       await ref.read(sendInviteV2Provider)(
         workspaceId: widget.workspaceId,
         workspaceName: widget.workspaceName,
-        targetEmail: _emailController.text.trim(),
+        targetEmail: targetEmail,
         role: _role,
         permissions: _customPerms,
       );
@@ -59,9 +75,12 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       }
     } catch (e) {
       if (mounted) {
+        final message = e is Exception
+            ? e.toString().replaceFirst('Exception: ', '')
+            : ErrorHandler.userFriendlyError(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error: $e'),
+            content: Text(message),
             backgroundColor: AppColors.danger,
           ),
         );

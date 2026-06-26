@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
@@ -33,6 +34,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   final FlutterTts _tts = FlutterTts();
   bool _isListening = false;
   String _lastWords = '';
+  String? _playingMessageId;
 
   @override
   void initState() {
@@ -40,6 +42,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _initTts();
     _loadUserPreferences();
     _generateDynamicSuggestions();
+    _loadChatHistory();
   }
 
   Future<void> _loadUserPreferences() async {
@@ -87,9 +90,130 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     });
   }
 
+  // ── Chat History (30-day persistence) ──────────────────────────────────
+
+  /// Loads the last 30 days of messages from Firestore and cleans up older ones.
+  Future<void> _loadChatHistory() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('ai_chats')
+          .where('timestamp', isGreaterThan: Timestamp.fromDate(cutoff))
+          .orderBy('timestamp', descending: false)
+          .limit(200)
+          .get();
+
+      if (!mounted) return;
+      if (snapshot.docs.isNotEmpty) {
+        // Load existing feedback for assistant messages
+        final assistantIds = snapshot.docs
+            .where((doc) => doc.data()['role'] == 'assistant')
+            .map((doc) => doc.id)
+            .toList();
+        
+        Map<String, bool> feedbackMap = {};
+        if (assistantIds.isNotEmpty) {
+          final feedbackSnap = await FirebaseFirestore.instance
+              .collection('ai_feedback')
+              .where('userId', isEqualTo: user.uid)
+              .where('messageId', whereIn: assistantIds)
+              .get();
+          for (final doc in feedbackSnap.docs) {
+            feedbackMap[doc.data()['messageId'] as String] = doc.data()['positive'] as bool;
+          }
+        }
+
+        setState(() {
+          _messages.addAll(snapshot.docs.map((doc) {
+            final data = doc.data();
+            final role = data['role'] as String? ?? 'user';
+            return _ChatMessage(
+              role: role,
+              text: data['text'] as String? ?? '',
+              id: doc.id,
+              feedback: role == 'assistant' ? feedbackMap[doc.id] : null,
+            );
+          }).where((m) => m.text.isNotEmpty));
+        });
+        _scrollToBottom();
+      }
+    } catch (e) {
+      debugPrint('Chat history load error: $e');
+    }
+
+    _cleanupOldMessages(user.uid, cutoff);
+  }
+
+  /// Saves a single message to Firestore and returns the document ID.
+  Future<String?> _saveMessage(String userId, String role, String text) async {
+    try {
+      final docRef = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('ai_chats')
+          .add({
+        'role': role,
+        'text': text,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+      return docRef.id;
+    } catch (e) {
+      debugPrint('Message save error: $e');
+      return null;
+    }
+  }
+
+  void _cleanupOldMessages(String userId, DateTime cutoff) async {
+    try {
+      final old = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('ai_chats')
+          .where('timestamp', isLessThan: Timestamp.fromDate(cutoff))
+          .limit(50)
+          .get();
+
+      if (old.docs.isEmpty) return;
+      final batch = FirebaseFirestore.instance.batch();
+      for (final doc in old.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Chat cleanup error: $e');
+    }
+  }
+
   void _initTts() async {
-    await _tts.setLanguage("en-US"); // Default, can be dynamic
+    await _tts.setLanguage("en-US");
     await _tts.setPitch(1.0);
+
+    // Load saved voice preference
+    final prefs = await SharedPreferences.getInstance();
+    final savedVoice = prefs.getString('tts_voice_name');
+    if (savedVoice != null) {
+      try {
+        final voices = await _tts.getVoices;
+        final match = voices.cast<Map<String, dynamic>>().firstWhere(
+          (v) => v['name'] == savedVoice,
+          orElse: () => <String, dynamic>{},
+        );
+        if (match.isNotEmpty) {
+          await _tts.setVoice(match);
+        }
+      } catch (_) {}
+    }
+
+    // Clear playing state when speech finishes
+    _tts.setCompletionHandler(() {
+      if (mounted) setState(() => _playingMessageId = null);
+    });
   }
 
   @override
@@ -114,8 +238,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
-  Future<void> _speak(String text) async {
-    // Basic markdown removal for cleaner speech
+  Future<void> _speak(String text, {String? messageId}) async {
+    if (messageId != null && _playingMessageId == messageId) {
+      await _tts.stop();
+      setState(() => _playingMessageId = null);
+      return;
+    }
+
+    await _tts.stop();
+    setState(() => _playingMessageId = messageId);
     String cleanText = text.replaceAll(RegExp(r'[#*_]'), '');
     await _tts.speak(cleanText);
   }
@@ -163,6 +294,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
     setState(() {
       _messages.add(_ChatMessage(role: 'user', text: text));
       _loading = true;
@@ -170,8 +304,16 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _messageController.clear();
 
     try {
-      final user = ref.read(currentUserProvider);
-      if (user == null) return;
+      // Persist user message
+      final userMsgId = await _saveMessage(user.uid, 'user', text);
+      if (mounted && userMsgId != null) {
+        setState(() {
+          final idx = _messages.indexWhere((m) => m.role == 'user' && m.text == text && m.id == null);
+          if (idx != -1) {
+            _messages[idx] = _ChatMessage(role: 'user', text: text, id: userMsgId);
+          }
+        });
+      }
 
       final contextData = await _buildFinancialSnapshot();
 
@@ -204,20 +346,273 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           _messages.add(_ChatMessage(role: 'assistant', text: response));
           _loading = false;
         });
-        if (_isTtsEnabled) {
-          _speak(response); // Only say the response if enabled
+        // Persist assistant reply and capture ID for feedback
+        final assistantMsgId = await _saveMessage(user.uid, 'assistant', response);
+        if (assistantMsgId != null) {
+          setState(() {
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text == response && m.id == null);
+            if (idx != -1) {
+              _messages[idx] = _ChatMessage(role: 'assistant', text: response, id: assistantMsgId);
+            }
+          });
+        }
+        if (_isTtsEnabled && assistantMsgId != null) {
+          _speak(response, messageId: assistantMsgId);
         }
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, I encountered an error. Please try again.'));
+          _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, something went wrong. Please try again.'));
           _loading = false;
         });
+        final errorMsgId = await _saveMessage(user.uid, 'assistant', 'Sorry, something went wrong. Please try again.');
+        if (errorMsgId != null) {
+          setState(() {
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text.contains('something went wrong') && m.id == null);
+            if (idx != -1) {
+              _messages[idx] = _ChatMessage(role: 'assistant', text: _messages[idx].text, id: errorMsgId);
+            }
+          });
+        }
+        // Show report option
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Something went wrong.'),
+            backgroundColor: AppColors.danger,
+            action: SnackBarAction(
+              label: 'Report',
+              textColor: Colors.white,
+              onPressed: () => _showReportDialog(e.toString()),
+            ),
+          ),
+        );
       }
     }
 
     _scrollToBottom();
+  }
+
+  Future<void> _sendFeedback(String messageId, bool positive) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      await ref.read(geminiServiceProvider).logFeedback(
+        userId: user.uid,
+        messageId: messageId,
+        positive: positive,
+      );
+
+      if (mounted) {
+        setState(() {
+          final index = _messages.indexWhere((m) => m.id == messageId);
+          if (index != -1) {
+            _messages[index] = _ChatMessage(
+              role: _messages[index].role,
+              text: _messages[index].text,
+              id: _messages[index].id,
+              feedback: positive,
+            );
+          }
+        });
+      }
+
+      // Optional: show a bottom sheet to add a comment
+      if (mounted) {
+        _showFeedbackCommentSheet(messageId, positive);
+      }
+    } catch (e) {
+      debugPrint('Feedback save error: $e');
+    }
+  }
+
+  Future<void> _showFeedbackCommentSheet(String messageId, bool positive) async {
+    final commentController = TextEditingController();
+
+    final comment = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 24,
+          right: 24,
+          top: 24,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    positive ? PhosphorIcons.thumbsUp() : PhosphorIcons.thumbsDown(),
+                    color: positive ? AppColors.primaryColor : Colors.red,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    positive ? 'Glad this was helpful!' : 'Sorry about that.',
+                    style: const TextStyle(
+                      color: AppColors.textMain,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: commentController,
+                maxLines: 3,
+                maxLength: 200,
+                style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: positive
+                      ? 'What did you like? (optional)'
+                      : 'What went wrong? (optional)',
+                  hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.6), fontSize: 13),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
+                  fillColor: AppColors.bgDeep.withOpacity(0.5),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, commentController.text.trim()),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('Submit', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (comment != null) {
+      final user = ref.read(currentUserProvider);
+      if (user == null) return;
+      
+      try {
+        await ref.read(geminiServiceProvider).logFeedback(
+          userId: user.uid,
+          messageId: messageId,
+          positive: positive,
+          feedbackText: comment,
+        );
+        
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(comment.isNotEmpty ? 'Thanks for your feedback!' : (positive ? 'Glad this was helpful!' : 'Feedback noted.')),
+              backgroundColor: AppColors.success,
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Failed to save feedback.'), backgroundColor: AppColors.danger),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _showReportDialog(String errorDetails) async {
+    final reportController = TextEditingController();
+
+    final description = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Report a Problem', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('What went wrong? Your report helps us improve.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: reportController,
+              maxLines: 3,
+              maxLength: 300,
+              style: const TextStyle(color: AppColors.textMain, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Describe the issue (optional)',
+                hintStyle: TextStyle(color: AppColors.textMuted.withOpacity(0.5), fontSize: 13),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
+                fillColor: AppColors.bgDeep.withOpacity(0.5),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, null),
+            child: const Text('Cancel', style: TextStyle(color: AppColors.textMuted)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, reportController.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor),
+            child: const Text('Send Report', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    if (description == null) return; // User cancelled
+
+    // Log the report silently
+    try {
+      await FirebaseFirestore.instance.collection('user_reports').add({
+        'userId': user.uid,
+        'type': 'ai_error',
+        'description': description,
+        'errorDetails': errorDetails,
+        'timestamp': FieldValue.serverTimestamp(),
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Report sent. Thank you!'),
+            backgroundColor: AppColors.success,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Report send error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Failed to send report.'),
+            backgroundColor: AppColors.danger,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+    }
   }
 
   void _scrollToBottom() {
@@ -239,7 +634,6 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('AI Coach', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           _buildUsageIndicator(),
         ],
@@ -349,12 +743,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               child: Icon(PhosphorIcons.robot(), color: AppColors.primaryColor, size: 48),
             ),
             const SizedBox(height: 24),
-            const Text('Smart Financial Coach',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-            const SizedBox(height: 12),
             const Text('Ask me about your spending, how to save more, or explain complex financial terms!',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textMuted, fontSize: 15, height: 1.5)),
+              style: TextStyle(color: AppColors.white, fontSize: 18, height: 1.5)),
             const SizedBox(height: 40),
             if (_dynamicSuggestions.isEmpty) ...[
               _buildSuggestionCard('How can I save more this month?'),
@@ -397,6 +788,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   Widget _buildMessageBubble(_ChatMessage msg) {
     final isUser = msg.role == 'user';
     final isWeb = MediaQuery.of(context).size.width > 900;
+    final hasFeedback = msg.feedback != null;
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -432,12 +824,34 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
+                      if (!isUser && msg.id != null) ...[
+                        _FeedbackButton(
+                          icon: PhosphorIcons.thumbsUp(),
+                          color: hasFeedback && msg.feedback == true ? AppColors.primaryColor : AppColors.textMuted,
+                          onTap: hasFeedback ? null : () => _sendFeedback(msg.id!, true),
+                          tooltip: 'Helpful',
+                        ),
+                        const SizedBox(width: 8),
+                        _FeedbackButton(
+                          icon: PhosphorIcons.thumbsDown(),
+                          color: hasFeedback && msg.feedback == false ? Colors.red : AppColors.textMuted,
+                          onTap: hasFeedback ? null : () => _sendFeedback(msg.id!, false),
+                          tooltip: 'Not helpful',
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       IconButton(
-                        icon: Icon(PhosphorIcons.speakerHigh(), size: 18, color: AppColors.primaryColor),
-                        onPressed: () => _speak(msg.text),
+                        icon: Icon(
+                          _playingMessageId == msg.id
+                              ? PhosphorIcons.speakerSlash()
+                              : PhosphorIcons.speakerHigh(),
+                          size: 18,
+                          color: _playingMessageId == msg.id ? AppColors.warning : AppColors.primaryColor,
+                        ),
+                        onPressed: () => _speak(msg.text, messageId: msg.id),
                         constraints: const BoxConstraints(),
                         padding: EdgeInsets.zero,
-                        tooltip: 'Listen to response',
+                        tooltip: _playingMessageId == msg.id ? 'Stop' : 'Listen',
                       ),
                     ],
                   ),
@@ -538,8 +952,39 @@ class _CircleActionButton extends StatelessWidget {
   }
 }
 
+class _FeedbackButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onTap;
+  final String tooltip;
+
+  const _FeedbackButton({
+    required this.icon,
+    required this.color,
+    this.onTap,
+    required this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          child: Icon(icon, color: color, size: 18),
+        ),
+      ),
+    );
+  }
+}
+
 class _ChatMessage {
   final String role;
   final String text;
-  _ChatMessage({required this.role, required this.text});
+  final String? id;
+  final bool? feedback;
+  _ChatMessage({required this.role, required this.text, this.id, this.feedback});
 }

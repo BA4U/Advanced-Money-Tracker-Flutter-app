@@ -5,6 +5,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../models/subscription_tier.dart';
+import '../../../core/utils/error_handler.dart';
 
 class PremiumState {
   final List<SubscriptionTier> tiers;
@@ -105,7 +106,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       }
       state = state.copyWith(tiers: tiers, loading: false);
     } catch (e) {
-      state = state.copyWith(error: e.toString(), loading: false);
+      state = state.copyWith(error: ErrorHandler.userFriendlyError(e), loading: false);
     }
   }
 
@@ -113,7 +114,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
     return [
       SubscriptionTier(
         id: 'free',
-        name: 'Basic Free',
+        name: 'Free',
         price: 0,
         currency: 'INR',
         billingCycle: 'forever',
@@ -128,12 +129,15 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       ),
       SubscriptionTier(
         id: 'premium',
-        name: 'Premium',
+        name: 'Savvy',
         price: 499,
-        yearlyPrice: 3999, // ~33% discount for yearly
+        originalPrice: 599,
+        yearlyPrice: 3999,
+        originalYearlyPrice: 4999,
         currency: 'INR',
         billingCycle: 'month',
         badge: 'MOST POPULAR',
+        offerLabel: 'LIMITED TIME',
         description: 'For growing wealth',
         features: [
           'Everything in Free',
@@ -148,7 +152,9 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         id: 'pro',
         name: 'Pro Max',
         price: 999,
-        yearlyPrice: 7999, // ~33% discount for yearly
+        originalPrice: 1299,
+        yearlyPrice: 7999,
+        originalYearlyPrice: 9999,
         currency: 'INR',
         billingCycle: 'month',
         description: 'For ultimate wealth building',
@@ -231,7 +237,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       await _loadUserSubscription(user.uid);
       state = state.copyWith(loading: false);
     } catch (e) {
-      state = state.copyWith(error: e.toString(), loading: false);
+      state = state.copyWith(error: ErrorHandler.userFriendlyError(e), loading: false);
     }
   }
 }

@@ -54,7 +54,7 @@ class GoalCard extends ConsumerWidget {
     final dateStr = DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(goal.targetDate));
     final isExpired = goal.targetDate < DateTime.now().millisecondsSinceEpoch;
     
-    final categories = ref.watch(categoryTypesProvider).value ?? [];
+    final categories = ref.watch(categoryTypesProvider).valueOrNull ?? [];
     final categoryType = categories.firstWhere(
       (c) => c.name.toLowerCase() == (goal.category ?? '').toLowerCase(),
       orElse: () => CategoryType(id: '', name: goal.category ?? 'General', transactionType: 'goal', color: '#3B82F6', icon: 'tag'),

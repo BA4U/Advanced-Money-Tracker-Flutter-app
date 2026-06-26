@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,7 +19,7 @@ class SubscriptionScreen extends ConsumerStatefulWidget {
 class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   late PaymentService _paymentService;
   bool _isVerifying = false;
-  bool _isYearly = false;
+  bool _isYearly = true;
 
   @override
   void initState() {
@@ -44,9 +45,10 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     setState(() => _isVerifying = false);
     ref.read(premiumProvider.notifier).upgradeUserTier(tierId, paymentData: paymentData);
     if (!mounted) return;
+    final tier = ref.read(premiumProvider).tiers.firstWhere((t) => t.id == tierId, orElse: () => SubscriptionTier(id: tierId, name: tierId.toUpperCase(), price: 0, currency: 'INR', billingCycle: 'month', features: []));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('🎉 You\'re now on the ${tierId.toUpperCase()} plan!'),
+        content: Text('🎉 You\'re now on the ${tier.name} plan!'),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 4),
@@ -112,16 +114,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                 padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 20, vertical: 12),
                 child: Column(
                   children: [
-                    const SizedBox(height: 12),
-                    Text(
-                      currentTier?.id == 'free' || currentTier == null
-                          ? (isWeb ? 'Choose the plan that fits your growth' : 'Power up your\nfinancial journey')
-                          : 'You are a valued ${currentTier.name} member!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: isWeb ? 32 : 24, fontWeight: FontWeight.w900, color: Colors.white, height: 1.1),
-                    ),
-                    const SizedBox(height: 32),
-
+                    const SizedBox(height: 4),
                     Center(
                       child: Container(
                         decoration: BoxDecoration(
@@ -167,7 +160,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                               tier: tier, 
                               onPurchase: () => _startPurchase(tier),
                               isCurrent: currentTier?.id == tier.id,
-                              isUpgrade: currentTier != null && tier.price > currentTier.price,
                               isYearly: _isYearly,
                             ),
                           ),
@@ -185,7 +177,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                             tier: tier, 
                             onPurchase: () => _startPurchase(tier),
                             isCurrent: currentTier?.id == tier.id,
-                            isUpgrade: currentTier != null && tier.price > currentTier.price,
                             isYearly: _isYearly,
                           ),
                         )).toList(),
@@ -274,45 +265,78 @@ class _ToggleOption extends StatelessWidget {
   }
 }
 
-class _PricingCard extends StatelessWidget {
+class _PricingCard extends StatefulWidget {
   final SubscriptionTier tier;
   final VoidCallback onPurchase;
   final bool isCurrent;
-  final bool isUpgrade;
   final bool isYearly;
-  
+
   const _PricingCard({
     required this.tier, 
     required this.onPurchase,
     required this.isCurrent,
-    this.isUpgrade = false,
     this.isYearly = false,
   });
 
   @override
+  State<_PricingCard> createState() => _PricingCardState();
+}
+
+class _PricingCardState extends State<_PricingCard> {
+  Timer? _timer;
+  Duration _remaining = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateRemaining();
+    if (widget.tier.offerEndsAt != null) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateRemaining());
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _updateRemaining() {
+    if (widget.tier.offerEndsAt == null) return;
+    Duration diff = Duration(milliseconds: widget.tier.offerEndsAt! - DateTime.now().millisecondsSinceEpoch);
+    if (diff.isNegative) diff = Duration.zero;
+    if (_remaining != diff) {
+      setState(() => _remaining = diff);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tier = widget.tier;
     final isPremium = tier.id == 'premium';
     final isMax = tier.id == 'pro';
     final isFree = tier.id == 'free';
     
     final accentColor = isPremium ? Colors.orange.shade500 : (isMax ? Colors.purple.shade400 : Colors.green.shade400);
-    final displayPrice = isYearly ? (tier.yearlyPrice ?? (tier.price * 10)) : tier.price;
+    final displayPrice = widget.isYearly ? (tier.yearlyPrice ?? (tier.price * 10)) : tier.price;
+    final displayOriginalPrice = widget.isYearly ? tier.originalYearlyPrice : tier.originalPrice;
+    final discountPercent = widget.isYearly ? tier.yearlyDiscountPercent : tier.monthlyDiscountPercent;
     
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(32),
         border: Border.all(
-          color: isCurrent ? accentColor : AppColors.border.withOpacity(0.15),
-          width: isCurrent ? 2 : 1,
+          color: widget.isCurrent ? accentColor : AppColors.border.withOpacity(0.15),
+          width: widget.isCurrent ? 2 : 1,
         ),
-        boxShadow: isCurrent ? [
+        boxShadow: widget.isCurrent ? [
           BoxShadow(color: accentColor.withOpacity(0.1), blurRadius: 30, spreadRadius: 2)
         ] : null,
       ),
       child: Column(
         children: [
-          if (isCurrent)
+          if (widget.isCurrent)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -345,30 +369,52 @@ class _PricingCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(tier.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
-                    if (isUpgrade)
+                    if (tier.offerLabel != null && discountPercent != null)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.purple.shade400.withOpacity(0.1),
+                          color: Colors.red.shade400.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.purple.shade400.withOpacity(0.2)),
+                          border: Border.all(color: Colors.red.shade400.withOpacity(0.3)),
                         ),
-                        child: Text('LOYALTY OFFER', style: TextStyle(color: Colors.purple.shade400, fontSize: 8, fontWeight: FontWeight.bold)),
+                        child: Text(tier.offerLabel!, style: TextStyle(color: Colors.red.shade400, fontSize: 9, fontWeight: FontWeight.w900)),
                       ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
+                    if (displayOriginalPrice != null && displayOriginalPrice > displayPrice) ...[
+                      Text('₹${displayOriginalPrice.toInt()}', 
+                        style: const TextStyle(
+                          fontSize: 16, 
+                          color: AppColors.textMuted, 
+                          decoration: TextDecoration.lineThrough,
+                          fontWeight: FontWeight.w600,
+                        )),
+                      const SizedBox(width: 8),
+                    ],
                     Text('₹', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: accentColor)),
                     Text(displayPrice.toInt().toString(), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white)),
                     if (!isFree)
-                      Text(isYearly ? '/yr' : '/mo', style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(widget.isYearly ? '/yr' : '/mo', style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                    if (discountPercent != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade400.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text('-${discountPercent}%', 
+                          style: TextStyle(color: Colors.green.shade400, fontSize: 11, fontWeight: FontWeight.w900)),
+                      ),
+                    ],
                   ],
                 ),
-                if (isYearly && !isFree)
+                if (widget.isYearly && !isFree)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
@@ -376,6 +422,19 @@ class _PricingCard extends StatelessWidget {
                       style: TextStyle(color: Colors.green.shade400, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),
+                if (tier.offerEndsAt != null && _remaining.inSeconds > 0) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(PhosphorIcons.clockCountdown(), color: Colors.red.shade300, size: 14),
+                      const SizedBox(width: 6),
+                      Text(
+                        _formatDuration(_remaining),
+                        style: TextStyle(color: Colors.red.shade300, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 16),
                 const Divider(color: AppColors.border, height: 1),
                 const SizedBox(height: 20),
@@ -394,16 +453,16 @@ class _PricingCard extends StatelessWidget {
                 )).toList(),
                 const SizedBox(height: 24),
                 ElevatedButton(
-                  onPressed: (isCurrent || isFree) ? null : onPurchase,
+                  onPressed: (widget.isCurrent || isFree) ? null : widget.onPurchase,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: (isCurrent || isFree) ? AppColors.bgElevated : accentColor,
+                    backgroundColor: (widget.isCurrent || isFree) ? AppColors.bgElevated : accentColor,
                     foregroundColor: Colors.white,
                     minimumSize: const Size(double.infinity, 50),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     elevation: 0,
                   ),
                   child: Text(
-                    isCurrent ? 'Current Plan' : (isUpgrade ? 'Upgrade Now' : 'Get Started'),
+                    widget.isCurrent ? 'Current Plan' : 'Get Started',
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
                   ),
                 ),
@@ -413,5 +472,15 @@ class _PricingCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _formatDuration(Duration d) {
+    if (d.inDays > 0) {
+      return '${d.inDays}d ${d.inHours.remainder(24)}h ${d.inMinutes.remainder(60)}m left';
+    }
+    if (d.inHours > 0) {
+      return '${d.inHours}h ${d.inMinutes.remainder(60)}m ${d.inSeconds.remainder(60)}s left';
+    }
+    return '${d.inMinutes}m ${d.inSeconds.remainder(60)}s left';
   }
 }

@@ -22,8 +22,8 @@ class LocaleNotifier extends StateNotifier<Locale?> {
       if (code != null && code.isNotEmpty && mounted) {
         state = Locale(code);
       }
-    } catch (_) {
-      // Local storage unavailable — fall back to default locale.
+    } catch (e) {
+      debugPrint('Locale load error: $e');
     }
   }
 
@@ -34,6 +34,8 @@ class LocaleNotifier extends StateNotifier<Locale?> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefsKey, languageCode);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Locale save error: $e');
+    }
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
@@ -22,7 +23,7 @@ final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -37,11 +38,18 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, user
   });
 });
 
-class GoalsScreen extends ConsumerWidget {
+class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GoalsScreen> createState() => _GoalsScreenState();
+}
+
+class _GoalsScreenState extends ConsumerState<GoalsScreen> {
+  final _createGoalKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
@@ -54,7 +62,7 @@ class GoalsScreen extends ConsumerWidget {
       backgroundColor: AppColors.bgDeep,
       body: goalsAsync.when(
         loading: () => const LoadingWidget(message: 'Loading your goals...'),
-        error: (e, _) => Center(child: Text('Error: $e', style: const TextStyle(color: AppColors.danger))),
+        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (rawGoals) {
           if (rawGoals.isEmpty) {
             return EmptyState(
@@ -86,11 +94,9 @@ class GoalsScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(context.l10n.savingsGoals, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1)),
-                    const SizedBox(height: 4),
                     Text(context.l10n.goalsSubtitle,
-                      style: TextStyle(fontSize: 14, color: AppColors.textMuted.withOpacity(0.8), fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 24),
+                      style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 16),
                     _buildSummarySection(context, totalTarget, totalSaved, remaining, overallPercent, isWeb),
                     const SizedBox(height: 32),
                     _buildSortToolbar(ref),
@@ -116,6 +122,7 @@ class GoalsScreen extends ConsumerWidget {
       ),
     );
   }
+
 
   /// Two-column layout that lets each card keep its natural height,
   /// avoiding the dead space caused by fixed aspect-ratio grid cells.
@@ -144,6 +151,7 @@ class GoalsScreen extends ConsumerWidget {
   Widget _buildAddGoalButton(BuildContext context, bool isWeb) {
     return Center(
       child: Container(
+        key: _createGoalKey,
         width: double.infinity,
         constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
         child: ElevatedButton.icon(

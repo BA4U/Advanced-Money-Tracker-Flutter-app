@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/services/firestore_service.dart';
@@ -7,6 +8,20 @@ import '../../workspace/models/workspace.dart';
 import '../models/permissions.dart';
 import '../services/email_service.dart';
 import '../services/fcm_sender.dart';
+
+/// In-memory rate limiter: max 5 invites per 60s per workspace
+final _inviteRateBuckets = <String, List<int>>{};
+
+void _checkInviteRateLimit(String workspaceId) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final cutoff = now - 60000;
+  final bucket = _inviteRateBuckets.putIfAbsent(workspaceId, () => []);
+  bucket.removeWhere((ts) => ts < cutoff);
+  if (bucket.length >= 5) {
+    throw Exception('Too many invites sent. Please wait a moment before sending more.');
+  }
+  bucket.add(now);
+}
 
 final sendInviteV2Provider = Provider.autoDispose<
     Future<void> Function({
@@ -28,38 +43,52 @@ final sendInviteV2Provider = Provider.autoDispose<
     final firestore = ref.read(firestoreServiceProvider);
     final normalizedEmail = targetEmail.trim().toLowerCase();
 
-    // Check if a pending invite already exists
-    final pendingInvites = await firestore.db
-        .collection(FirebaseConstants.workspaceInvitesCollection)
-        .where('workspaceId', isEqualTo: workspaceId)
-        .where('email', isEqualTo: normalizedEmail)
-        .where('status', isEqualTo: 'pending')
-        .get();
+    _checkInviteRateLimit(workspaceId);
 
-    if (pendingInvites.docs.isNotEmpty) {
-      throw Exception('An invitation is already pending for this email.');
+    // 1. Check if a pending invite already exists
+    // NOTE: This query requires a composite index (workspaceId, email, status).
+    // If it fails due to missing index, we catch and log but proceed to avoid blocking.
+    try {
+      final pendingInvites = await firestore.db
+          .collection(FirebaseConstants.workspaceInvitesCollection)
+          .where('workspaceId', isEqualTo: workspaceId)
+          .where('email', isEqualTo: normalizedEmail)
+          .where('status', isEqualTo: 'pending')
+          .limit(1)
+          .get();
+
+      if (pendingInvites.docs.isNotEmpty) {
+        throw Exception('An invitation is already pending for this email.');
+      }
+    } catch (e) {
+      if (e.toString().contains('index')) {
+        debugPrint('Firestore Warning: Missing index for workspace_invites query. Skipping duplicate check.');
+      } else if (e.toString().contains('permission-denied')) {
+        // Fallback for strict rules: proceed and let the creation fail if actually unauthorized
+        debugPrint('Firestore Warning: Permission denied on duplicate check. Proceeding anyway.');
+      } else {
+        rethrow;
+      }
     }
 
-    // Check if the user is already a member
-    final userQuery = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .where('email', isEqualTo: normalizedEmail)
-        .limit(1)
+    // 2. Check if the user is already a member
+    // We get this from the local state or fetch the workspace doc again
+    final workspaceDoc = await firestore.db
+        .collection(FirebaseConstants.workspacesCollection)
+        .doc(workspaceId)
         .get();
-
-    if (userQuery.docs.isNotEmpty) {
-      final targetUserId = userQuery.docs.first.id;
-      final workspaceDoc = await firestore.db
-          .collection(FirebaseConstants.workspacesCollection)
-          .doc(workspaceId)
-          .get();
-      
-      final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
-      if (members != null && members.containsKey(targetUserId)) {
+    
+    final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
+    if (members != null) {
+      bool alreadyMember = members.values.any((m) => 
+        (m as Map<String, dynamic>)['email']?.toString().toLowerCase() == normalizedEmail
+      );
+      if (alreadyMember) {
         throw Exception('This user is already a member of the workspace.');
       }
     }
 
+    // 3. Create the invitation document
     final docRef = await firestore.db
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .add({
@@ -75,15 +104,23 @@ final sendInviteV2Provider = Provider.autoDispose<
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    await _notifyInvitee(
-      firestore: firestore,
-      targetEmail: normalizedEmail,
-      workspaceName: workspaceName,
-      invitedByName:
-          user.displayName ?? user.email?.split('@').first ?? 'User',
-      workspaceId: workspaceId,
-      inviteId: docRef.id,
-    );
+    try {
+      final displayRole = role[0].toUpperCase() + role.substring(1);
+      await _notifyInvitee(
+        firestore: firestore,
+        targetEmail: normalizedEmail,
+        workspaceName: workspaceName,
+        invitedByName:
+            user.displayName ?? user.email?.split('@').first ?? 'User',
+        workspaceId: workspaceId,
+        inviteId: docRef.id,
+        role: displayRole,
+      );
+    } catch (e) {
+      // Rollback: delete the invite document if notification/email fails
+      await docRef.delete();
+      rethrow;
+    }
 
     await firestore.recordLog(
       workspaceId: workspaceId,
@@ -104,7 +141,20 @@ Future<void> _notifyInvitee({
   required String invitedByName,
   required String workspaceId,
   required String inviteId,
+  required String role,
 }) async {
+  // Step 1: Send email — critical, failure should rollback the invite
+  await EmailService.sendInviteEmail(
+    toEmail: targetEmail,
+    inviterName: invitedByName,
+    workspaceName: workspaceName,
+    role: role,
+    inviteId: inviteId,
+    workspaceId: workspaceId,
+  );
+
+  // Step 2: Look up registered user for in-app notification + FCM push
+  // (non-critical — failures here won't rollback the invite)
   try {
     final userQuery = await firestore.db
         .collection(FirebaseConstants.usersCollection)
@@ -112,24 +162,11 @@ Future<void> _notifyInvitee({
         .limit(1)
         .get();
 
-    if (userQuery.docs.isEmpty) {
-      await EmailService.sendInviteEmail(
-        toEmail: targetEmail,
-        inviterName: invitedByName,
-        workspaceName: workspaceName,
-      );
-      return;
-    }
-
-    // Even if user exists, we still want to send an email!
-    await EmailService.sendInviteEmail(
-      toEmail: targetEmail,
-      inviterName: invitedByName,
-      workspaceName: workspaceName,
-    );
+    if (userQuery.docs.isEmpty) return;
 
     final targetUid = userQuery.docs.first.id;
 
+    // Create in-app notification (appears in notification bell + screen)
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
         .add({
@@ -137,32 +174,39 @@ Future<void> _notifyInvitee({
       'type': 'workspace_invite',
       'title': 'Workspace Invitation',
       'message': '$invitedByName invited you to "$workspaceName"',
-      'link': '/workspace-invite/$inviteId',
+      'link': '/invite?id=$inviteId',
       'inviteId': inviteId,
       'workspaceId': workspaceId,
       'read': false,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    final userDoc = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .doc(targetUid)
-        .get();
-    final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
-    if (fcmTokens != null && fcmTokens.isNotEmpty) {
-      await FcmSender.sendToMultipleTokens(
-        tokens: fcmTokens.cast<String>(),
-        title: 'Workspace Invitation',
-        body: '$invitedByName invited you to "$workspaceName"',
-        data: {
-          'type': 'workspace_invite',
-          'route': '/notifications',
-          'workspaceId': workspaceId,
-          'inviteId': inviteId,
-        },
-      );
+    // Step 3: Send FCM push notification (non-critical)
+    try {
+      final userDoc = await firestore.db
+          .collection(FirebaseConstants.usersCollection)
+          .doc(targetUid)
+          .get();
+      final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
+      if (fcmTokens != null && fcmTokens.isNotEmpty) {
+        await FcmSender.sendToMultipleTokens(
+          tokens: fcmTokens.cast<String>(),
+          title: 'Workspace Invitation',
+          body: '$invitedByName invited you to "$workspaceName"',
+          data: {
+            'type': 'workspace_invite',
+            'route': '/notifications',
+            'workspaceId': workspaceId,
+            'inviteId': inviteId,
+          },
+        );
+      }
+    } catch (e) {
+      debugPrint('FCM push failed (non-critical): $e');
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('In-app notification creation failed (non-critical): $e');
+  }
 }
 
 /// Stream of pending invitations sent FROM a workspace (for owner/admin view).
@@ -193,6 +237,18 @@ final cancelInviteProvider =
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .doc(inviteId)
         .update({'status': 'cancelled'});
+  };
+});
+
+/// Change the role on a pending invite before acceptance.
+final changeInviteRoleProvider =
+    Provider.autoDispose<Future<void> Function({required String inviteId, required String role})>((ref) {
+  return ({required String inviteId, required String role}) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.db
+        .collection(FirebaseConstants.workspaceInvitesCollection)
+        .doc(inviteId)
+        .update({'role': role});
   };
 });
 
