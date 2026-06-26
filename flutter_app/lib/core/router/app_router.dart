@@ -71,6 +71,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           return InviteAcceptScreen(inviteId: id);
         },
       ),
+      GoRoute(
+        path: '/workspaceinvite/:id',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return InviteAcceptScreen(inviteId: id);
+        },
+      ),
       ShellRoute(
         builder: (context, state, child) => AppScaffold(child: child),
         routes: [
