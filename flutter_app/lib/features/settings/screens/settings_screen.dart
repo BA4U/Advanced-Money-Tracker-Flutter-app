@@ -23,6 +23,7 @@ import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../activity_logs/screens/activity_logs_screen.dart';
 import '../../transactions/models/category_type.dart';
 import '../../transactions/providers/category_provider.dart';
@@ -1265,6 +1266,44 @@ class _WorkspaceTab extends ConsumerStatefulWidget {
 
 class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   final Set<String> _expandedWsIds = {};
+
+  ImageProvider? _imageProviderFor(String? url) {
+    if (url == null || url.isEmpty || url.contains(r'${')) return null;
+    try {
+      if (url.startsWith('data')) {
+        return MemoryImage(base64Decode(url.split(',').last));
+      }
+      return NetworkImage(url);
+    } catch (_) {
+      return null;
+    }
+  }
+  final Map<String, String?> _memberPhotoUrls = {};
+
+  Future<void> _loadMemberPhotos(String workspaceId) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    try {
+      final doc = await firestore.db
+          .collection(FirebaseConstants.workspacesCollection)
+          .doc(workspaceId)
+          .get();
+      final members = doc.data()?['members'] as Map<String, dynamic>?;
+      if (members == null) return;
+      for (final memberId in members.keys) {
+        if (_memberPhotoUrls.containsKey(memberId)) continue;
+        try {
+          final userDoc = await firestore.db
+              .collection(FirebaseConstants.usersCollection)
+              .doc(memberId)
+              .get();
+          _memberPhotoUrls[memberId] = userDoc.data()?['photoURL'] as String?;
+        } catch (_) {
+          _memberPhotoUrls[memberId] = null;
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
   
   final List<Map<String, dynamic>> _workspaceIcons = [
     {'name': 'buildings', 'icon': PhosphorIcons.buildings()},
@@ -1294,6 +1333,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         _expandedWsIds.remove(id);
       } else {
         _expandedWsIds.add(id);
+        _loadMemberPhotos(id);
       }
     });
   }
@@ -1549,6 +1589,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         !(currentUserRole == 'admin' && member.role == 'admin');
 
     String initials = member.displayName?.isNotEmpty == true ? member.displayName![0].toUpperCase() : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
+    final photoUrl = _memberPhotoUrls[memberId];
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1557,7 +1598,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           CircleAvatar(
             radius: 20,
             backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-            child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
+            backgroundImage: photoUrl != null ? _imageProviderFor(photoUrl) : null,
+            child: photoUrl != null ? null : Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
           ),
           const SizedBox(width: 16),
           Expanded(
