@@ -27,7 +27,7 @@ void main() async {
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('Global Platform Error: \$error');
+    debugPrint('Global Platform Error: $error');
     return true; // Prevents the "Gray Screen of Death"
   };
 
