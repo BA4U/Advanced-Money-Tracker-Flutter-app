@@ -40,7 +40,7 @@ class EmailService {
 
     try {
       final baseUrl = appDownloadLink ?? 'https://app.advancedmoneytracker.com';
-      final acceptLink = '$baseUrl/workspaceinvite/$inviteId';
+      final acceptLink = '$baseUrl/invite?id=$inviteId';
       await send(
         _serviceId!,
         _templateId!,
