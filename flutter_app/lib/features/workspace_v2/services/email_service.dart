@@ -29,6 +29,9 @@ class EmailService {
     required String toEmail,
     required String inviterName,
     required String workspaceName,
+    required String role,
+    required String inviteId,
+    required String workspaceId,
     String? appDownloadLink,
   }) async {
     if (!_configured) {
@@ -44,6 +47,9 @@ class EmailService {
           'to_name': toEmail.split('@').first,
           'from_name': inviterName,
           'workspace_name': workspaceName,
+          'role': role,
+          'invite_id': inviteId,
+          'workspace_id': workspaceId,
           'app_link': appDownloadLink ?? 'https://advancedmoneytracker.app',
           'subject': '$inviterName invited you to $workspaceName',
         },

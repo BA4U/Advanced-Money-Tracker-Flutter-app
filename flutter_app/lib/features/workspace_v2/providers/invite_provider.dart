@@ -106,6 +106,7 @@ final sendInviteV2Provider = Provider.autoDispose<
     });
 
     try {
+      final displayRole = role[0].toUpperCase() + role.substring(1);
       await _notifyInvitee(
         firestore: firestore,
         targetEmail: normalizedEmail,
@@ -114,6 +115,7 @@ final sendInviteV2Provider = Provider.autoDispose<
             user.displayName ?? user.email?.split('@').first ?? 'User',
         workspaceId: workspaceId,
         inviteId: docRef.id,
+        role: displayRole,
       );
     } catch (e) {
       // Rollback: delete the invite document if notification/email fails
@@ -140,12 +142,16 @@ Future<void> _notifyInvitee({
   required String invitedByName,
   required String workspaceId,
   required String inviteId,
+  required String role,
 }) async {
   // Step 1: Send email — critical, failure should rollback the invite
   await EmailService.sendInviteEmail(
     toEmail: targetEmail,
     inviterName: invitedByName,
     workspaceName: workspaceName,
+    role: role,
+    inviteId: inviteId,
+    workspaceId: workspaceId,
   );
 
   // Step 2: Look up registered user for in-app notification
