@@ -1,5 +1,8 @@
 {
   "dependencies": {
     "firebase-admin": "^13.10.0"
+  },
+  "scripts": {
+    "vercel-build": "echo 'Pre-built in web_release'"
   }
 }
