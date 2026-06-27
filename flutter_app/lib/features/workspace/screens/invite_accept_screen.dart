@@ -6,7 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../models/workspace.dart';
-import '../providers/workspace_provider.dart';
+import '../../workspace_v2/providers/invite_provider.dart';
 
 class InviteAcceptScreen extends ConsumerStatefulWidget {
   final String inviteId;
@@ -68,7 +68,7 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
     setState(() => _loading = true);
 
     try {
-      await ref.read(workspaceProvider.notifier).acceptInvitation(_invite!);
+      await ref.read(acceptInviteProvider)(invite: _invite!);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Welcome to the workspace!'), backgroundColor: AppColors.success),
