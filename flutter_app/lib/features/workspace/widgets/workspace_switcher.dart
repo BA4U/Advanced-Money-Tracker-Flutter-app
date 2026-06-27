@@ -278,7 +278,10 @@ class WorkspaceMenu extends ConsumerWidget {
                       ),
                       const SizedBox(width: 4),
                       ElevatedButton(
-                        onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
+                        onPressed: () async {
+                          await ref.read(acceptInviteProvider)(invite: invite);
+                          ref.read(workspaceProvider.notifier).refresh();
+                        },
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
                         child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
                       ),
