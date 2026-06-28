@@ -130,10 +130,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     Container(
                       width: 64, height: 64,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryColor,
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
+                      child: Image.asset('assets/images/app_icon_source.png'),
                     ),
                     const SizedBox(height: 16),
                     const Text('Advanced Money Tracker',
