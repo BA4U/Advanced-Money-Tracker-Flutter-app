@@ -24,11 +24,11 @@
         "noTransactions": "No transactions this month."
     },
     "transactions": {
-        "subtitle": "Manage your income and expenses",
+        "subtitle": "Your income & expenses",
         "addTransaction": "Add Transaction"
     },
     "goals": {
-        "subtitle": "Plan targets. Track progress. Stay on pace.",
+        "subtitle": "Set and track financial goals",
         "newGoal": "New Goal",
         "emptyTitle": "Start your first goal",
         "emptyDesc": "Create a target for a trip, emergency fund, or a big purchase.",
@@ -38,13 +38,13 @@
         "remaining": "Remaining"
     },
     "automation": {
-        "subtitle": "Manage your recurring income and expenses",
+        "subtitle": "Recurring income & expenses",
         "newAutomation": "New Scheduled",
         "emptyTitle": "No Active Scheduled Items",
         "emptyDesc": "Set up recurring payments like Rent or Netflix to track them automatically."
     },
     "reports": {
-        "subtitle": "Your financial insights at a glance",
+        "subtitle": "Financial insights at a glance",
         "timeRange": "Time Range",
         "last7Days": "Last 7 Days",
         "thisMonth": "This Month",
@@ -87,7 +87,7 @@
     },
     "loans": {
         "title": "Loans & EMI",
-        "subtitle": "Track your debts and clear them faster",
+        "subtitle": "Track and clear your debts",
         "addLoan": "Add Loan",
         "noLoans": "You have no active loans. Track them here to stay on top of your EMIs.",
         "aiAnalyze": "AI Analyze Financials",

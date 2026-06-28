@@ -86,7 +86,7 @@ export function Login() {
                     <img src="/logo.png" alt="AMT Logo" />
                 </div>
                 <h2 className="auth-title">Welcome Back</h2>
-                <p className="auth-subtitle">Login to manage your wealth.</p>
+                <p className="auth-subtitle">Manage your wealth</p>
 
                 {error && <div className="auth-error">{error}</div>}
 

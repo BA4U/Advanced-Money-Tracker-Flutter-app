@@ -197,7 +197,7 @@ export function Transactions() {
         <div className="transactions-page">
             <div className="page-header">
                 <div>
-                    <p className="page-subtitle">{t('transactions.subtitle', { defaultValue: 'Manage your income and expenses' })}</p>
+                    <p className="page-subtitle">{t('transactions.subtitle', { defaultValue: 'Your income & expenses' })}</p>
                 </div>
                 <Button variant="primary" onClick={handleAdd} disabled={!isEditor}>
                     <Plus size={18} /> {t('transactions.addTransaction', { defaultValue: 'Add Transaction' })}
