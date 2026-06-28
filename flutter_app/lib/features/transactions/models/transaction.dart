@@ -2,6 +2,7 @@ class Transaction {
   final String? id;
   final double amount;
   final String category;
+  final String? categoryId;
   final String categoryType;
   final int date;
   final String note;
@@ -16,6 +17,7 @@ class Transaction {
     this.id,
     required this.amount,
     required this.category,
+    this.categoryId,
     required this.categoryType,
     required this.date,
     required this.note,
@@ -32,6 +34,7 @@ class Transaction {
       id: docId,
       amount: (map['amount'] as num?)?.toDouble() ?? 0,
       category: map['category'] as String? ?? '',
+      categoryId: map['categoryId'] as String?,
       categoryType: map['categoryType'] as String? ?? 'need',
       date: map['date'] as int? ?? 0,
       note: map['note'] as String? ?? '',
@@ -48,6 +51,7 @@ class Transaction {
     return {
       'amount': amount,
       'category': category,
+      if (categoryId != null) 'categoryId': categoryId,
       'categoryType': categoryType,
       'date': date,
       'note': note,

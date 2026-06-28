@@ -99,10 +99,9 @@ export async function getFinancialAdvice(
     try {
         return await callGeminiWithRotation(async (model) => {
             const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
-            const languageName = language === 'hi' ? 'Hindi' : 'English';
-
             const prompt = `You are a financial coach. User Data: ${context}. Question: ${userMessage}.
-            Respond in ${languageName} with Markdown (Analysis, Priorities, Do/Don't). Concise.`;
+            Detect the language of the user's question and respond in that same language. If unsure, fall back to ${language}.
+            Use Markdown (Analysis, Priorities, Do/Don't). Concise.`;
 
             const result = await model.generateContent(prompt);
             return result.response.text();

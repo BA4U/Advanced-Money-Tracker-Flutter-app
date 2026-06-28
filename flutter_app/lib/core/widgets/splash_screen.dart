@@ -76,21 +76,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
                             errorBuilder: (context, error, stackTrace) => Container(
                               padding: const EdgeInsets.all(25),
                               decoration: BoxDecoration(
-                                color: AppColors.primaryColor,
+                                color: Colors.transparent,
                                 borderRadius: BorderRadius.circular(32),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: AppColors.primaryColor.withOpacity(0.3),
-                                    blurRadius: 40,
-                                    spreadRadius: 10,
-                                  ),
-                                ],
                               ),
-                              child: Icon(
-                                PhosphorIcons.coin(PhosphorIconsStyle.fill),
-                                color: Colors.white,
-                                size: 60,
-                              ),
+                              child: Image.asset('assets/images/app_icon_source.png'),
                             ),
                           ),
                         ),

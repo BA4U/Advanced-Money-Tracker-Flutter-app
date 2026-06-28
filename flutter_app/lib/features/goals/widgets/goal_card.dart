@@ -156,10 +156,18 @@ class GoalCard extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('${context.l10n.remaining}: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
-                          style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+                        Expanded(
+                          child: Text('${context.l10n.remaining}: ${Formatters.compactCurrency(remaining, currencyCode: currency ?? 'INR')}',
+                            style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontWeight: FontWeight.w700),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         if (goal.progress >= 1)
-                          const Text('ACHIEVED!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8.0),
+                            child: Text('ACHIEVED!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),
+                          ),
                       ],
                     ),
                   ],
@@ -215,14 +223,22 @@ class GoalCard extends ConsumerWidget {
                                       Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Row(
-                                            children: [
-                                              Icon(PhosphorIcons.trendUp(PhosphorIconsStyle.fill), color: AppColors.warning, size: 16),
-                                              const SizedBox(width: 8),
-                                              const Text('Monthly Saving Needed:', 
-                                                style: TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.bold)),
-                                            ],
+                                          Expanded(
+                                            child: Row(
+                                              children: [
+                                                Icon(PhosphorIcons.trendUp(PhosphorIconsStyle.fill), color: AppColors.warning, size: 16),
+                                                const SizedBox(width: 8),
+                                                const Expanded(
+                                                  child: Text('Monthly Saving Needed:', 
+                                                    style: TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.bold),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
+                                          const SizedBox(width: 8),
                                           Text(Formatters.compactCurrency(goal.monthlyRequired, currencyCode: currency ?? 'INR'),
                                             style: const TextStyle(color: AppColors.warning, fontSize: 12, fontWeight: FontWeight.w900)),
                                         ],

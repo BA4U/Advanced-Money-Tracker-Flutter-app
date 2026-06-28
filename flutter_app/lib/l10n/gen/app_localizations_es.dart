@@ -583,7 +583,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get fullName => 'Nombre completo';
 
   @override
-  String get transactionsSubtitle => 'Controla todos tus gastos e ingresos aquí.';
+  String get transactionsSubtitle => 'Controla gastos e ingresos';
 
   @override
   String get reportsSubtitle => 'Tus finanzas de un vistazo';
@@ -598,7 +598,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get createNewGoal => 'Crear nueva meta';
 
   @override
-  String get goalsSubtitle => 'Define, sigue y alcanza tus metas de ahorro.';
+  String get goalsSubtitle => 'Sigue tus metas de ahorro';
 
   @override
   String get left => 'Restante';

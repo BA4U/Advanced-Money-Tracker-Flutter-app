@@ -311,8 +311,23 @@ final acceptInviteProvider = Provider.autoDispose<
   return ({required WorkspaceInvite invite}) async {
     final firestore = ref.read(firestoreServiceProvider);
     final user = ref.read(currentUserProvider);
-    if (invite.id == null || user == null) return;
+    if (invite.id == null) throw Exception('Invalid invitation');
+    if (user == null) throw Exception('Not authenticated');
 
+    // Check workspace still exists before accepting
+    final wsDoc = await firestore.db
+        .collection(FirebaseConstants.workspacesCollection)
+        .doc(invite.workspaceId)
+        .get();
+    if (!wsDoc.exists) {
+      await firestore.db
+          .collection(FirebaseConstants.workspaceInvitesCollection)
+          .doc(invite.id)
+          .delete();
+      throw Exception('This workspace no longer exists.');
+    }
+
+    final joinedAt = DateTime.now().millisecondsSinceEpoch;
     final batch = firestore.db.batch();
 
     // 1. Update invite status
@@ -321,7 +336,8 @@ final acceptInviteProvider = Provider.autoDispose<
         .doc(invite.id);
     batch.update(inviteRef, {
       'status': 'accepted',
-      'acceptedAt': DateTime.now().millisecondsSinceEpoch,
+      'acceptedAt': joinedAt,
+      'acceptedBy': user.uid,
     });
 
     // 2. Add user to workspace members
@@ -334,7 +350,7 @@ final acceptInviteProvider = Provider.autoDispose<
       'userId': user.uid,
       'role': invite.role,
       'email': user.email,
-      'joinedAt': DateTime.now().millisecondsSinceEpoch,
+      'joinedAt': joinedAt,
       'status': 'accepted',
       'invitedBy': invite.invitedBy,
       'invitedByName': invite.invitedByName,
@@ -360,7 +376,7 @@ final acceptInviteProvider = Provider.autoDispose<
       'lastActiveWorkspace': invite.workspaceId,
     }, SetOptions(merge: true));
 
-    // 4. Notify the inviter (optional but good UX)
+    // 4. Notify the inviter
     if (invite.invitedBy.isNotEmpty) {
       final notifRef = firestore.db.collection(FirebaseConstants.notificationsCollection).doc();
       batch.set(notifRef, {
@@ -369,12 +385,10 @@ final acceptInviteProvider = Provider.autoDispose<
         'title': 'Invitation Accepted',
         'message': '${user.displayName ?? user.email ?? "Someone"} joined "${invite.workspaceName}"',
         'read': false,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'createdAt': joinedAt,
       });
     }
 
     await batch.commit();
-
-    // 4. Switch active workspace to this new one is handled by the user UI (or we can just leave it as lastActiveWorkspace updated above).
   };
 });

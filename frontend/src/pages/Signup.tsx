@@ -36,6 +36,7 @@ export function Signup() {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [touched, setTouched] = useState({ email: false, password: false, confirm: false });
+    const [agreeToTerms, setAgreeToTerms] = useState(false);
     const { signUp } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -139,7 +140,7 @@ export function Signup() {
                     <img src="/logo.png" alt="AMT Logo" />
                 </div>
                 <h2 className="auth-title">Create Account</h2>
-                <p className="auth-subtitle">Start your journey to financial freedom.</p>
+                <p className="auth-subtitle">Begin your financial journey</p>
 
                 {error && <div className="auth-error">{error}</div>}
 
@@ -209,18 +210,25 @@ export function Signup() {
                         {confirmError && <span className="field-error">{confirmError}</span>}
                     </div>
 
-                    <p className="legal-notice">
-                        By signing up, you agree to our{' '}
-                        <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
-                        {' '}and{' '}
-                        <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
-                    </p>
+                    <label className="terms-checkbox">
+                        <input
+                            type="checkbox"
+                            checked={agreeToTerms}
+                            onChange={(e) => setAgreeToTerms(e.target.checked)}
+                        />
+                        <span>
+                            I agree to the{' '}
+                            <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+                            {' '}and{' '}
+                            <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+                        </span>
+                    </label>
 
                     <Button
                         type="submit"
                         variant="primary"
                         className="w-full"
-                        disabled={loading}
+                        disabled={loading || !agreeToTerms}
                     >
                         {loading ? (
                             <span className="btn-loading">

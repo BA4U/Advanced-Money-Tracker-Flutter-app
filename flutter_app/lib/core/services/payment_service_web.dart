@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:js' as js;
 
@@ -66,7 +67,7 @@ class PlatformPaymentImpl {
           .callMethod('open');
 
     } catch (e) {
-      print('Razorpay Web Error: $e');
+      debugPrint('Razorpay Web Error: $e');
       onPaymentError?.call('Could not start payment. Please try again.');
     }
   }

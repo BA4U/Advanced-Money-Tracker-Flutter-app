@@ -62,7 +62,7 @@ class ScheduledScreen extends ConsumerWidget {
                     children: [
                       const Padding(
                         padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
-                        child: Text('Manage your recurring expenses and income.',
+                        child: Text('Manage recurring bills & income',
                           style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                       ),
                       Expanded(
@@ -134,6 +134,7 @@ class _RecurringCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final perms = ref.watch(workspacePermissionsProvider);
     final isDue = item.isProcessingDue;
     final isActive = item.active;
     final color = item.type == 'income' ? AppColors.income : AppColors.expense;
@@ -151,8 +152,8 @@ class _RecurringCard extends ConsumerWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: isDue ? AppColors.warning.withOpacity(0.5) : AppColors.border.withOpacity(0.3),
-                width: isDue ? 2 : 1,
+                color: AppColors.border.withOpacity(0.3),
+                width: 1,
               ),
             ),
             child: Column(

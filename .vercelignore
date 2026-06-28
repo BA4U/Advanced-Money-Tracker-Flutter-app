@@ -1,0 +1,14 @@
+.git
+node_modules
+**/node_modules
+build
+**/build
+web_release
+**/web_release
+flutter_app/build
+flutter_app/web_release
+.vercel
+**/.vercel
+*.log
+.DS_Store
+*.local
