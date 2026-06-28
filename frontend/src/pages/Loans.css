@@ -28,6 +28,7 @@
     margin: 0.35rem 0 0 0;
     color: var(--color-gold);
     font-weight: 500;
+    font-size: 0.9rem;
 }
 
 .loans-actions {

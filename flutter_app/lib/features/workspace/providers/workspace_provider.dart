@@ -171,7 +171,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       // Refresh pending invites separately
       _loadPendingInvites(normalizedEmail);
     } catch (e) {
-      print('Error in _loadWorkspaces: $e');
+      debugPrint('Error in _loadWorkspaces: $e');
       state = state.copyWith(loading: false);
     }
   }
@@ -192,7 +192,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       state = state.copyWith(pendingInvites: pending);
     } catch (e) {
-      print('Error loading pending invites: $e');
+      debugPrint('Error loading pending invites: $e');
     }
   }
 
@@ -479,6 +479,11 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final firestore = ref.read(firestoreServiceProvider);
     
     try {
+      // 0. Get member info before deleting everything (to cleanup user docs later)
+      final wsDoc = await firestore.workspaces.doc(workspaceId).get();
+      final wsData = wsDoc.data() as Map<String, dynamic>?;
+      final members = wsData?['members'] as Map<String, dynamic>?;
+
       // 1. Delete associated data FIRST (Security rules require workspace doc to exist to verify membership)
       // Transactions
       final txs = await firestore.transactions.where('workspaceId', isEqualTo: workspaceId).get();
@@ -549,7 +554,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       await _loadWorkspaces(user.uid, user.email ?? '');
     } catch (e) {
-      print('Error deleting workspace: $e');
+      debugPrint('Error deleting workspace: $e');
       rethrow;
     }
   }

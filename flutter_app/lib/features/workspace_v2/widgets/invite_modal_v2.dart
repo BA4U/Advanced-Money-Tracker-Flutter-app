@@ -28,6 +28,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
   final _emailController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _loading = false;
+  bool _permissionsCustomized = false;
   String _role = 'editor';
   late WorkspacePermissionsV2 _customPerms;
 
@@ -65,9 +66,12 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       );
 
       if (mounted) {
+        final msg = _permissionsCustomized
+            ? 'Invitation sent with custom permissions!'
+            : 'Invitation sent successfully!';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Invitation sent with custom permissions!'),
+          SnackBar(
+            content: Text(msg),
             backgroundColor: AppColors.success,
           ),
         );
@@ -193,7 +197,10 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
               const SizedBox(height: 16),
               PermissionsEditor(
                 initialPermissions: _customPerms,
-                onChanged: (p) => _customPerms = p,
+                onChanged: (p) {
+                  _customPerms = p;
+                  _permissionsCustomized = true;
+                },
                 enabled: isPro,
               ),
               const SizedBox(height: 24),

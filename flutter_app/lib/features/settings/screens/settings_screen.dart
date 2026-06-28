@@ -272,7 +272,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Manage your profile, preferences, and workspace.',
+        title: const Text('Profile, preferences & workspace',
           style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -2248,7 +2248,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
-                  'Spends',
+                  'Expense',
                   PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
                   AppColors.expense,
                   'expense',
@@ -2333,7 +2333,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: MediaQuery.of(context).size.width > 900 ? 2 : 1,
-                  mainAxisExtent: 70,
+                  mainAxisExtent: 80,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 0,
                 ),
@@ -2536,6 +2536,30 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'budgetLimit': budgetLimit,
                       };
 
+                      // Backfill: best-effort — rename should succeed even if backfill fails
+                      if (category != null && category.name != nameController.text.trim()) {
+                        try {
+                          final oldTxnSnap = await FirebaseFirestore.instance
+                              .collection('transactions')
+                              .where('category', isEqualTo: category.name)
+                              .where('userId', isEqualTo: workspaceId)
+                              .limit(500)
+                              .get();
+                          if (oldTxnSnap.docs.isNotEmpty) {
+                            final batch = FirebaseFirestore.instance.batch();
+                            for (final doc in oldTxnSnap.docs) {
+                              batch.update(doc.reference, {
+                                'category': nameController.text.trim(),
+                                'categoryId': category.id,
+                              });
+                            }
+                            await batch.commit();
+                          }
+                        } catch (e) {
+                          debugPrint('Category backfill failed (non-fatal): $e');
+                        }
+                      }
+
                       try {
                         if (category == null) {
                           data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
@@ -2571,7 +2595,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
   }
 }
 
-class _CategoryTile extends StatelessWidget {
+class _CategoryTile extends ConsumerWidget {
   final CategoryType cat;
   final VoidCallback onTap;
   const _CategoryTile({required this.cat, required this.onTap});
@@ -2596,7 +2620,7 @@ class _CategoryTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     Color itemColor;
     try {
       itemColor = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
@@ -2640,7 +2664,7 @@ class _CategoryTile extends StatelessWidget {
                 ),
                 IconButton(
                   icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.danger.withOpacity(0.5)),
-                  onPressed: () => _confirmDelete(context),
+                  onPressed: () => _confirmDelete(context, ref),
                   constraints: const BoxConstraints(),
                   padding: EdgeInsets.zero,
                 ),
@@ -2652,7 +2676,51 @@ class _CategoryTile extends StatelessWidget {
     );
   }
 
-  void _confirmDelete(BuildContext context) async {
+  void _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final now = DateTime.now();
+    final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+
+    final user = ref.read(currentUserProvider);
+    final activeWorkspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+
+    if (activeWorkspaceId == null) return;
+
+    // Check if any current-month transactions use this category
+    // Single where() to avoid needing a composite index
+    List<Map<String, dynamic>> allTxnData;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('transactions')
+          .where('userId', isEqualTo: activeWorkspaceId)
+          .get();
+      allTxnData = snap.docs.map((d) => d.data()).toList();
+    } catch (_) {
+      allTxnData = [];
+    }
+
+    final hasCurrentMonthTxn = allTxnData.any((data) {
+      final date = data['date'] as int? ?? 0;
+      return date >= monthStart &&
+          ((data['categoryId'] as String?) == cat.id ||
+           (data['category'] as String?) == cat.name);
+    });
+
+    if (hasCurrentMonthTxn) {
+      if (!context.mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Category In Use', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+          content: Text('"${cat.name}" is being used this month. Reassign or delete those transactions before removing this category.', style: const TextStyle(color: AppColors.textMuted)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

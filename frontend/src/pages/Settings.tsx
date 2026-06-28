@@ -512,7 +512,7 @@ export function Settings() {
             {/* Header */}
             <div className="settings-header">
                 <div>
-                    <p className="page-subtitle">Manage your account and preferences.</p>
+                    <p className="page-subtitle">Account & preferences</p>
                 </div>
                 <div className="workspace-pill" title={`You are viewing ${workspaceName}`}>
                     <Building2 size={16} />

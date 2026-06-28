@@ -6,6 +6,7 @@ import '../../../core/services/auth_service.dart';
 import '../providers/workspace_provider.dart';
 import '../models/workspace.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
@@ -278,7 +279,18 @@ class WorkspaceMenu extends ConsumerWidget {
                       ),
                       const SizedBox(width: 4),
                       ElevatedButton(
-                        onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
+                        onPressed: () async {
+                          try {
+                            await ref.read(acceptInviteProvider)(invite: invite);
+                            await ref.read(workspaceProvider.notifier).refresh();
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e))),
+                              );
+                            }
+                          }
+                        },
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
                         child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
                       ),

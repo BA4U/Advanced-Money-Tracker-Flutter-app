@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
@@ -23,11 +24,11 @@ void main() async {
   // --- GLOBAL CRASH PROTECTION ---
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    debugPrint('Global Flutter Error: \${details.exception}');
+    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('Global Platform Error: \$error');
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
     return true; // Prevents the "Gray Screen of Death"
   };
 
@@ -53,7 +54,8 @@ void main() async {
     // Initialize local cache (Hive)
     await CacheService.init();
     
-  } catch (e) {
+  } catch (e, stack) {
+    FirebaseCrashlytics.instance.recordError(e, stack);
     debugPrint('Critical Initialization Error: $e');
   }
 

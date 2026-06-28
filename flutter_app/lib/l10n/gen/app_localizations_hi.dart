@@ -583,10 +583,10 @@ class AppLocalizationsHi extends AppLocalizations {
   String get fullName => 'पूरा नाम';
 
   @override
-  String get transactionsSubtitle => 'अपने सभी खर्च और आय यहाँ ट्रैक करें।';
+  String get transactionsSubtitle => 'खर्च और आय ट्रैक करें';
 
   @override
-  String get reportsSubtitle => 'आपकी वित्तीय जानकारी एक नज़र में';
+  String get reportsSubtitle => 'वित्तीय जानकारी एक नज़र में';
 
   @override
   String get export => 'निर्यात';
@@ -598,7 +598,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get createNewGoal => 'नया लक्ष्य बनाएँ';
 
   @override
-  String get goalsSubtitle => 'अपने बचत लक्ष्य बनाएँ, ट्रैक करें और पाएँ।';
+  String get goalsSubtitle => 'बचत लक्ष्य ट्रैक करें';
 
   @override
   String get left => 'शेष';

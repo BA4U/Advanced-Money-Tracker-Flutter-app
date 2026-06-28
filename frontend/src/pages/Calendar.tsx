@@ -200,7 +200,7 @@ export function Calendar() {
             <div className="page-header">
                 <div>
                     <h1>Expense Calendar</h1>
-                    <p className="page-subtitle">Track your daily spending habits</p>
+                    <p className="page-subtitle">Daily spending habits</p>
                 </div>
             </div>
 

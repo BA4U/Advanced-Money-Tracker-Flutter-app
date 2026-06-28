@@ -350,7 +350,7 @@ User App Language: {language}
 
 Guidelines:
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
-2. Respond in the user's app language ({language}).
+ 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
 5. Be encouraging but professionally accurate. Keep answers concise.

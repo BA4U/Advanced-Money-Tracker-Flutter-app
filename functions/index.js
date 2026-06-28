@@ -392,3 +392,89 @@ async function sendFCMNotification(userId, notification) {
     console.error("[FCM] Error sending messages:", error);
   }
 }
+
+/**
+ * BROADCAST — Send a notification to every user of the app.
+ * 
+ * How to use:
+ *   1. Deploy: firebase deploy --only functions
+ *   2. Call from your Flutter app or via curl:
+ *      
+ *      firebase functions:call sendBroadcast --data '{"title":"Thank You!","body":"Hey everyone..."}'
+ *      
+ *      OR if you need an HTTP endpoint instead:
+ *      Visit: https://us-central1-advanced-money-tracker.cloudfunctions.net/sendBroadcastHttp?secret=YOUR_SECRET&title=...&body=...
+ *
+ * You can also skip all this and use Firebase Console directly:
+ *   Firebase Console > Engage > Cloud Messaging > Create campaign > Send to "All users"
+ */
+exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { title, body, data } = request.data;
+  if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
+
+  const usersSnapshot = await db.collection('users').get();
+  let sent = 0, failed = 0, reached = 0;
+
+  for (const userDoc of usersSnapshot.docs) {
+    const tokens = userDoc.data()?.fcmTokens || [];
+    if (tokens.length === 0) continue;
+    reached++;
+
+    try {
+      const response = await admin.messaging().sendEachForMulticast({
+        notification: { title, body },
+        data: data || {},
+        tokens,
+      });
+      sent += response.successCount;
+      failed += response.failureCount;
+    } catch (err) {
+      failed += tokens.length;
+      console.error(`[Broadcast] Error for user ${userDoc.id}:`, err);
+    }
+  }
+
+  console.log(`[Broadcast] Complete. Reached ${reached} users, ${sent} devices, ${failed} failures.`);
+  return { success: true, usersReached: reached, devicesSent: sent, failures: failed };
+});
+
+/**
+ * HTTP version — can be triggered by visiting a URL in your browser.
+ * Protect with a secret token set in your Firebase environment.
+ */
+exports.sendBroadcastHttp = onRequest(async (req, res) => {
+  // Simple secret check — set via: firebase functions:config:set broadcast.secret="your-secret"
+  const expectedSecret = process.env.BROADCAST_SECRET;
+  if (expectedSecret && req.query.secret !== expectedSecret) {
+    return res.status(403).send('Forbidden: invalid secret');
+  }
+
+  const title = req.query.title || 'Update from Anush';
+  const body = req.query.body || 'Thank you for using Advanced Money Tracker!';
+  const data = req.query.data ? JSON.parse(req.query.data) : { type: 'broadcast' };
+
+  const usersSnapshot = await db.collection('users').get();
+  let sent = 0, failed = 0, reached = 0;
+
+  for (const userDoc of usersSnapshot.docs) {
+    const tokens = userDoc.data()?.fcmTokens || [];
+    if (tokens.length === 0) continue;
+    reached++;
+
+    try {
+      const response = await admin.messaging().sendEachForMulticast({
+        notification: { title, body },
+        data,
+        tokens,
+      });
+      sent += response.successCount;
+      failed += response.failureCount;
+    } catch (err) {
+      failed += tokens.length;
+    }
+  }
+
+  res.status(200).send(`Broadcast complete. ${reached} users reached, ${sent} devices notified, ${failed} failures.`);
+});
