@@ -139,7 +139,7 @@ export function Signup() {
                     <img src="/logo.png" alt="AMT Logo" />
                 </div>
                 <h2 className="auth-title">Create Account</h2>
-                <p className="auth-subtitle">Start your journey to financial freedom.</p>
+                <p className="auth-subtitle">Begin your financial journey</p>
 
                 {error && <div className="auth-error">{error}</div>}
 
