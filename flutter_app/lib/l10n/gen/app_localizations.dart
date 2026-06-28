@@ -1258,13 +1258,13 @@ abstract class AppLocalizations {
   /// No description provided for @transactionsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Track all your expenses and income here.'**
+  /// **'Track your expenses & income'**
   String get transactionsSubtitle;
 
   /// No description provided for @reportsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Your financial insights at a glance'**
+  /// **'Your finances at a glance'**
   String get reportsSubtitle;
 
   /// No description provided for @export.
@@ -1288,7 +1288,7 @@ abstract class AppLocalizations {
   /// No description provided for @goalsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Set, track, and reach your saving milestones.'**
+  /// **'Track & reach your saving goals'**
   String get goalsSubtitle;
 
   /// No description provided for @left.

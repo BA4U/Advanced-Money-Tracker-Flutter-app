@@ -272,7 +272,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Manage your profile, preferences, and workspace.',
+        title: const Text('Profile, preferences & workspace',
           style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         elevation: 0,

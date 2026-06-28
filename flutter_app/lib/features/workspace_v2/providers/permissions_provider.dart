@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -82,7 +83,7 @@ final canInviteMoreProvider = Provider<bool>((ref) {
     final perms = ref.watch(workspacePermissionsProvider);
     return perms.inviteMembers;
   } catch (e) {
-    print('Error in canInviteMoreProvider: $e');
+    debugPrint('Error in canInviteMoreProvider: $e');
     return false;
   }
 });
