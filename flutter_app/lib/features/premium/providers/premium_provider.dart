@@ -84,7 +84,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         state = state.copyWith(razorpayKeyId: fallbackKey);
       }
     } catch (e) {
-      print('Error fetching payment config: $e');
+      debugPrint('Error fetching payment config: $e');
     }
   }
 
@@ -191,7 +191,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         state = state.copyWith(currentUserTier: tier);
       }
     } catch (e) {
-      print('Error loading user subscription: $e');
+      debugPrint('Error loading user subscription: $e');
     }
   }
 

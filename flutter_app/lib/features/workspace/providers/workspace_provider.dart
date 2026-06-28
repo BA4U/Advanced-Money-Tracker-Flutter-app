@@ -171,7 +171,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       // Refresh pending invites separately
       _loadPendingInvites(normalizedEmail);
     } catch (e) {
-      print('Error in _loadWorkspaces: $e');
+      debugPrint('Error in _loadWorkspaces: $e');
       state = state.copyWith(loading: false);
     }
   }
@@ -192,7 +192,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       state = state.copyWith(pendingInvites: pending);
     } catch (e) {
-      print('Error loading pending invites: $e');
+      debugPrint('Error loading pending invites: $e');
     }
   }
 
@@ -554,7 +554,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       await _loadWorkspaces(user.uid, user.email ?? '');
     } catch (e) {
-      print('Error deleting workspace: $e');
+      debugPrint('Error deleting workspace: $e');
       rethrow;
     }
   }

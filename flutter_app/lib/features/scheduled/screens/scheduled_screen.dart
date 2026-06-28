@@ -62,7 +62,7 @@ class ScheduledScreen extends ConsumerWidget {
                     children: [
                       const Padding(
                         padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
-                        child: Text('Manage your recurring expenses and income.',
+                        child: Text('Manage recurring bills & income',
                           style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                       ),
                       Expanded(
