@@ -1,0 +1,79 @@
+─── COPY-PASTE FOR PLAY CONSOLE ───
+
+=== APP NAME ===
+Advanced Money Tracker
+
+=== SHORT DESCRIPTION (80 chars) ===
+Smart money tracker with AI insights, budgets, goals & team finance management.
+
+=== FULL DESCRIPTION ===
+Take control of your finances with Advanced Money Tracker — the all-in-one personal finance manager powered by AI. Whether you're tracking daily expenses, saving for a goal, managing loans, or collaborating with a team, this app has you covered.
+
+KEY FEATURES:
+
+📊 SMART EXPENSE TRACKING
+Log income and expenses in seconds. Use categories like Need, Want, Investment, and Savings. Add transactions via natural language — just type "spent 200 on pizza" and let AI handle the rest. Voice input supported.
+
+🤖 AI-POWERED FINANCIAL COACH
+Get personalized financial insights powered by Google Gemini AI. Chat with your AI coach, analyze spending patterns, parse receipts with OCR, and receive daily proactive tips to save more and spend wisely.
+
+🎯 SAVINGS GOALS
+Set goals for a trip, emergency fund, big purchase, or anything else. Track your progress in real-time and stay motivated with visual progress bars.
+
+💰 LOAN TRACKER
+Keep track of money you've lent or borrowed. Categorize by housing, vehicle, education, personal, business, or other. Never forget who owes what.
+
+🔄 RECURRING TRANSACTIONS
+Automate regular bills, subscriptions, and income. Get smart reminders before payments are due. See end-of-month balance projections.
+
+📈 INSIGHTFUL REPORTS & CHARTS
+Visualize your financial health with beautiful pie charts and bar charts. Filter by date range, category, or transaction type. Export reports as PDF.
+
+👥 TEAM WORKSPACES
+Collaborate with family, roommates, or business partners. Share expenses in a shared workspace with role-based permissions. Invite members via email or deep link.
+
+🔒 OFFLINE FIRST
+Works offline with local cache (Hive) and syncs when you're back online. Your data is always available.
+
+📱 HOME SCREEN WIDGETS
+Check your balance at a glance with Android and iOS home screen widgets.
+
+🌍 MULTI-LANGUAGE & MULTI-CURRENCY
+Supported languages: English, Hindi, Spanish, French, German, Portuguese. Supported currencies: USD, EUR, GBP, INR, JPY, AUD, CAD, CNY.
+
+📄 EXPORT & SHARE
+Export your transactions as PDF, CSV, or Excel. Print reports directly from the app.
+
+🔐 SECURE & PRIVATE
+Firebase Authentication with email/password and Google Sign-In. All data stored securely in Firebase Firestore. Encrypted local storage for sensitive data.
+
+SUBSCRIPTION TIERS:
+- Free: Core features with limited AI interactions (5/day)
+- Premium: AI-powered insights, higher limits (20/day), advanced analytics
+- Pro: Unlimited AI with your own Gemini API key
+
+Take the first step toward financial freedom. Download Advanced Money Tracker today!
+
+=== CATEGORY ===
+Finance → Personal Finance
+
+=== TAGS ===
+money tracker, expense manager, budget planner, AI finance, savings goals, loan tracker, personal finance, bill reminder, expense split, financial coach
+
+=== SUPPORT INFORMATION ===
+Email: support@moneytracker.app
+Website: https://advancedmoneytracker.com
+Privacy Policy: https://advancedmoneytracker.com/privacy
+
+=== APP PERMISSIONS SUMMARY ===
+INTERNET — Firebase sync
+RECORD_AUDIO — Voice input for transactions
+CAMERA — Receipt scanning
+POST_NOTIFICATIONS — Budget alerts & reminders
+SCHEDULE_EXACT_ALARM — Smart payment reminders
+
+=== ANDROID REQUIREMENTS ===
+Min SDK: 24 (Android 7.0)
+Target SDK: 36
+Package: com.advancedmoneytracker.advanced_money_tracker
+Version: 3.0.0 (code: 1)
