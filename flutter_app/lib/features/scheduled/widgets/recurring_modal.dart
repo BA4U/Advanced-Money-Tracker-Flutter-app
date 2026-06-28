@@ -12,6 +12,28 @@ import '../../transactions/providers/category_provider.dart';
 import '../models/recurring_transaction.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+final _userCurrencyProvider = FutureProvider<String>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return 'INR';
+  final firestore = ref.read(firestoreServiceProvider);
+  final doc = await firestore.userDoc(user.uid).get();
+  return doc.data()?['currency'] as String? ?? 'INR';
+});
+
+IconData _currencyIcon(String code) {
+  switch (code.toUpperCase()) {
+    case 'INR': return PhosphorIcons.currencyInr();
+    case 'EUR': return PhosphorIcons.currencyEur();
+    case 'GBP': return PhosphorIcons.currencyGbp();
+    case 'JPY':
+    case 'CNY': return PhosphorIcons.currencyJpy();
+    case 'KRW': return PhosphorIcons.currencyKrw();
+    case 'RUB': return PhosphorIcons.currencyRub();
+    case 'BTC': return PhosphorIcons.currencyBtc();
+    default: return PhosphorIcons.currencyDollar();
+  }
+}
+
 class RecurringModal extends ConsumerStatefulWidget {
   final RecurringTransaction? item;
   const RecurringModal({super.key, this.item});
@@ -169,6 +191,8 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
             _category = scheduledCategories.first;
           }
 
+          final currencyAsync = ref.watch(_userCurrencyProvider);
+
           return SingleChildScrollView(
             child: Form(
               key: _formKey,
@@ -215,7 +239,11 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     decoration: InputDecoration(
                       labelText: 'Amount',
                       counterText: "",
-                      prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                      prefixIcon: currencyAsync.when(
+                        data: (c) => Icon(_currencyIcon(c), color: AppColors.primaryColor),
+                        loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                        error: (_, __) => Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                      ),
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) return 'Required';
@@ -258,8 +286,8 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     onTap: () async {
                       final date = await showDatePicker(
                         context: context,
-                        initialDate: _startDate,
-                        firstDate: DateTime.now(),
+                        initialDate: _startDate.isBefore(DateTime.now()) ? DateTime.now() : _startDate,
+                        firstDate: DateTime(2020),
                         lastDate: DateTime(2100),
                       );
                       if (date != null) setState(() => _startDate = date);

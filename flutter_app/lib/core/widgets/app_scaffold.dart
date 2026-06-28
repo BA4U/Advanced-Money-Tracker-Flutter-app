@@ -265,38 +265,18 @@ class _Sidebar extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: isDrawer ? screenWidth * 0.45 : 180,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                Image.asset(
+                  'assets/images/logo_horizontal.png',
+                  height: 37,
+                  width: isDrawer ? screenWidth * 0.38 : 170,
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => Row(
                     children: [
-                      const Text(
-                        'ADVANCED',
-                        style: TextStyle(
-                          fontSize: 34,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.primaryColor,
-                          letterSpacing: -1.5,
-                          height: 1.0,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      SizedBox(
-                        width: 148, // Matches the width of "ADVANCED" at this size/spacing
-                        child: FittedBox(
-                          fit: BoxFit.fitWidth,
-                          child: Text(
-                            'MONEY TRACKER',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.textMain.withOpacity(0.8),
-                              letterSpacing: 1.0,
-                              height: 1.0,
-                            ),
-                          ),
-                        ),
-                      ),
+                      Icon(PhosphorIcons.coin(), color: AppColors.primaryColor, size: 36),
+                      const SizedBox(width: 10),
+                      const Text('Money Tracker',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
                     ],
                   ),
                 ),
