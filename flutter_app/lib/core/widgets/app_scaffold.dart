@@ -273,7 +273,7 @@ class _Sidebar extends ConsumerWidget {
                   fit: BoxFit.contain,
                   errorBuilder: (context, error, stackTrace) => Row(
                     children: [
-                      Icon(PhosphorIcons.coin(), color: AppColors.primaryColor, size: 36),
+                      Image.asset('assets/images/app_icon_source.png', height: 40, width: 40),
                       const SizedBox(width: 10),
                       const Text('Money Tracker',
                         style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
