@@ -152,8 +152,8 @@ class _RecurringCard extends ConsumerWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: isDue ? AppColors.warning.withOpacity(0.5) : AppColors.border.withOpacity(0.3),
-                width: isDue ? 2 : 1,
+                color: AppColors.border.withOpacity(0.3),
+                width: 1,
               ),
             ),
             child: Column(
