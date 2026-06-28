@@ -26,6 +26,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _loading = false;
   bool _passwordVisible = false;
   bool _confirmVisible = false;
+  bool _termsAccepted = false;
 
   @override
   void dispose() {
@@ -37,6 +38,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   Future<void> _signup() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_termsAccepted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please accept the Terms of Service and Privacy Policy'), backgroundColor: AppColors.danger),
+      );
+      return;
+    }
     setState(() => _loading = true);
     try {
       final result = await ref.read(authServiceProvider).signUpWithEmail(
@@ -135,36 +142,50 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       obscureText: !_confirmVisible,
                       validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
-                    const SizedBox(height: 12),
-                    Text.rich(
-                      TextSpan(
-                        text: 'By signing up, you agree to our ',
-                        style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
-                        children: [
-                          TextSpan(
-                            text: 'Terms of Service',
-                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        SizedBox(
+                          height: 24, width: 24,
+                          child: Checkbox(
+                            value: _termsAccepted,
+                            onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+                            activeColor: AppColors.primaryColor,
+                            side: const BorderSide(color: AppColors.textMuted),
                           ),
-                          const TextSpan(text: ' and '),
-                          TextSpan(
-                            text: 'Privacy Policy',
-                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                        ),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              text: 'I agree to the ',
+                              style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                              children: [
+                                TextSpan(
+                                  text: 'Terms of Service',
+                                  style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                                  recognizer: TapGestureRecognizer()
+                                    ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                                ),
+                                const TextSpan(text: ' and '),
+                                TextSpan(
+                                  text: 'Privacy Policy',
+                                  style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
+                                  recognizer: TapGestureRecognizer()
+                                    ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                                ),
+                                const TextSpan(text: '.'),
+                              ],
+                            ),
                           ),
-                          const TextSpan(text: '.'),
-                        ],
-                      ),
-                      textAlign: TextAlign.center,
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: _loading ? null : _signup,
+                        onPressed: (_loading || !_termsAccepted) ? null : _signup,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primaryColor,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

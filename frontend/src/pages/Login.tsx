@@ -3,12 +3,15 @@ import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../lib/firebase';
 import './Auth.css';
 
 export function Login() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
+    const [resetSent, setResetSent] = useState(false);
     const { signIn, signInWithGoogle } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -112,6 +115,30 @@ export function Login() {
                         />
                     </div>
 
+                    <div className="forgot-row">
+                        <button
+                            type="button"
+                            className="forgot-link"
+                            onClick={async () => {
+                                if (!email) {
+                                    setError('Enter your email first');
+                                    return;
+                                }
+                                try {
+                                    await sendPasswordResetEmail(auth, email);
+                                    setResetSent(true);
+                                    setError('');
+                                } catch (err: unknown) {
+                                    const e = err as { message?: string };
+                                    setError(e.message || 'Failed to send reset email');
+                                }
+                            }}
+                        >
+                            Forgot Password?
+                        </button>
+                        {resetSent && <span className="reset-success">Reset email sent!</span>}
+                    </div>
+
                     <Button type="submit" variant="primary" className="w-full">
                         Log In
                     </Button>
@@ -122,6 +149,13 @@ export function Login() {
                 <Button onClick={handleGoogle} variant="secondary" className="w-full">
                     Sign in with Google
                 </Button>
+
+                <p className="legal-notice" style={{ marginTop: '1rem' }}>
+                    By logging in, you agree to our{' '}
+                    <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+                    {' '}and{' '}
+                    <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+                </p>
 
                 <p className="auth-footer">
                     Don't have an account? <Link to="/signup">Sign Up</Link>
