@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send, Bot, User, Mic, Square, Volume2, VolumeX, Sparkles, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Send, Bot, User, Mic, Square, Volume2, VolumeX, ThumbsUp, ThumbsDown } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import './AICoach.css';
 import { getFinancialAdvice } from '../services/gemini';
