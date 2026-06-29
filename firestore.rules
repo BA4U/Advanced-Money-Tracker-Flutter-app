@@ -78,14 +78,19 @@ service cloud.firestore {
       // 2. Joining users can ONLY add their own entry to the members map.
       allow update: if isSignedIn() && (
         isWSAdmin(workspaceId) ||
+        // SECURE JOIN: user adds themselves to members via valid pending invite
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
          request.resource.data.members[request.auth.uid] != null &&
          (resource.data.members == null || resource.data.members[request.auth.uid] == null) &&
-         // SECURE JOIN: Validate that the inviteId used actually exists and matches user email
          exists(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)) &&
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.status == 'pending' &&
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.email.lower() == request.auth.token.email.lower()
-        )
+        ) ||
+        // LEAVE: existing member removes themselves from members map
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+         resource.data.members != null &&
+         resource.data.members[request.auth.uid] != null &&
+         request.resource.data.members[request.auth.uid] == null)
       );
 
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;

@@ -396,31 +396,41 @@ async function sendFCMNotification(userId, notification) {
 /**
  * BROADCAST — Send a notification to every user of the app.
  * 
- * How to use:
- *   1. Deploy: firebase deploy --only functions
- *   2. Call from your Flutter app or via curl:
- *      
- *      firebase functions:call sendBroadcast --data '{"title":"Thank You!","body":"Hey everyone..."}'
- *      
- *      OR if you need an HTTP endpoint instead:
- *      Visit: https://us-central1-advanced-money-tracker.cloudfunctions.net/sendBroadcastHttp?secret=YOUR_SECRET&title=...&body=...
- *
- * You can also skip all this and use Firebase Console directly:
- *   Firebase Console > Engage > Cloud Messaging > Create campaign > Send to "All users"
+ * Uses TWO delivery mechanisms:
+ *   1. pending_push (Firestore) — reliable, works for all users even without FCM tokens.
+ *      The app listens to users/{uid}/pending_push and shows local notifications.
+ *   2. FCM (push notification) — for background delivery when app is closed.
+ *      Stale/invalid FCM tokens are cleaned up automatically.
  */
-exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
-
-  const { title, body, data } = request.data;
-  if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
-
+async function sendToAllUsers(title, body, data) {
   const usersSnapshot = await db.collection('users').get();
-  let sent = 0, failed = 0, reached = 0;
+  let fcmSent = 0, fcmFailed = 0, fcmReached = 0, cleaned = 0;
+  let pushDelivered = 0;
 
   for (const userDoc of usersSnapshot.docs) {
-    const tokens = userDoc.data()?.fcmTokens || [];
+    const userData = userDoc.data() || {};
+    const userId = userDoc.id;
+
+    // Method 1: Write to pending_push (Firestore-based, most reliable)
+    // The app's pending_push listener picks this up and shows a local notification.
+    try {
+      await userDoc.ref.collection('pending_push').add({
+        title,
+        body,
+        payload: JSON.stringify(data || { type: 'broadcast' }),
+        data: data || { type: 'broadcast' },
+        expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)), // 7 days
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      pushDelivered++;
+    } catch (err) {
+      console.error(`[Broadcast] pending_push error for user ${userId}:`, err.message);
+    }
+
+    // Method 2: FCM (push notification for background delivery)
+    const tokens = userData.fcmTokens || [];
     if (tokens.length === 0) continue;
-    reached++;
+    fcmReached++;
 
     try {
       const response = await admin.messaging().sendEachForMulticast({
@@ -428,53 +438,80 @@ exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
         data: data || {},
         tokens,
       });
-      sent += response.successCount;
-      failed += response.failureCount;
+
+      fcmSent += response.successCount;
+      fcmFailed += response.failureCount;
+
+      // Clean up invalid tokens
+      const invalidTokens = [];
+      for (let i = 0; i < (response.responses || []).length; i++) {
+        const resp = response.responses[i];
+        const errCode = resp.error?.code;
+        if (errCode === 'messaging/invalid-registration-token' ||
+            errCode === 'messaging/registration-token-not-registered' ||
+            errCode === 'messaging/unregistered') {
+          invalidTokens.push(tokens[i]);
+          cleaned++;
+        }
+      }
+
+      if (invalidTokens.length > 0) {
+        await userDoc.ref.update({
+          fcmTokens: admin.firestore.FieldValue.arrayRemove(...invalidTokens)
+        });
+        console.log(`[Broadcast] Cleaned ${invalidTokens.length} stale FCM tokens for user ${userId}`);
+      }
     } catch (err) {
-      failed += tokens.length;
-      console.error(`[Broadcast] Error for user ${userDoc.id}:`, err);
+      fcmFailed += tokens.length;
+      console.error(`[Broadcast] FCM error for user ${userId}:`, err.message);
     }
   }
 
-  console.log(`[Broadcast] Complete. Reached ${reached} users, ${sent} devices, ${failed} failures.`);
-  return { success: true, usersReached: reached, devicesSent: sent, failures: failed };
+  return {
+    totalUsers: usersSnapshot.docs.length,
+    pushDelivered,
+    fcmReached,
+    fcmSent,
+    fcmFailed,
+    cleaned
+  };
+}
+
+/**
+ * Callable version — requires Firebase Auth.
+ * Call from Firebase CLI:
+ *   firebase functions:call sendBroadcast --data '{"title":"...","body":"..."}'
+ */
+exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { title, body, data } = request.data;
+  if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
+
+  const result = await sendToAllUsers(title, body, data);
+  console.log(`[Broadcast] Complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push sent, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+  return { success: true, ...result };
 });
 
 /**
- * HTTP version — can be triggered by visiting a URL in your browser.
- * Protect with a secret token set in your Firebase environment.
+ * HTTP version — can be triggered via GET (query params) or POST (JSON body).
+ *   GET:  https://us-central1-advanced-money-tracker.cloudfunctions.net/sendBroadcastHttp?title=...&body=...
+ *   POST: curl -X POST -H "Content-Type: application/json" -d '{"title":"...","body":"..."}' <URL>
+ *
+ * Protect with a secret: firebase functions:config:set broadcast.secret="your-secret"
+ * Then add ?secret=your-secret or {"secret":"your-secret",...} to requests.
  */
 exports.sendBroadcastHttp = onRequest(async (req, res) => {
-  // Simple secret check — set via: firebase functions:config:set broadcast.secret="your-secret"
   const expectedSecret = process.env.BROADCAST_SECRET;
-  if (expectedSecret && req.query.secret !== expectedSecret) {
+  const providedSecret = req.query.secret || req.body?.secret;
+  if (expectedSecret && providedSecret !== expectedSecret) {
     return res.status(403).send('Forbidden: invalid secret');
   }
 
-  const title = req.query.title || 'Update from Anush';
-  const body = req.query.body || 'Thank you for using Advanced Money Tracker!';
-  const data = req.query.data ? JSON.parse(req.query.data) : { type: 'broadcast' };
+  const title = req.body?.title || req.query.title || 'Update from Anush';
+  const body = req.body?.body || req.query.body || 'Thank you for using Advanced Money Tracker!';
+  const data = req.body?.data || (req.query.data ? JSON.parse(req.query.data) : { type: 'broadcast' });
 
-  const usersSnapshot = await db.collection('users').get();
-  let sent = 0, failed = 0, reached = 0;
-
-  for (const userDoc of usersSnapshot.docs) {
-    const tokens = userDoc.data()?.fcmTokens || [];
-    if (tokens.length === 0) continue;
-    reached++;
-
-    try {
-      const response = await admin.messaging().sendEachForMulticast({
-        notification: { title, body },
-        data,
-        tokens,
-      });
-      sent += response.successCount;
-      failed += response.failureCount;
-    } catch (err) {
-      failed += tokens.length;
-    }
-  }
-
-  res.status(200).send(`Broadcast complete. ${reached} users reached, ${sent} devices notified, ${failed} failures.`);
+  const result = await sendToAllUsers(title, body, data);
+  res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
 });
