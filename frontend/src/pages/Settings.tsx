@@ -932,9 +932,9 @@ export function Settings() {
                                         try {
                                             await leaveWorkspace(activeWorkspace.id);
                                             showToast('Left workspace successfully', 'success');
-                                        } catch (error) {
-                                            const msg = error instanceof Error ? error.message : 'Something went wrong';
-                                            showToast(msg, 'error');
+                                        } catch (error: any) {
+                                            console.error('[LeaveWorkspace] Error:', error);
+                                            showToast(error?.message || error?.toString() || 'Something went wrong', 'error');
                                         }
                                     }}
                                 >
