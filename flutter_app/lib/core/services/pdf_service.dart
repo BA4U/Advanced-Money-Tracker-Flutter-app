@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -130,9 +129,9 @@ class ExportService {
               pw.SizedBox(height: 40),
               pw.Container(
                 padding: const pw.EdgeInsets.all(24),
-                decoration: pw.BoxDecoration(
+                decoration: const pw.BoxDecoration(
                   color: PdfColors.grey100,
-                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(12)),
+                  borderRadius: pw.BorderRadius.all(pw.Radius.circular(12)),
                 ),
                 child: pw.Column(
                   children: [

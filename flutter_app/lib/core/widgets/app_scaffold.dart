@@ -300,7 +300,7 @@ class _Sidebar extends ConsumerWidget {
                     isActive: isActive,
                     onTap: () {
                       if (isDrawer) Navigator.pop(context);
-                      if (route != null) context.go(route);
+                      context.go(route);
                     },
                   );
                 }),

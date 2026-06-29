@@ -48,6 +48,7 @@ export function Settings() {
         resendInvitation,
         cancelInvitation,
         removeMember,
+        leaveWorkspace,
         updateMemberRole
     } = useWorkspace();
     const [displayName, setDisplayName] = useState('');
@@ -911,6 +912,36 @@ export function Settings() {
                                     </div>
                                 </Card>
                             )}
+
+                        {activeWorkspace && activeWorkspace.ownerId !== user?.uid && (
+                            <Card className="settings-card" style={{ borderColor: '#EF4444', borderWidth: 1 }}>
+                                <div className="card-icon-header">
+                                    <div className="icon-circle" style={{ background: '#EF444420' }}><LogOut size={22} color="#EF4444" /></div>
+                                    <div><h2 style={{ color: '#EF4444' }}>Leave Workspace</h2></div>
+                                </div>
+                                <p className="section-description">
+                                    You will lose access to all data in this workspace. This cannot be undone.
+                                </p>
+                                <Button
+                                    variant="danger"
+                                    className="w-full mt-4"
+                                    onClick={async () => {
+                                        if (!activeWorkspace.id) return;
+                                        const ok = window.confirm('Are you sure you want to leave this workspace? You will lose access to all its data.');
+                                        if (!ok) return;
+                                        try {
+                                            await leaveWorkspace(activeWorkspace.id);
+                                            showToast('Left workspace successfully', 'success');
+                                        } catch (error) {
+                                            const msg = error instanceof Error ? error.message : 'Something went wrong';
+                                            showToast(msg, 'error');
+                                        }
+                                    }}
+                                >
+                                    <LogOut size={16} /> Leave Workspace
+                                </Button>
+                            </Card>
+                        )}
                     </div>
                 )}
 
