@@ -4,6 +4,7 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
+const functions = require("firebase-functions");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -528,7 +529,7 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
 // ─────────────────────────────────────────────
 
 async function sendSlackMessage(message) {
-  const webhookUrl = process.env.SLACK_WEBHOOK;
+  const webhookUrl = functions.config().slack?.webhook;
   if (!webhookUrl) {
     console.log('[Slack] No webhook URL configured — skipping notification');
     return;
