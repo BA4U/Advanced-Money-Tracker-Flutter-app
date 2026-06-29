@@ -262,18 +262,18 @@ class WorkspaceMenu extends ConsumerWidget {
                       ),
                       child: Icon(_getWorkspaceIcon(wsIcon), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
                     ),
-                    title: Row(
+                    title: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
+                    subtitle: Row(
                       children: [
-                        Flexible(child: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15))),
-                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(color: wsRoleColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
                           child: Text(wsRole, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: wsRoleColor, letterSpacing: 0.3)),
                         ),
+                        const SizedBox(width: 8),
+                        Text('${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
                       ],
                     ),
-                    subtitle: Text('${wsRole}  ·  ${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
                     trailing: isActive ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24) : null,
                   ),
                 );
