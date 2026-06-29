@@ -638,8 +638,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             await setDoc(doc(db, 'users', user.uid), { lastActiveWorkspace: user.uid }, { merge: true });
         }
 
-        // Reload
-        loadWorkspaces(user, setLoading);
+        // Update local state: remove workspace from lists and switch to personal if active
+        setWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
+        setInvitedWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
+        setPendingLegacyInvitedWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
+        if (activeWorkspaceId === workspaceId) {
+            setActiveWorkspaceId(user.uid);
+        }
     };
 
     const acceptWorkspaceInvitation = async (inviteReference: string): Promise<string> => {
