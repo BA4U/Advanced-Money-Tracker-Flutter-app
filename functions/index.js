@@ -4,7 +4,7 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
-const functions = require("firebase-functions");
+
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -529,7 +529,7 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
 // ─────────────────────────────────────────────
 
 async function sendSlackMessage(message) {
-  const webhookUrl = functions.config().slack?.webhook;
+  const webhookUrl = process.env.SLACK_WEBHOOK;
   if (!webhookUrl) {
     console.log('[Slack] No webhook URL configured — skipping notification');
     return;
@@ -666,3 +666,5 @@ exports.onAIFeedbackCreated = onDocumentCreated('ai_feedback/{docId}', async (ev
     }]
   });
 });
+
+
