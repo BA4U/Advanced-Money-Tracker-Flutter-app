@@ -122,19 +122,34 @@ export function Dashboard() {
         checkAndProcessRecurringTransactions(workspaceId).then(() => { });
 
         const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
-        const unsubGoals = subscribeToGoals(workspaceId, setGoals);
-        const unsubCategories = subscribeToCategories(workspaceId, setCategories);
-        const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, setCategoryTypes);
+        const unsubGoals = subscribeToGoals(workspaceId, (data) => {
+            setGoals(data);
+            loaded.goals = true;
+            allLoaded();
+        });
+        const unsubCategories = subscribeToCategories(workspaceId, (data) => {
+            setCategories(data);
+            loaded.cats = true;
+            allLoaded();
+        });
+        const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, (data) => {
+            setCategoryTypes(data);
+            loaded.types = true;
+            allLoaded();
+        });
 
-        let firstLoad = true;
+        const loaded = { txns: false, goals: false, cats: false, types: false };
+        const allLoaded = () => {
+            if (loaded.txns && loaded.goals && loaded.cats && loaded.types) {
+                setLoading(false);
+            }
+        };
+
         const unsubTxns = subscribeToTransactions(workspaceId, (txns: Transaction[]) => {
             setTransactions(txns);
-            const newBalance = calculateBalance(txns);
-            setBalance(newBalance);
-            if (firstLoad) {
-                setLoading(false);
-                firstLoad = false;
-            }
+            setBalance(calculateBalance(txns));
+            loaded.txns = true;
+            allLoaded();
         });
 
         return () => {

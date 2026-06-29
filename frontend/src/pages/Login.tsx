@@ -12,6 +12,7 @@ export function Login() {
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [resetSent, setResetSent] = useState(false);
+    const [agreeToTerms, setAgreeToTerms] = useState(true);
     const { signIn, signInWithGoogle } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
@@ -139,7 +140,21 @@ export function Login() {
                         {resetSent && <span className="reset-success">Reset email sent!</span>}
                     </div>
 
-                    <Button type="submit" variant="primary" className="w-full">
+                    <label className="terms-checkbox" style={{ marginTop: '0.5rem' }}>
+                        <input
+                            type="checkbox"
+                            checked={agreeToTerms}
+                            onChange={(e) => setAgreeToTerms(e.target.checked)}
+                        />
+                        <span>
+                            I agree to the{' '}
+                            <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+                            {' '}and{' '}
+                            <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+                        </span>
+                    </label>
+
+                    <Button type="submit" variant="primary" className="w-full" disabled={!agreeToTerms}>
                         Log In
                     </Button>
                 </form>
@@ -149,13 +164,6 @@ export function Login() {
                 <Button onClick={handleGoogle} variant="secondary" className="w-full">
                     Sign in with Google
                 </Button>
-
-                <p className="legal-notice" style={{ marginTop: '1rem' }}>
-                    By logging in, you agree to our{' '}
-                    <a href="https://www.advancedmoneytracker.com/terms/" target="_blank" rel="noopener noreferrer">Terms of Service</a>
-                    {' '}and{' '}
-                    <a href="https://www.advancedmoneytracker.com/privacy/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
-                </p>
 
                 <p className="auth-footer">
                     Don't have an account? <Link to="/signup">Sign Up</Link>
