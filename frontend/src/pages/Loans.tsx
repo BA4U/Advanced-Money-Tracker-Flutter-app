@@ -73,15 +73,35 @@ export function Loans() {
 
         const workspaceId = activeWorkspace?.id || user.uid;
 
+        const loaded = { loans: false, txns: false, recurring: false, goals: false };
+        const allLoaded = () => {
+            if (loaded.loans && loaded.txns && loaded.recurring && loaded.goals) {
+                setLoading(false);
+            }
+        };
+
         const unsubLoans = subscribeToLoans(workspaceId, (data) => {
             setLoans(data);
-            setLoading(false);
+            loaded.loans = true;
+            allLoaded();
         });
 
-        const unsubTxns = subscribeToTransactions(workspaceId, setTransactions);
-        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, setRecurring);
-        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile); // User specific
-        const unsubGoals = subscribeToGoals(workspaceId, setGoals);
+        const unsubTxns = subscribeToTransactions(workspaceId, (data) => {
+            setTransactions(data);
+            loaded.txns = true;
+            allLoaded();
+        });
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, (data) => {
+            setRecurring(data);
+            loaded.recurring = true;
+            allLoaded();
+        });
+        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
+        const unsubGoals = subscribeToGoals(workspaceId, (data) => {
+            setGoals(data);
+            loaded.goals = true;
+            allLoaded();
+        });
 
         return () => {
             unsubLoans();

@@ -27,6 +27,24 @@ IconData _getWorkspaceIcon(String iconName) {
   }
 }
 
+String _getUserRoleName(Workspace ws, String? userId) {
+  if (ws.isPersonal || ws.ownerId == userId) return 'Owner';
+  final member = ws.members[userId];
+  if (member == null) return 'Viewer';
+  final r = member.role;
+  return r[0].toUpperCase() + r.substring(1);
+}
+
+Color _roleColor(String role) {
+  switch (role.toLowerCase()) {
+    case 'owner': return const Color(0xFFFFD700);
+    case 'admin': return AppColors.primaryColor;
+    case 'editor': return AppColors.success;
+    case 'viewer': return AppColors.textMuted;
+    default: return AppColors.textMuted;
+  }
+}
+
 class WorkspaceSwitcher extends ConsumerWidget {
   const WorkspaceSwitcher({super.key});
 
@@ -80,6 +98,8 @@ class WorkspaceSwitcher extends ConsumerWidget {
 
     final isPersonal = activeWorkspace.id == user?.uid;
     final wsIcon = activeWorkspace.icon ?? (isPersonal ? 'user' : 'buildings');
+    final userRole = _getUserRoleName(activeWorkspace, user?.uid);
+    final roleColor = _roleColor(userRole);
 
     return InkWell(
       onTap: () => _showWorkspaceMenu(context, ref),
@@ -99,11 +119,23 @@ class WorkspaceSwitcher extends ConsumerWidget {
               child: Icon(_getWorkspaceIcon(wsIcon), size: 14, color: AppColors.primaryColor),
             ),
             const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                activeWorkspace.name,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
-                overflow: TextOverflow.ellipsis,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    activeWorkspace.name,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    userRole,
+                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: roleColor, letterSpacing: 0.5),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: 8),
@@ -207,6 +239,9 @@ class WorkspaceMenu extends ConsumerWidget {
                 final isPersonal = ws.id == user?.uid;
                 final wsIcon = ws.icon ?? (isPersonal ? 'user' : 'buildings');
 
+                final wsRole = _getUserRoleName(ws, user?.uid);
+                final wsRoleColor = _roleColor(wsRole);
+
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
@@ -227,8 +262,18 @@ class WorkspaceMenu extends ConsumerWidget {
                       ),
                       child: Icon(_getWorkspaceIcon(wsIcon), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
                     ),
-                    title: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
-                    subtitle: Text('${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                    title: Row(
+                      children: [
+                        Flexible(child: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15))),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: wsRoleColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                          child: Text(wsRole, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: wsRoleColor, letterSpacing: 0.3)),
+                        ),
+                      ],
+                    ),
+                    subtitle: Text('${wsRole}  ·  ${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
                     trailing: isActive ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24) : null,
                   ),
                 );

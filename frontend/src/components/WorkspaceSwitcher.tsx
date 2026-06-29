@@ -18,12 +18,9 @@ export function WorkspaceSwitcher() {
 
     if (loading) {
         return (
-            <div className="workspace-switcher workspace-toggle--skeleton">
-                <div className="workspace-toggle">
-                    <div className="workspace-skeleton-icon" />
-                    <div className="workspace-skeleton-text" />
-                    <ChevronDown size={14} className="workspace-chevron" />
-                </div>
+            <div className="workspace-switcher" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 12, background: 'var(--color-bg-elevated)' }}>
+                <img src="/logo.png" alt="AMT Logo" style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0 }} />
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text-muted)' }}>Loading workspace...</span>
             </div>
         );
     }
