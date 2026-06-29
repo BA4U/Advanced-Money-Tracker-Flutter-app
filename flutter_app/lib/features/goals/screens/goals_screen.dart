@@ -74,7 +74,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
 
           final goals = [...rawGoals];
           if (sortMode == GoalSort.date) {
-            goals.sort((a, b) => (a.targetDate ?? 0).compareTo(b.targetDate ?? 0));
+            goals.sort((a, b) => a.targetDate.compareTo(b.targetDate));
           } else if (sortMode == GoalSort.targetAmount) {
             goals.sort((a, b) => b.targetAmount.compareTo(a.targetAmount));
           } else if (sortMode == GoalSort.savedAmount) {
