@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' as cf;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -10,7 +11,7 @@ import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../transactions/models/transaction.dart';
+import '../../transactions/models/transaction.dart' as model;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -85,43 +86,41 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   final catTypes = ref.read(categoryTypesProvider).valueOrNull ?? [];
-  String _resolveCatKey(Transaction tx) {
+  String _resolveCatKey(model.Transaction tx) {
     if (tx.categoryId != null) return tx.categoryId!;
     final match = catTypes.where((c) => c.name == tx.category).firstOrNull;
     return match?.id ?? tx.category;
   }
   final filter = ref.watch(reportsFilterProvider);
-  
-  final snapshot = await firestore.transactions
-      .where('userId', isEqualTo: activeWorkspaceId)
-      .get();
+  final currentTime = DateTime.now();
+  int startTimeMs = 0;
 
-  var transactions = snapshot.docs
-      .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
-  
-  final now = DateTime.now();
-
-  DateTime? startDate;
-  DateTime? endDate;
+  // OPTIMIZATION: Only fetch what's needed for the filter
   if (filter.timeRange == 'This Week') {
-    startDate = now.subtract(Duration(days: now.weekday % 7));
+    final startOfWeek = currentTime.subtract(Duration(days: currentTime.weekday - 1));
+    startTimeMs = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
   } else if (filter.timeRange == 'This Month') {
-    startDate = DateTime(now.year, now.month, 1);
+    startTimeMs = DateTime(currentTime.year, currentTime.month, 1).millisecondsSinceEpoch;
   } else if (filter.timeRange == 'This Year') {
-    startDate = DateTime(now.year, 1, 1);
+    startTimeMs = DateTime(currentTime.year, 1, 1).millisecondsSinceEpoch;
   } else if (filter.timeRange == 'Custom' && filter.customRange != null) {
-    startDate = filter.customRange!.start;
-    endDate = filter.customRange!.end.add(const Duration(days: 1)); 
+    startTimeMs = filter.customRange!.start.millisecondsSinceEpoch;
   }
 
-  if (startDate != null) {
-    final startMs = startDate.millisecondsSinceEpoch;
-    transactions = transactions.where((t) => t.date >= startMs).toList();
-    if (endDate != null) {
-      final endMs = endDate.millisecondsSinceEpoch;
-      transactions = transactions.where((t) => t.date < endMs).toList();
-    }
+  cf.Query query = firestore.transactions.where('userId', isEqualTo: activeWorkspaceId);
+  if (startTimeMs > 0) {
+    query = query.where('date', isGreaterThanOrEqualTo: startTimeMs);
+  }
+
+  final snapshot = await query.get();
+
+  var transactions = snapshot.docs
+      .map((doc) => model.Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+      .toList();
+  
+  if (filter.timeRange == 'Custom' && filter.customRange != null) {
+    final endMs = filter.customRange!.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
+    transactions = transactions.where((t) => t.date < endMs).toList();
   }
 
   if (filter.txType != 'All Transactions') {
@@ -160,7 +159,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
 
   final dailyData = <String, double>{};
   final dailyIncome = <String, double>{};
-  final dailyTxns = <String, List<Transaction>>{};
+  final dailyTxns = <String, List<model.Transaction>>{};
 
   for (final tx in transactions) {
     final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
@@ -199,14 +198,14 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
 class ReportsData {
   final double totalIncome;
   final double totalExpense;
-  final List<Transaction> transactions;
+  final List<model.Transaction> transactions;
   final Map<String, double> monthlyData;
   final Map<String, double> monthlyIncome;
   final Map<String, double> categoryData;
   final Map<String, double> dailyData;
   final Map<String, double> dailyIncome;
   final Map<String, Map<String, double>> monthlyCategoryMap;
-  final Map<String, List<Transaction>> dailyTxns;
+  final Map<String, List<model.Transaction>> dailyTxns;
   final Map<String, String> categoryLabels;
 
   ReportsData({
@@ -625,7 +624,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
             onPressed: () async {
               try {
                 final currentFilter = ref.read(reportsFilterProvider);
-                final List<Transaction> filtered = _filterTransactions();
+                final List<model.Transaction> exportFiltered = _filterTransactions();
                 final profileInfo = _includeProfile ? {
                   'name': user?.displayName ?? 'Anonymous',
                   'email': user?.email ?? 'N/A',
@@ -638,7 +637,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
 
                 if (_format == 'PDF') {
                   await exportService.generateTransactionsReport(
-                    filtered, 
+                    exportFiltered, 
                     reportTitle,
                     profileInfo: profileInfo,
                     categoryTypes: categoryTypes ?? [],
@@ -646,9 +645,9 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
                     loans: _includeLoans ? (loansAsync.valueOrNull ?? []) : null,
                   );
                 } else if (_format == 'Excel') {
-                  await exportService.exportToExcel(filtered);
+                  await exportService.exportToExcel(exportFiltered);
                 } else {
-                  await exportService.exportToCsv(filtered);
+                  await exportService.exportToCsv(exportFiltered);
                 }
                 if (mounted) Navigator.pop(context);
               } catch (e) {
@@ -726,7 +725,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
     );
   }
 
-  List<Transaction> _filterTransactions() {
+  List<model.Transaction> _filterTransactions() {
     final now = DateTime.now();
     DateTime threshold;
     DateTime? endThreshold;
@@ -1085,7 +1084,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
     _showTxModal(DateFormat('MMMM yyyy').format(DateTime.parse('$monthKey-01')), txns);
   }
 
-  void _showTxModal(String title, List<Transaction> txns) {
+  void _showTxModal(String title, List<model.Transaction> txns) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1233,7 +1232,7 @@ class _CalendarReport extends StatelessWidget {
     );
   }
 
-  void _showDayBreakdown(BuildContext context, DateTime day, List<Transaction> txns) {
+  void _showDayBreakdown(BuildContext context, DateTime day, List<model.Transaction> txns) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1311,7 +1310,7 @@ class _ChartPoint {
 }
 
 class _TransactionItem extends StatelessWidget {
-  final Transaction tx;
+  final model.Transaction tx;
   const _TransactionItem({required this.tx});
 
   @override
