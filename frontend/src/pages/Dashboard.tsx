@@ -1,11 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
     TrendingUp,
     TrendingDown,
     Sparkles,
-    Wallet,
     ArrowUpRight,
     ArrowDownRight,
     PiggyBank,
@@ -38,7 +37,7 @@ import {
     getRecurringTransactions
 } from '../services/automation';
 import { subscribeToGoals } from '../services/goals';
-import { getDailyInsight } from '../services/gemini';
+
 
 import type { Transaction, UserProfile, RecurringTransaction, Goal, Category, CategoryTypeConfig } from '../types';
 import clsx from 'clsx';
@@ -46,7 +45,8 @@ import './Dashboard.css';
 import '../components/PieChart.css';
 
 export function Dashboard() {
-    const { t } = useTranslation();
+    const { t: _t } = useTranslation();
+    void _t;
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
     const navigate = useNavigate();
@@ -59,13 +59,11 @@ export function Dashboard() {
     const [timeRange, setTimeRange] = useState<'week' | 'month' | 'all'>('month');
     const [recurringRules, setRecurringRules] = useState<RecurringTransaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
-    const [categories, setCategories] = useState<Category[]>([]);
+    const [, setCategories] = useState<Category[]>([]);
     const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
-    const [projection, setProjection] = useState<{ projectedBalance: number; projectedSavings: number; daysRemaining: number } | null>(null);
-    const [dailyInsight, setDailyInsight] = useState<{ title: string; message: string; type: string } | null>(null);
+    const [, setProjection] = useState<{ projectedBalance: number; projectedSavings: number; daysRemaining: number } | null>(null);
     const [loading, setLoading] = useState(true);
     const [alertMessage, setAlertMessage] = useState<{ title: string; message: string; variant?: string } | null>(null);
-    const insightFetchedRef = useRef(false);
 
     // ── Month-filtered values for summary cards ──
     const now = new Date();
@@ -167,16 +165,6 @@ export function Dashboard() {
             setProjection(proj);
         }
     }, [transactions, recurringRules, balance.total]);
-
-    useEffect(() => {
-        if (user && !loading && !insightFetchedRef.current) {
-            insightFetchedRef.current = true;
-            getDailyInsight(activeWorkspace?.id || user.uid, transactions, balance, goals, recurringRules, [], userProfile?.currency || 'en')
-                .then(insight => {
-                    if (insight) setDailyInsight(insight);
-                });
-        }
-    }, [user, loading, transactions, balance, goals, recurringRules, activeWorkspace?.id, userProfile]);
 
     const recentTransactions = transactions.slice(0, 5);
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
@@ -343,15 +331,7 @@ export function Dashboard() {
                             <h3 className="gold-text"><Sparkles size={16} /> AI Coach Insight</h3>
                         </div>
                         <div className="ai-insight-content">
-                            {dailyInsight ? (
-                                <>
-                                    <h4 className="ai-insight-title">{dailyInsight.title}</h4>
-                                    <p>{dailyInsight.message}</p>
-                                    <span className={clsx('ai-insight-badge', dailyInsight.type)}>{dailyInsight.type}</span>
-                                </>
-                            ) : (
-                                <p className="text-muted">Analyzing your finances to generate personalized insights...</p>
-                            )}
+                            <p className="text-muted">Get personalized financial insights from your AI Coach</p>
                         </div>
                         <div className="ai-insight-footer">Ask the Coach →</div>
                     </Card>
@@ -401,7 +381,7 @@ export function Dashboard() {
     );
 }
 
-function TransactionItem({ icon, name, categoryType, date, amount, type, currencySymbol }: {
+function TransactionItem({ icon, name, date, amount, type, currencySymbol }: {
     icon: string;
     name: string;
     categoryType?: string;

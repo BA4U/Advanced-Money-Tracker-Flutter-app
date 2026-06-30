@@ -41,7 +41,7 @@ export function Signup() {
     const navigate = useNavigate();
     const location = useLocation();
 
-    const from = (location.state as any)?.from?.pathname + (location.state as any)?.from?.search || '/';
+    void (location.state as any)?.from; // preserve redirect intent
 
     const emailError = useMemo(() => {
         if (!touched.email) return '';

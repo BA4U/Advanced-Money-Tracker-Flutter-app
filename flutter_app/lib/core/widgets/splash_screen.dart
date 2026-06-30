@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../theme/colors.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -65,21 +64,22 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          width: 180,
-                          height: 180,
+                          width: 220,
+                          height: 100,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(32),
                           ),
                           child: Image.asset(
                             'assets/images/logo_horizontal.png',
                             fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) => Container(
-                              padding: const EdgeInsets.all(25),
-                              decoration: BoxDecoration(
-                                color: Colors.transparent,
-                                borderRadius: BorderRadius.circular(32),
-                              ),
-                              child: Image.asset('assets/images/app_icon_source.png'),
+                            errorBuilder: (context, error, stackTrace) => Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Image.asset('assets/images/app_icon_source.png', height: 80),
+                                const SizedBox(height: 12),
+                                const Text('Money Tracker', 
+                                  style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
+                              ],
                             ),
                           ),
                         ),

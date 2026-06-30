@@ -265,20 +265,25 @@ class _Sidebar extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Image.asset(
-                  'assets/images/logo_horizontal.png',
-                  height: 42,
-                  width: isDrawer ? screenWidth * 0.44 : 195,
-                  alignment: Alignment.centerLeft,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) => Row(
-                    children: [
-                      Image.asset('assets/images/app_icon_source.png', height: 40, width: 40),
-                      const SizedBox(width: 10),
-                      const Text('Money Tracker',
-                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                    ],
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/images/logo_horizontal.png',
+                      height: 42,
+                      width: isDrawer ? screenWidth * 0.44 : 195,
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => Row(
+                        children: [
+                          Image.asset('assets/images/app_icon_source.png', height: 40, width: 40),
+                          const SizedBox(width: 10),
+                          const Text('Money Tracker',
+                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 if (user != null) ...[
                   const SizedBox(height: 24),
@@ -300,7 +305,7 @@ class _Sidebar extends ConsumerWidget {
                     isActive: isActive,
                     onTap: () {
                       if (isDrawer) Navigator.pop(context);
-                      if (route != null) context.go(route);
+                      context.go(route);
                     },
                   );
                 }),

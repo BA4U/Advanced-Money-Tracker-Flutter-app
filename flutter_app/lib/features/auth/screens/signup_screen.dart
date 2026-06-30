@@ -84,20 +84,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Image.asset('assets/images/app_icon_source.png'),
+                    Image.asset(
+                      'assets/images/app_icon_source.png',
+                      height: 80,
+                      fit: BoxFit.contain,
                     ),
                     const SizedBox(height: 16),
                     const Text('Create Account',
                       style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                    const SizedBox(height: 8),
-                    const Text('Start your journey to financial freedom',
-                      style: TextStyle(color: AppColors.textMuted)),
                     const SizedBox(height: 48),
                     TextFormField(
                       controller: _emailController,
@@ -143,42 +137,50 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        SizedBox(
-                          height: 24, width: 24,
-                          child: Checkbox(
-                            value: _termsAccepted,
-                            onChanged: (v) => setState(() => _termsAccepted = v ?? false),
-                            activeColor: AppColors.primaryColor,
-                            side: const BorderSide(color: AppColors.textMuted),
-                          ),
-                        ),
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(
-                              text: 'I agree to the ',
-                              style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
-                              children: [
-                                TextSpan(
-                                  text: 'Terms of Service',
-                                  style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
-                                  recognizer: TapGestureRecognizer()
-                                    ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
-                                ),
-                                const TextSpan(text: ' and '),
-                                TextSpan(
-                                  text: 'Privacy Policy',
-                                  style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
-                                  recognizer: TapGestureRecognizer()
-                                    ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
-                                ),
-                                const TextSpan(text: '.'),
-                              ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.03),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withOpacity(0.05)),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            height: 24, width: 24,
+                            child: Checkbox(
+                              value: _termsAccepted,
+                              onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+                              activeColor: AppColors.primaryColor,
+                              side: const BorderSide(color: AppColors.textMuted),
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                text: 'I agree to the ',
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                children: [
+                                  TextSpan(
+                                    text: 'Terms of Service',
+                                    style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                    recognizer: TapGestureRecognizer()
+                                      ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                                  ),
+                                  const TextSpan(text: ' and '),
+                                  TextSpan(
+                                    text: 'Privacy Policy',
+                                    style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                    recognizer: TapGestureRecognizer()
+                                      ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 16),
                     SizedBox(

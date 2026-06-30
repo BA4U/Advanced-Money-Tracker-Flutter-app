@@ -89,7 +89,7 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
       // Precache images for a smoother experience
       if (mounted) {
         precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
-        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
+        precacheImage(const AssetImage('assets/images/app_icon_source.png'), context);
       }
     });
   }
