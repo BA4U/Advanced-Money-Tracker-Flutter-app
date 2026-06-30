@@ -84,17 +84,20 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(16),
+                    Image.asset(
+                      'assets/images/logo_horizontal.png',
+                      height: 54,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.asset('assets/images/app_icon_source.png', height: 64),
+                          const SizedBox(height: 16),
+                          const Text('Advanced Money Tracker',
+                            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                        ],
                       ),
-                      child: Image.asset('assets/images/app_icon_source.png'),
                     ),
-                    const SizedBox(height: 16),
-                    const Text('Create Account',
-                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                     const SizedBox(height: 8),
                     const Text('Start your journey to financial freedom',
                       style: TextStyle(color: AppColors.textMuted)),

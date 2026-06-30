@@ -93,7 +93,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       if (widget.transaction == null) {
         // In offline mode, Firestore.add returns a Future that only completes 
         // when the data is written to the SERVER. To avoid hanging, we don't 'await' it if offline.
-        final saveFuture = firestore.transactions.add(txn.toMap());
+        final saveFuture = firestore.addTransaction(txn, user.uid);
         if (isOffline) {
           _handleOfflineSave(context);
         } else {
@@ -136,14 +136,14 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
         );
       } else {
-        final updateFuture = ref.read(firestoreServiceProvider).transactions.doc(txn.id).update(txn.toMap());
+        final updateFuture = firestore.updateTransaction(widget.transaction!, txn, user.uid);
         if (isOffline) {
           _handleOfflineSave(context);
         } else {
           await updateFuture;
         }
         
-        await ref.read(firestoreServiceProvider).recordLog(
+        await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -411,11 +411,12 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       try {
         final user = ref.read(currentUserProvider);
         final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+        final firestore = ref.read(firestoreServiceProvider);
         
-        await ref.read(firestoreServiceProvider).transactions.doc(widget.transaction!.id).delete();
+        await firestore.deleteTransaction(widget.transaction!, user!.uid);
         
-        if (user != null && workspaceId != null) {
-          await ref.read(firestoreServiceProvider).recordLog(
+        if (workspaceId != null) {
+          await firestore.recordLog(
             workspaceId: workspaceId,
             userId: user.uid,
             userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
