@@ -87,8 +87,7 @@ service cloud.firestore {
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.email.lower() == request.auth.token.email.lower()
         ) ||
         // LEAVE: existing member removes themselves from members map
-        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
-         resource.data.members != null &&
+        (resource.data.members != null &&
          resource.data.members[request.auth.uid] != null &&
          request.resource.data.members[request.auth.uid] == null)
       );

@@ -33,8 +33,12 @@ final transactionsStreamProvider = StreamProvider.family<List<Transaction>, Stri
   final syncStatus = ref.watch(userSyncProvider);
   if (syncStatus.valueOrNull != true) return const Stream.empty();
 
+  // OPTIMIZATION: Only fetch last 90 days by default for dashboard
+  final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+
   return ref.read(firestoreServiceProvider).transactions
       .where('userId', isEqualTo: workspaceId)
+      .where('date', isGreaterThanOrEqualTo: ninetyDaysAgo)
       .snapshots()
       .map((snap) => snap.docs
           .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
@@ -64,20 +68,8 @@ final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, St
 });
 
 final netBalanceProvider = Provider.family<double, String>((ref, userId) {
-  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
-  final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
-  
-  if (!txAsync.hasValue) return 0.0;
-  
-  double total = 0;
-  for (final tx in txAsync.value!) {
-    if (tx.type == 'income') {
-      total += tx.amount;
-    } else {
-      total -= tx.amount;
-    }
-  }
-  return total;
+  final userAsync = ref.watch(userProfileStreamProvider(userId));
+  return (userAsync.valueOrNull?['totalBalance'] as num?)?.toDouble() ?? 0.0;
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
@@ -118,6 +110,7 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
+  final totalBalance = (userData['totalBalance'] as num?)?.toDouble() ?? 0.0;
   
   final now = DateTime.now();
   int startTimestamp = 0;
@@ -131,7 +124,6 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   
   double totalIncome = 0;
   double totalExpense = 0;
-  double totalBalance = 0;
   Map<String, double> categoryBreakdown = {};
 
   final sortedTx = [...transactions];
@@ -142,12 +134,6 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   }
 
   for (final tx in sortedTx) {
-    if (tx.type == 'income') {
-      totalBalance += tx.amount;
-    } else {
-      totalBalance -= tx.amount;
-    }
-
     if (range == TimeRange.all || tx.date >= startTimestamp) {
       if (tx.type == 'income') {
         totalIncome += tx.amount;

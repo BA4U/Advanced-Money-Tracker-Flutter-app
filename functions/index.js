@@ -5,6 +5,7 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
 
+
 admin.initializeApp();
 const db = admin.firestore();
 
@@ -515,3 +516,155 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
   const result = await sendToAllUsers(title, body, data);
   res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
 });
+
+// ─────────────────────────────────────────────
+// SLACK NOTIFICATIONS (Feedback, Errors, etc.)
+// ─────────────────────────────────────────────
+// Set up:
+//   1. Create a Slack workspace (free) at https://slack.com
+//   2. Go to https://api.slack.com/apps -> Create New App -> From scratch
+//   3. Enable "Incoming Webhooks" and create a webhook URL for your channel
+//   4. Deploy: firebase functions:config:set slack.webhook="https://hooks.slack.com/services/..."
+//   5. Deploy: firebase deploy --only functions
+// ─────────────────────────────────────────────
+
+async function sendSlackMessage(message) {
+  const webhookUrl = process.env.SLACK_WEBHOOK;
+  if (!webhookUrl) {
+    console.log('[Slack] No webhook URL configured — skipping notification');
+    return;
+  }
+  try {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+    });
+    if (!res.ok) {
+      console.error(`[Slack] Failed to send: ${res.status} ${await res.text()}`);
+    }
+  } catch (err) {
+    console.error('[Slack] Error sending notification:', err.message);
+  }
+}
+
+function formatTimestamp(ts) {
+  const d = ts?.toDate ? ts.toDate() : (ts ? new Date(ts) : new Date());
+  return d.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/**
+ * Notify on new user feedback
+ */
+exports.onFeedbackCreated = onDocumentCreated('user_feedback/{docId}', async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  // Resolve user info
+  let userInfo = 'Anonymous';
+  if (data.userId) {
+    try {
+      const userDoc = await db.collection('users').doc(data.userId).get();
+      if (userDoc.exists) {
+        const u = userDoc.data();
+        userInfo = u.displayName || u.email || u.username || data.userId;
+      }
+    } catch (_) {}
+  }
+
+  await sendSlackMessage({
+    text: `📝 *New Feedback Submitted*`,
+    attachments: [{
+      color: '#F59E0B',
+      fields: [
+        { title: 'From', value: userInfo, short: true },
+        { title: 'User ID', value: data.userId || 'N/A', short: true },
+        { title: 'Feedback', value: data.feedback || data.text || data.message || '(no text)', short: false },
+        { title: 'Submitted At', value: formatTimestamp(data.createdAt || data.timestamp), short: true },
+      ],
+      footer: 'Advanced Money Tracker',
+      ts: Math.floor(Date.now() / 1000),
+    }]
+  });
+});
+
+/**
+ * Notify on new error log
+ */
+exports.onErrorLogCreated = onDocumentCreated('error_logs/{docId}', async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  let userInfo = 'Anonymous';
+  if (data.userId) {
+    try {
+      const userDoc = await db.collection('users').doc(data.userId).get();
+      if (userDoc.exists) {
+        const u = userDoc.data();
+        userInfo = u.displayName || u.email || u.username || data.userId;
+      }
+    } catch (_) {}
+  }
+
+  const errorMsg = (data.message || data.error || data.errorMessage || '(no message)').substring(0, 500);
+  const stack = (data.stack || data.stackTrace || '').substring(0, 800);
+
+  await sendSlackMessage({
+    text: `🚨 *Error Reported*`,
+    attachments: [{
+      color: '#EF4444',
+      fields: [
+        { title: 'User', value: userInfo, short: true },
+        { title: 'User ID', value: data.userId || 'N/A', short: true },
+        { title: 'Error', value: `\`\`\`${errorMsg}\`\`\``, short: false },
+        ...(stack ? [{ title: 'Stack Trace (truncated)', value: `\`\`\`${stack}\`\`\``, short: false }] : []),
+        { title: 'Context', value: data.context || data.source || data.page || 'N/A', short: true },
+        { title: 'Platform', value: data.platform || data.app || 'N/A', short: true },
+        { title: 'Timestamp', value: formatTimestamp(data.createdAt || data.timestamp), short: true },
+      ],
+      footer: 'Advanced Money Tracker',
+      ts: Math.floor(Date.now() / 1000),
+    }]
+  });
+});
+
+/**
+ * Notify on new AI Coach feedback (thumbs up/down with optional comment)
+ */
+exports.onAIFeedbackCreated = onDocumentCreated('ai_feedback/{docId}', async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  let userInfo = 'Anonymous';
+  if (data.userId) {
+    try {
+      const userDoc = await db.collection('users').doc(data.userId).get();
+      if (userDoc.exists) {
+        const u = userDoc.data();
+        userInfo = u.displayName || u.email || u.username || data.userId;
+      }
+    } catch (_) {}
+  }
+
+  const sentiment = data.positive === true ? '👍 Positive' : data.positive === false ? '👎 Negative' : '❓ Unknown';
+  const comment = data.feedbackText || data.comment || data.feedback || '';
+
+  await sendSlackMessage({
+    text: `🤖 *AI Coach Feedback*`,
+    attachments: [{
+      color: data.positive === true ? '#10B981' : '#EF4444',
+      fields: [
+        { title: 'User', value: userInfo, short: true },
+        { title: 'Sentiment', value: sentiment, short: true },
+        { title: 'Model', value: data.model || 'N/A', short: true },
+        { title: 'Language', value: data.language || 'N/A', short: true },
+        ...(comment ? [{ title: 'Comment', value: comment, short: false }] : []),
+        { title: 'Timestamp', value: formatTimestamp(data.createdAt || data.timestamp), short: true },
+      ],
+      footer: 'Advanced Money Tracker | AI Coach',
+      ts: Math.floor(Date.now() / 1000),
+    }]
+  });
+});
+
+

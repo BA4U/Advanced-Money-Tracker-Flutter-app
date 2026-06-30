@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import { addDoc, arrayUnion, collection, doc, getDoc, getDocs, query, setDoc, where, writeBatch } from 'firebase/firestore';
+import { addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { createNotification } from '../services/notificationService';
@@ -14,6 +14,7 @@ interface WorkspaceContextType {
     updateWorkspace: (workspaceId: string, updates: Partial<Workspace>) => Promise<void>;
     addMember: (workspaceId: string, memberEmail: string, role: WorkspaceRole, permissions?: WorkspacePermissions) => Promise<WorkspaceInvite>;
     removeMember: (workspaceId: string, userId: string) => Promise<void>;
+    leaveWorkspace: (workspaceId: string) => Promise<void>;
     acceptWorkspaceInvitation: (inviteReference: string) => Promise<string>;
     isOwner: boolean;
     isEditor: boolean;
@@ -605,6 +606,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         await updateWorkspace(workspaceId, { members: remainingMembers });
     };
 
+    const leaveWorkspace = async (workspaceId: string) => {
+        if (!user) throw new Error('Must be logged in');
+        const allKnownWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingLegacyInvitedWorkspaces];
+        const workspace = allKnownWorkspaces.find(w => w.id === workspaceId);
+        if (!workspace) throw new Error('Workspace not found.');
+        if (workspace.ownerId === user.uid) throw new Error('Owner cannot leave workspace. Transfer ownership first.');
+
+        // Remove user's entry from workspace members using FieldValue.delete
+        await updateDoc(doc(db, 'workspaces', workspaceId), {
+            [`members.${user.uid}`]: deleteField(),
+        });
+
+        // Clean up user doc reference if present
+        try {
+            const userDocRef = doc(db, 'users', user.uid);
+            const userDocSnap = await getDoc(userDocRef);
+            if (userDocSnap.exists()) {
+                const userData = userDocSnap.data();
+                const accepted = userData.acceptedWorkspaceInvites || [];
+                if (accepted.includes(workspaceId)) {
+                    await updateDoc(userDocRef, {
+                        acceptedWorkspaceInvites: arrayRemove(workspaceId),
+                    });
+                }
+            }
+        } catch (_) {}
+
+        // If leaving active workspace, switch to personal
+        if (activeWorkspaceId === workspaceId) {
+            await setDoc(doc(db, 'users', user.uid), { lastActiveWorkspace: user.uid }, { merge: true });
+        }
+
+        // Update local state: remove workspace from lists and switch to personal if active
+        setWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
+        setInvitedWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
+        setPendingLegacyInvitedWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
+        if (activeWorkspaceId === workspaceId) {
+            setActiveWorkspaceId(user.uid);
+        }
+    };
+
     const acceptWorkspaceInvitation = async (inviteReference: string): Promise<string> => {
         if (!user) throw new Error('Must be logged in');
         const currentUserEmail = normalizeEmail(user.email);
@@ -874,6 +916,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             updateWorkspace,
             addMember,
             removeMember,
+            leaveWorkspace,
             acceptWorkspaceInvitation,
             isOwner,
             isEditor,
