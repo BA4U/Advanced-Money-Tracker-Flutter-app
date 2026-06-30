@@ -201,14 +201,20 @@ class _LoanCard extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(Formatters.compactCurrency(loan.remainingAmount),
-                          style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.danger, fontSize: 16)),
-                        Text('of ${Formatters.compactCurrency(loan.totalAmount)}',
-                          style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
-                      ],
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(Formatters.compactCurrency(loan.remainingAmount),
+                            style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.danger, fontSize: 16),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text('of ${Formatters.compactCurrency(loan.totalAmount)}',
+                            style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -224,12 +230,11 @@ class _LoanCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _LoanInfo(label: 'EMI', value: Formatters.compactCurrency(loan.emiAmount)),
-                    const Spacer(),
-                    _LoanInfo(label: 'Interest', value: '${loan.interestRate.toStringAsFixed(1)}%'),
-                    const Spacer(),
-                    _LoanInfo(label: 'Progress', value: '${(loan.progress * 100).toStringAsFixed(0)}%'),
+                    Expanded(child: _LoanInfo(label: 'EMI', value: Formatters.compactCurrency(loan.emiAmount))),
+                    Expanded(child: Center(child: _LoanInfo(label: 'Interest', value: '${loan.interestRate.toStringAsFixed(1)}%'))),
+                    Expanded(child: Align(alignment: Alignment.centerRight, child: _LoanInfo(label: 'Progress', value: '${(loan.progress * 100).toStringAsFixed(0)}%'))),
                   ],
                 ),
                 
@@ -270,14 +275,21 @@ class _LoanCard extends ConsumerWidget {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Row(
-                                        children: [
-                                          Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 16),
-                                          const SizedBox(width: 8),
-                                          const Text('If you miss this payment:', 
-                                            style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold)),
-                                        ],
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 16),
+                                            const SizedBox(width: 8),
+                                            const Flexible(
+                                              child: Text('If you miss this payment:', 
+                                                style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
+                                      const SizedBox(width: 8),
                                       Text('+${Formatters.compactCurrency(loan.singleMissedPaymentImpact)}',
                                         style: const TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.w900)),
                                     ],

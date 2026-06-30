@@ -193,10 +193,11 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(widget.loan == null ? 'Track New Loan' : 'Edit Loan',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                      Expanded(
+                        child: Text(widget.loan == null ? 'Track New Loan' : 'Edit Loan',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                      ),
                       IconButton(
                         icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
                         onPressed: () => Navigator.pop(context),
@@ -210,7 +211,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                     keyboardType: TextInputType.name,
                     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
                     decoration: InputDecoration(
-                      labelText: 'Loan Provider / Name',
+                      labelText: 'Loan Name',
                       hintText: 'e.g. HDFC Home Loan',
                       counterText: "",
                       prefixIcon: Icon(PhosphorIcons.bank(), color: AppColors.primaryColor),
