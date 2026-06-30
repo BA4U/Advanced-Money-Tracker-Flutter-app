@@ -128,19 +128,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Image.asset(
-                      'assets/images/logo_horizontal.png',
-                      height: 54,
+                      'assets/images/logo_square.png',
+                      height: 80,
                       fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Image.asset('assets/images/app_icon_source.png', height: 64),
-                          const SizedBox(height: 16),
-                          const Text('Advanced Money Tracker',
-                            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                        ],
-                      ),
                     ),
+                    const SizedBox(height: 16),
+                    const Text('Advanced Money Tracker',
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
                     const SizedBox(height: 8),
                     Text(context.l10n.tagline,
                       style: const TextStyle(color: AppColors.textMuted)),
