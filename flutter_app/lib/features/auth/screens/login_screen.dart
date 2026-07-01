@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +8,6 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/connectivity_service.dart';
-import '../../../core/constants/firebase_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
@@ -279,7 +277,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
                     TextButton(
-                      onPressed: () => context.push('/signup'),
+                      onPressed: () {
+                        final redirect = GoRouterState.of(context).uri.queryParameters['redirect'] ?? '';
+                        context.push('/signup?redirect=${Uri.encodeComponent(redirect)}');
+                      },
                       child: Text(context.l10n.noAccountSignUp,
                         style: const TextStyle(color: AppColors.primaryColor)),
                     ),

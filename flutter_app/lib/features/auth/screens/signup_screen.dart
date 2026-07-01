@@ -28,6 +28,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _confirmVisible = false;
   bool _termsAccepted = false;
 
+  /// Preserved redirect target after email verification
+  String? get _redirect => GoRouterState.of(context).uri.queryParameters['redirect'];
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -56,7 +59,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         await ref.read(authServiceProvider).sendVerificationEmail();
       }
       if (mounted) {
-        context.pushReplacement('/verify-email');
+        final redirect = _redirect;
+        context.pushReplacement(redirect != null && redirect.isNotEmpty
+            ? '/verify-email?redirect=${Uri.encodeComponent(redirect)}'
+            : '/verify-email');
       }
     } catch (e) {
       if (mounted) {
