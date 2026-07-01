@@ -13,13 +13,18 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
 
+import 'package:flutter_native_splash/flutter_native_splash.dart';
+
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 import 'core/widgets/splash_screen.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) {
+    FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+  }
 
   // --- GLOBAL CRASH PROTECTION ---
   FlutterError.onError = (details) {
@@ -74,11 +79,6 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 }
 
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
-  // PERF: on web the browser already shows a loading screen while the engine
-  // downloads, so the extra 1.5s branded splash only delays the app. Mobile
-  // keeps the splash animation.
-  bool _showSplash = !kIsWeb;
-
   @override
   void initState() {
     super.initState();
@@ -91,21 +91,16 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
         precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
         precacheImage(const AssetImage('assets/images/app_icon_source.png'), context);
       }
+
+      // Remove native splash once initialization is complete and UI is ready
+      if (!kIsWeb) {
+        FlutterNativeSplash.remove();
+      }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_showSplash) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        home: SplashScreen(onFinish: () {
-          setState(() => _showSplash = false);
-        }),
-      );
-    }
-
     final router = ref.watch(routerProvider);
     final locale = ref.watch(localeProvider);
 

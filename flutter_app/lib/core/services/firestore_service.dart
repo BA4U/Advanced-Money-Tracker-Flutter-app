@@ -94,6 +94,8 @@ class FirestoreService {
         'currency': 'INR',
         'language': 'en',
         'totalBalance': 0.0,
+        'monthlyCycleStart': 1,
+        'showProjections': false,
         'createdAt': cf.FieldValue.serverTimestamp(),
         'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
       };
@@ -181,6 +183,40 @@ class FirestoreService {
     } catch (e) {
       debugPrint('[Cleanup] Error: $e');
     }
+  }
+
+  /// Ensures a personal workspace exists for the user.
+  /// Called eagerly during signup/login so the user always has a workspace.
+  Future<void> ensurePersonalWorkspace(String userId, String email, String? displayName) async {
+    final wsDoc = await workspaces.doc(userId).get();
+    if (wsDoc.exists) return;
+
+    String effectiveName = (displayName == null || displayName == 'User')
+        ? email.split('@')[0]
+        : displayName;
+    if (effectiveName.isNotEmpty) {
+      effectiveName = effectiveName[0].toUpperCase() + effectiveName.substring(1);
+    }
+
+    await workspaces.doc(userId).set({
+      'name': 'Personal Workspace',
+      'ownerId': userId,
+      'members': {
+        userId: {
+          'userId': userId,
+          'email': email,
+          'displayName': effectiveName,
+          'role': 'owner',
+          'joinedAt': DateTime.now().millisecondsSinceEpoch,
+          'status': 'accepted',
+        }
+      },
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    await userDoc(userId).set({
+      'workspaces': cf.FieldValue.arrayUnion([userId]),
+      'lastActiveWorkspace': userId,
+    }, cf.SetOptions(merge: true));
   }
 
   Future<void> deleteUserAccount(String uid) async {
