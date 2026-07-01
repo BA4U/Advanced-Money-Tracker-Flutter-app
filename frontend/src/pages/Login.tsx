@@ -87,7 +87,7 @@ export function Login() {
         <div className="auth-container">
             <Card className="auth-card" variant="glass">
                 <div className="auth-logo">
-                    <img src="/logo.png" alt="AMT Logo" />
+                    <img src="/logo_square.png" alt="AMT Logo" />
                 </div>
                 <h2 className="auth-title">Welcome Back</h2>
                 <p className="auth-subtitle">Manage your wealth</p>
