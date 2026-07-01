@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -24,8 +25,9 @@ import '../../transactions/providers/category_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 
 // Time range state
-enum TimeRange { week, month, all }
+enum TimeRange { week, month, all, custom }
 final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
+final customDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 
 // Streams for each component
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
@@ -111,9 +113,11 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
   final totalBalance = (userData['totalBalance'] as num?)?.toDouble() ?? 0.0;
+  final showProjections = userData['showProjections'] as bool? ?? false;
   
   final now = DateTime.now();
   int startTimestamp = 0;
+  int endTimestamp = DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999).millisecondsSinceEpoch;
   
   if (range == TimeRange.week) {
     final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
@@ -125,11 +129,15 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     if (now.day >= userStartDay) {
       cycleStart = DateTime(now.year, now.month, userStartDay);
     } else {
-      // If today is the 5th and cycle starts on 8th, start is last month's 8th
-      // DateTime(2024, 1, 1).subtract(Duration(days: 1)) correctly handles year wraparound
       cycleStart = DateTime(now.year, now.month - 1, userStartDay);
     }
     startTimestamp = cycleStart.millisecondsSinceEpoch;
+  } else if (range == TimeRange.custom) {
+    final customRange = ref.watch(customDateRangeProvider);
+    if (customRange != null) {
+      startTimestamp = customRange.start.millisecondsSinceEpoch;
+      endTimestamp = customRange.end.add(const Duration(hours: 23, minutes: 59, seconds: 59)).millisecondsSinceEpoch;
+    }
   }
   
   double totalIncome = 0;
@@ -144,7 +152,16 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   }
 
   for (final tx in sortedTx) {
-    if (range == TimeRange.all || tx.date >= startTimestamp) {
+    bool inRange = false;
+    if (range == TimeRange.all) {
+      inRange = true;
+    } else if (range == TimeRange.custom) {
+      inRange = tx.date >= startTimestamp && tx.date <= endTimestamp;
+    } else {
+      inRange = tx.date >= startTimestamp;
+    }
+
+    if (inRange) {
       if (tx.type == 'income') {
         totalIncome += tx.amount;
       } else {
@@ -158,10 +175,10 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
 
   // --- PROJECTION LOGIC ---
   double projectedBalance = totalBalance;
-  final endOfMonth = DateTime(now.year, now.month + 1, 0, 23, 59, 59).millisecondsSinceEpoch;
+  final projectionEnd = range == TimeRange.custom ? endTimestamp : DateTime(now.year, now.month + 1, 0, 23, 59, 59).millisecondsSinceEpoch;
   
   for (final rec in recurring) {
-    if (rec.active && rec.nextDueDate > now.millisecondsSinceEpoch && rec.nextDueDate <= endOfMonth) {
+    if (rec.active && rec.nextDueDate > now.millisecondsSinceEpoch && rec.nextDueDate <= projectionEnd) {
       if (rec.type == 'income') {
         projectedBalance += rec.amount;
       } else {
@@ -180,6 +197,7 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     balance: totalBalance,
     projectedBalance: projectedBalance,
     categoryBreakdown: categoryBreakdown,
+    showProjections: showProjections,
   ));
 });
 
@@ -193,6 +211,7 @@ class DashboardData {
   final double balance;
   final double projectedBalance;
   final Map<String, double> categoryBreakdown;
+  final bool showProjections;
 
   DashboardData({
     required this.name,
@@ -204,6 +223,7 @@ class DashboardData {
     required this.balance,
     required this.projectedBalance,
     required this.categoryBreakdown,
+    required this.showProjections,
   });
 }
 
@@ -264,6 +284,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         balance: 0,
         projectedBalance: 0,
         categoryBreakdown: {},
+        showProjections: false,
       ), smartInputKey: _smartInputKey),
     );
   }
@@ -274,6 +295,14 @@ class _DashboardView extends ConsumerWidget {
   final GlobalKey smartInputKey;
   const _DashboardView({required this.data, required this.smartInputKey});
 
+  String _getGreeting(BuildContext context) {
+    final hour = DateTime.now().hour;
+    if (hour >= 5 && hour < 12) return 'Good morning';
+    if (hour >= 12 && hour < 17) return 'Good afternoon';
+    if (hour >= 17 && hour < 21) return 'Good evening';
+    return 'Good night';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWeb = MediaQuery.of(context).size.width > 900;
@@ -281,6 +310,8 @@ class _DashboardView extends ConsumerWidget {
     final categories = categoriesAsync.valueOrNull ?? [];
     final perms = ref.watch(workspacePermissionsProvider);
     final canCreate = RbacHelper.canCreateTransactions(perms);
+    final range = ref.watch(timeRangeProvider);
+    final customRange = ref.watch(customDateRangeProvider);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -298,18 +329,33 @@ class _DashboardView extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextSpan(
-                            text: '${context.l10n.hello}, ',
-                            style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                          RichText(
+                            text: TextSpan(
+                              style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
+                              children: [
+                                TextSpan(
+                                  text: '${_getGreeting(context)}, ',
+                                  style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                                ),
+                                TextSpan(
+                                  text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
+                                ),
+                              ],
+                            ),
                           ),
-                          TextSpan(
-                            text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                            style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
-                          ),
+                          if (range == TimeRange.custom && customRange != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '${DateFormat('MMM dd').format(customRange.start)} - ${DateFormat('MMM dd, yyyy').format(customRange.end)}',
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -323,7 +369,8 @@ class _DashboardView extends ConsumerWidget {
                   projected: data.projectedBalance,
                   currency: data.currency,
                   income: data.totalIncome,
-                  expense: data.totalExpense
+                  expense: data.totalExpense,
+                  showProjections: data.showProjections,
                 ),
                 const AiInsightCard(),
                 const SizedBox(height: 24),
@@ -408,7 +455,32 @@ class _TimeRangeSelector extends ConsumerWidget {
         children: TimeRange.values.map((r) {
           final isSelected = range == r;
           return GestureDetector(
-            onTap: () => ref.read(timeRangeProvider.notifier).state = r,
+            onTap: () async {
+              if (r == TimeRange.custom) {
+                final picked = await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                  builder: (context, child) => Theme(
+                    data: Theme.of(context).copyWith(
+                      colorScheme: ColorScheme.dark(
+                        primary: AppColors.primaryColor,
+                        onPrimary: Colors.white,
+                        surface: AppColors.surface,
+                        onSurface: Colors.white,
+                      ),
+                    ),
+                    child: child!,
+                  ),
+                );
+                if (picked != null) {
+                  ref.read(customDateRangeProvider.notifier).state = picked;
+                  ref.read(timeRangeProvider.notifier).state = TimeRange.custom;
+                }
+              } else {
+                ref.read(timeRangeProvider.notifier).state = r;
+              }
+            },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
@@ -416,7 +488,7 @@ class _TimeRangeSelector extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                r == TimeRange.week ? context.l10n.weekly : r == TimeRange.month ? context.l10n.monthly : context.l10n.allTime,
+                _getRangeLabel(context, r),
                 style: TextStyle(
                   color: isSelected ? Colors.white : AppColors.textMuted,
                   fontSize: 12,
@@ -428,6 +500,15 @@ class _TimeRangeSelector extends ConsumerWidget {
         }).toList(),
       ),
     );
+  }
+
+  String _getRangeLabel(BuildContext context, TimeRange r) {
+    switch (r) {
+      case TimeRange.week: return context.l10n.weekly;
+      case TimeRange.month: return context.l10n.monthly;
+      case TimeRange.all: return context.l10n.allTime;
+      case TimeRange.custom: return 'Custom';
+    }
   }
 }
 
@@ -550,6 +631,7 @@ class _TotalBalanceCard extends ConsumerWidget {
   final String currency;
   final double income;
   final double expense;
+  final bool showProjections;
 
   const _TotalBalanceCard({
     required this.balance,
@@ -557,6 +639,7 @@ class _TotalBalanceCard extends ConsumerWidget {
     required this.currency,
     required this.income,
     required this.expense,
+    required this.showProjections,
   });
 
   @override
@@ -577,7 +660,32 @@ class _TotalBalanceCard extends ConsumerWidget {
             if (!isWeb)
               _TimeRangeDropdown(
                 current: range,
-                onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
+                onChanged: (val) async {
+                  if (val == TimeRange.custom) {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                      builder: (context, child) => Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: ColorScheme.dark(
+                            primary: AppColors.primaryColor,
+                            onPrimary: Colors.white,
+                            surface: AppColors.surface,
+                            onSurface: Colors.white,
+                          ),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      ref.read(customDateRangeProvider.notifier).state = picked;
+                      ref.read(timeRangeProvider.notifier).state = TimeRange.custom;
+                    }
+                  } else {
+                    ref.read(timeRangeProvider.notifier).state = val;
+                  }
+                },
               ),
           ],
         ),
@@ -588,7 +696,7 @@ class _TotalBalanceCard extends ConsumerWidget {
               style: TextStyle(color: Colors.white, fontSize: isWeb ? 52 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5, height: 1.05)),
         ),
 
-        if (diff.abs() > 0.01) ...[
+        if (showProjections && diff.abs() > 0.01) ...[
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -693,6 +801,7 @@ class _TotalBalanceCard extends ConsumerWidget {
       case TimeRange.week: return context.l10n.weekly;
       case TimeRange.month: return context.l10n.monthly;
       case TimeRange.all: return context.l10n.total;
+      case TimeRange.custom: return 'Custom';
     }
   }
 }
@@ -731,6 +840,7 @@ class _TimeRangeDropdown extends StatelessWidget {
         _buildItem(TimeRange.week, context.l10n.weekly),
         _buildItem(TimeRange.month, context.l10n.monthly),
         _buildItem(TimeRange.all, context.l10n.allTime),
+        _buildItem(TimeRange.custom, 'Custom'),
       ],
     );
   }
@@ -738,7 +848,8 @@ class _TimeRangeDropdown extends StatelessWidget {
   String _getLabel(BuildContext context, TimeRange range) {
     if (range == TimeRange.week) return context.l10n.weekly;
     if (range == TimeRange.month) return context.l10n.monthly;
-    return context.l10n.allTime;
+    if (range == TimeRange.all) return context.l10n.allTime;
+    return 'Custom';
   }
 
   PopupMenuItem<TimeRange> _buildItem(TimeRange value, String label) {
