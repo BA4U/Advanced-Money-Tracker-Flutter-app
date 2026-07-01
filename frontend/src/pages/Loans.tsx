@@ -17,6 +17,7 @@ import {
     Landmark,
     MoreVertical
 } from 'lucide-react';
+import { LoanSmartAdvice } from '../components/LoanSmartAdvice';
 import { Card } from '../components/Card';
 import { NoData } from '../components/NoData';
 import { useAuth } from '../hooks/useAuth';
@@ -70,6 +71,7 @@ export function Loans() {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
+    const [showLoanSmartAdvice, setShowLoanSmartAdvice] = useState(false);
 
     useEffect(() => {
         if (!user) return;
