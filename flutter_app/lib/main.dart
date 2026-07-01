@@ -13,18 +13,13 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
 
-import 'package:flutter_native_splash/flutter_native_splash.dart';
-
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 import 'core/widgets/splash_screen.dart';
 
 void main() async {
-  WidgetsBinding widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
-  if (!kIsWeb) {
-    FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
-  }
+  WidgetsFlutterBinding.ensureInitialized();
 
   // --- GLOBAL CRASH PROTECTION ---
   FlutterError.onError = (details) {

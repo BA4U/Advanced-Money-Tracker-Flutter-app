@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter_native_splash/flutter_native_splash.dart';
 import '../theme/colors.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -32,11 +30,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
     _scaleAnimation = Tween<double>(begin: 0.95, end: 1.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOut),
     );
-
-    // Remove native splash right before our animation starts
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!kIsWeb) FlutterNativeSplash.remove();
-    });
 
     _controller.forward();
 
