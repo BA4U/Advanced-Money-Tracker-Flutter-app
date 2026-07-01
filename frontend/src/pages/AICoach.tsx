@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send, Bot, User, Mic, Square, Volume2, VolumeX, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Send, Bot, User, Mic, Square, Volume2, VolumeX, ThumbsUp, ThumbsDown, Shield, Crown, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import './AICoach.css';
 import { getFinancialAdvice } from '../services/gemini';
@@ -10,6 +10,7 @@ import { subscribeToRecurringTransactions } from '../services/automation';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import type { Transaction, UserProfile, Goal, RecurringTransaction } from '../types';
+import { getPlanEntitlements } from '../utils/subscription';
 
 interface Message {
     role: 'user' | 'assistant';
@@ -266,6 +267,41 @@ export function AICoach() {
                 </div>
             </div>
 
+            {(() => {
+                const entitlements = getPlanEntitlements(userProfile);
+                if (!entitlements.canUseAiCoach) {
+                    return (
+                        <div className="chat-interface" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 400 }}>
+                            <div style={{ textAlign: 'center', padding: 32 }}>
+                                <div style={{ fontSize: 48, marginBottom: 16, opacity: 0.3 }}>
+                                    <Bot size={64} style={{ color: 'var(--text-muted, #9CA3AF)', margin: '0 auto' }} />
+                                </div>
+                                <h2 style={{ color: 'var(--text-main, #F9FAFB)', fontSize: 20, marginBottom: 8 }}>
+                                    <Shield size={20} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 8 }} />
+                                    Unlock AI Coach
+                                </h2>
+                                <p style={{ color: 'var(--text-muted, #9CA3AF)', fontSize: 14, lineHeight: 1.6, maxWidth: 400, margin: '0 auto 24px' }}>
+                                    Get personalized financial advice, spending analysis, and goal tracking with our AI Coach.
+                                    Available on <strong>Savvy</strong> and <strong>Pro Max</strong> plans.
+                                </p>
+                                <button
+                                    onClick={() => window.location.href = '/subscription'}
+                                    style={{
+                                        background: 'linear-gradient(135deg, #3B82F6, #2563EB)',
+                                        color: '#fff', border: 'none', borderRadius: 12,
+                                        padding: '12px 32px', fontSize: 15, fontWeight: 700, cursor: 'pointer',
+                                        display: 'inline-flex', alignItems: 'center', gap: 8,
+                                    }}
+                                >
+                                    <Crown size={18} />
+                                    Upgrade to Savvy
+                                </button>
+                            </div>
+                        </div>
+                    );
+                }
+
+                return (
             <div className="chat-interface">
                 <div className="messages-area">
                     {messages.map((msg, idx) => (
@@ -407,7 +443,7 @@ export function AICoach() {
                         {isVoiceEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
                     </button>
                 </div>
-            </div>
+            </div>); })()}
 
             {/* Feedback Comment Input */}
             {feedbackState?.showCommentInput && (

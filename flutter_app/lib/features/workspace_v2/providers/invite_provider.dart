@@ -9,6 +9,7 @@ import '../../workspace/models/workspace.dart';
 import '../models/permissions.dart';
 import '../services/email_service.dart';
 import '../services/fcm_sender.dart';
+import '../../premium/providers/premium_provider.dart';
 
 /// In-memory rate limiter: max 5 invites per 60s per workspace
 final _inviteRateBuckets = <String, List<int>>{};
@@ -86,6 +87,30 @@ final sendInviteV2Provider = Provider.autoDispose<
       );
       if (alreadyMember) {
         throw Exception('This user is already a member of the workspace.');
+      }
+    }
+
+    // 2b. Daily invite limit for Premium users (max 5/day to save EmailJS credits)
+    final isPremium = ref.read(isPremiumProvider);
+    final isPro = ref.read(isProProvider);
+    if (isPremium && !isPro) {
+      final wsData = workspaceDoc.data() ?? {};
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final inviteDate = wsData['dailyInviteDate'] as String? ?? '';
+      int dailyCount = wsData['dailyInviteCount'] as int? ?? 0;
+
+      if (inviteDate != today) {
+        dailyCount = 0;
+        await firestore.workspaces.doc(workspaceId).set({
+          'dailyInviteCount': 1,
+          'dailyInviteDate': today,
+        }, SetOptions(merge: true));
+      } else if (dailyCount >= 5) {
+        throw Exception('Daily invite limit reached (max 5/day). Try again tomorrow.');
+      } else {
+        await firestore.workspaces.doc(workspaceId).update({
+          'dailyInviteCount': FieldValue.increment(1),
+        });
       }
     }
 

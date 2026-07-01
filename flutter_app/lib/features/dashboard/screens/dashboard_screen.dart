@@ -31,10 +31,6 @@ final customDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 
 // Streams for each component
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   // OPTIMIZATION: Only fetch last 90 days by default for dashboard
   final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
 
@@ -48,10 +44,6 @@ final transactionsStreamProvider = StreamProvider.family<List<Transaction>, Stri
 });
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).userGoals(workspaceId)
       .snapshots()
       .map((snap) => snap.docs
@@ -60,10 +52,6 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, work
 });
 
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).userDoc(userId)
       .snapshots()
       .map((doc) => doc.data() ?? {});
@@ -75,10 +63,6 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   return ref.read(firestoreServiceProvider).recurring
       .where('userId', isEqualTo: workspaceId)
       .snapshots()
@@ -240,7 +224,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
