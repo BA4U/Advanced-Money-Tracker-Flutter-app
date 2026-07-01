@@ -8,6 +8,7 @@ const Razorpay = require('razorpay');
 
 admin.initializeApp();
 const db = admin.firestore();
+const FieldValue = admin.firestore.FieldValue;
 
 /**
  * createRazorpayOrder — Called by Flutter BEFORE opening checkout.
@@ -136,6 +137,44 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
     return;
   }
 
+  // Server-side daily invite limit enforcement (safety net for EmailJS credit savings)
+  // Premium users: max 5 invites/day. Pro users: unlimited.
+  try {
+    const workspaceSnap = await db.collection('workspaces').doc(data.workspaceId).get();
+    const workspaceData = workspaceSnap.data() || {};
+    const inviterId = data.invitedBy;
+    if (inviterId) {
+      const inviterSnap = await db.collection('users').doc(inviterId).get();
+      const inviterTier = inviterSnap.data()?.tier || 'free';
+
+      if (inviterTier === 'premium') {
+        const today = new Date().toISOString().split('T')[0];
+        const storedDate = workspaceData.dailyInviteDate || '';
+        let dailyCount = workspaceData.dailyInviteCount || 0;
+
+        if (storedDate !== today) {
+          // Reset for new day — allow this invite
+          await db.collection('workspaces').doc(data.workspaceId).set({
+            dailyInviteCount: 1,
+            dailyInviteDate: today,
+          }, { merge: true });
+        } else if (dailyCount >= 5) {
+          console.log(`[Invitation] Daily invite limit exceeded for premium user ${inviterId} on workspace ${data.workspaceId}. Deleting invite ${inviteId}.`);
+          // Delete the invite doc to prevent orphan records
+          await snapshot.ref.delete();
+          return;
+        } else {
+          await db.collection('workspaces').doc(data.workspaceId).update({
+            dailyInviteCount: FieldValue.increment(1),
+          });
+        }
+      }
+    }
+  } catch (quotaErr) {
+    // Non-critical: if quota check fails, allow the email to proceed
+    console.error('[Invitation] Quota check error (non-blocking):', quotaErr.message);
+  }
+
   // Smart Name Extraction from Email
   const emailPrefix = data.email.split('@')[0];
   const toName = emailPrefix
@@ -183,6 +222,46 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
 });
 
 /**
+ * Server-side AI quota enforcement.
+ * Reads user's tier and daily usage, rejects if limit exceeded,
+ * and atomically increments the counter on success.
+ */
+async function checkAiQuota(userId) {
+  const userRef = db.collection('users').doc(userId);
+  const userDoc = await userRef.get();
+  if (!userDoc.exists) {
+    throw new HttpsError("not-found", "User profile not found.");
+  }
+
+  const data = userDoc.data() || {};
+  const tier = data.tier || 'free';
+  const dailyLimit = data.aiDailyLimit ?? (tier === 'pro' ? 999 : tier === 'premium' ? 50 : 5);
+  const today = new Date().toISOString().split('T')[0];
+  const lastDate = data.lastAiUsageDate || '';
+  let currentUsage = data.aiUsageCount || 0;
+
+  if (lastDate !== today) currentUsage = 0;
+
+  // Pro users with a custom API key are exempt from server-side quota
+  if (tier === 'pro') {
+    const secureKey = data.geminiApiKey || '';
+    if (secureKey.trim()) return; // PRO with own key = unlimited
+  }
+
+  if (currentUsage >= dailyLimit) {
+    const planName = tier === 'pro' ? 'Pro' : tier === 'premium' ? 'Savvy' : 'Free';
+    throw new HttpsError("permission-denied",
+      `Daily AI limit reached (${dailyLimit}/${dailyLimit}). Upgrade to ${tier === 'free' ? 'Savvy or Pro' : 'Pro'} for higher limits.`);
+  }
+
+  // Atomically increment usage counter
+  await userRef.set({
+    aiUsageCount: FieldValue.increment(1),
+    lastAiUsageDate: today,
+  }, { merge: true });
+}
+
+/**
  * Intelligent Key Rotation + Auto-Initialization
  */
 async function callGeminiWithRotation(executeTask) {
@@ -228,6 +307,7 @@ async function callGeminiWithRotation(executeTask) {
 
 exports.getFinancialAdvice = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
   const { message, context, language, currencySymbol } = request.data;
   const lang = language === 'hi' ? 'Hindi' : 'English';
 
@@ -240,6 +320,7 @@ exports.getFinancialAdvice = onCall({ region: "us-central1" }, async (request) =
 
 exports.parseTransaction = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
   return await callGeminiWithRotation(async (model) => {
     const prompt = `Parse input: "${request.data.transcript}". JSON ONLY: {amount:number, category:string, type:string, note:string, date:string, isRecurring:boolean}`;
     const result = await model.generateContent(prompt);
@@ -250,6 +331,7 @@ exports.parseTransaction = onCall({ region: "us-central1" }, async (request) => 
 
 exports.scanReceipt = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
   return await callGeminiWithRotation(async (model) => {
     const prompt = `Scan receipt image. JSON ONLY: {amount:number, category:string, date:string, note:string}`;
     const result = await model.generateContent([prompt, request.data.image]);
