@@ -4,16 +4,20 @@ import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/suggestion_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/gemini_service.dart';
+import '../../../core/services/financial_snapshot_service.dart';
 import '../../dashboard/screens/dashboard_screen.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../transactions/models/category_type.dart';
 import '../models/goal.dart';
 import '../../../core/utils/l10n_ext.dart';
+import '../../workspace/providers/workspace_provider.dart';
 
 class GoalCard extends ConsumerWidget {
   final Goal goal;
@@ -183,21 +187,21 @@ class GoalCard extends ConsumerWidget {
                 children: [
                   // --- SAVING DISCIPLINE RISK ---
                   if (goal.progress < 1.0 && !isExpired) ...[
-                    StreamBuilder<Map<String, dynamic>>(
-                      stream: ref.read(suggestionServiceProvider).configStream,
-                      builder: (context, snapshot) {
-                        final config = snapshot.data ?? {};
-                        final user = ref.read(currentUserProvider);
+                    Consumer(
+                      builder: (context, ref, child) {
+                        final user = ref.read(authServiceProvider).currentUser;
+                        final userProfileAsync = ref.watch(userProfileStreamProvider(user?.uid ?? ''));
                         final balance = ref.watch(netBalanceProvider(user?.uid ?? ''));
-
-                        return FutureBuilder<DocumentSnapshot>(
-                          future: ref.read(firestoreServiceProvider).userDoc(user?.uid ?? '').get(),
-                          builder: (context, userSnap) {
-                            final userData = userSnap.data?.data() as Map<String, dynamic>? ?? {};
+                        
+                        return userProfileAsync.maybeWhen(
+                          data: (userData) {
                             final tier = userData['tier'] ?? 'free';
+                            final isPaid = tier == 'premium' || tier == 'pro';
                             
+                            // Get config for fallback templates
+                            // Note: SuggestionService config is used for free users
                             final suggestion = ref.read(suggestionServiceProvider).getGoalSuggestion(
-                              config: config,
+                              config: {}, // We can pass cached config if needed
                               tier: tier,
                               monthlyRequired: goal.monthlyRequired,
                               impact: goal.missImpact,
@@ -208,14 +212,16 @@ class GoalCard extends ConsumerWidget {
                             return Material(
                               color: Colors.transparent,
                               child: InkWell(
-                                onTap: () => context.push('/subscription'),
+                                onTap: isPaid
+                                    ? () => _showGoalAnalysis(context, ref, goal, balance, currency)
+                                    : () => context.push('/subscription'),
                                 borderRadius: BorderRadius.circular(16),
                                 child: Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: AppColors.warning.withOpacity(0.05),
+                                    color: isPaid ? AppColors.primaryColor.withOpacity(0.05) : AppColors.warning.withOpacity(0.05),
                                     borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(color: AppColors.warning.withOpacity(0.1)),
+                                    border: Border.all(color: isPaid ? AppColors.primaryColor.withOpacity(0.15) : AppColors.warning.withOpacity(0.1)),
                                   ),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -226,11 +232,13 @@ class GoalCard extends ConsumerWidget {
                                           Expanded(
                                             child: Row(
                                               children: [
-                                                Icon(PhosphorIcons.trendUp(PhosphorIconsStyle.fill), color: AppColors.warning, size: 16),
+                                                Icon(
+                                                  isPaid ? PhosphorIcons.robot(PhosphorIconsStyle.fill) : PhosphorIcons.trendUp(PhosphorIconsStyle.fill),
+                                                  color: isPaid ? AppColors.primaryColor : AppColors.warning, size: 16),
                                                 const SizedBox(width: 8),
-                                                const Expanded(
-                                                  child: Text('Monthly Saving Needed:', 
-                                                    style: TextStyle(color: AppColors.warning, fontSize: 11, fontWeight: FontWeight.bold),
+                                                Expanded(
+                                                  child: Text(isPaid ? 'Deep AI Analysis:' : 'Monthly Saving Needed:', 
+                                                    style: TextStyle(color: isPaid ? AppColors.primaryColor : AppColors.warning, fontSize: 11, fontWeight: FontWeight.bold),
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
                                                   ),
@@ -254,7 +262,7 @@ class GoalCard extends ConsumerWidget {
                                             ),
                                           ),
                                           const SizedBox(width: 8),
-                                          Icon(PhosphorIcons.caretRight(), color: AppColors.warning, size: 14),
+                                          Icon(PhosphorIcons.caretRight(), color: isPaid ? AppColors.primaryColor : AppColors.warning, size: 14),
                                         ],
                                       ),
                                     ],
@@ -262,7 +270,8 @@ class GoalCard extends ConsumerWidget {
                                 ),
                               ),
                             );
-                          }
+                          },
+                          orElse: () => const SizedBox.shrink(),
                         );
                       }
                     ),
@@ -292,6 +301,146 @@ class _GoalMeta extends StatelessWidget {
         const SizedBox(width: 6),
         Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textMain)),
       ],
+    );
+  }
+}
+
+void _showGoalAnalysis(BuildContext context, WidgetRef ref, Goal goal, double balance, String? currency) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) => _GoalAnalysisSheet(goal: goal, balance: balance, currency: currency),
+  );
+}
+
+class _GoalAnalysisSheet extends ConsumerStatefulWidget {
+  final Goal goal;
+  final double balance;
+  final String? currency;
+  const _GoalAnalysisSheet({required this.goal, required this.balance, this.currency});
+
+  @override
+  ConsumerState<_GoalAnalysisSheet> createState() => _GoalAnalysisSheetState();
+}
+
+class _GoalAnalysisSheetState extends ConsumerState<_GoalAnalysisSheet> {
+  String? _analysis;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAnalysis();
+  }
+
+  Future<void> _loadAnalysis() async {
+    try {
+      final user = ref.read(authServiceProvider).currentUser;
+      if (user == null) return;
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
+      final snapshot = await ref.read(financialSnapshotServiceProvider).build(workspaceId);
+
+      final query = '''Analyze this goal in detail:
+- Name: ${widget.goal.name}
+- Target: ${widget.goal.targetAmount}
+- Saved so far: ${widget.goal.currentSaved}
+- Monthly required: ${widget.goal.monthlyRequired}
+- Target date: ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(widget.goal.targetDate))}
+- Current balance: ${widget.balance}
+
+Give me:
+1. A **feasibility assessment** — can I realistically reach this goal on time?
+2. **Actionable adjustments** — specific monthly saving targets and spending cuts
+3. **Timeline projection** — if I save X/month, when will I reach the target?
+4. **Risk factors** — what could derail this goal?
+5. **Priority ranking** — should this goal take priority over other financial goals?
+
+Base your advice on the financial data provided above.''';
+
+      final result = await ref.read(geminiServiceProvider).getFinancialAdvice(
+        user.uid,
+        query,
+        snapshot,
+      );
+
+      if (mounted) {
+        setState(() {
+          _analysis = result;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.75,
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 12),
+            width: 40, height: 4,
+            decoration: BoxDecoration(color: AppColors.textMuted.withOpacity(0.3), borderRadius: BorderRadius.circular(2)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Icon(PhosphorIcons.robot(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Deep AI Analysis: ${widget.goal.name}',
+                    style: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Divider(color: AppColors.border),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
+                : _analysis == null
+                    ? const Center(child: Text('Unable to generate analysis.'))
+                    : Markdown(
+                        data: _analysis!,
+                        styleSheet: MarkdownStyleSheet(
+                          h1: const TextStyle(color: AppColors.textMain, fontSize: 18, fontWeight: FontWeight.bold),
+                          h2: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.bold),
+                          p: const TextStyle(color: AppColors.textMain, fontSize: 14, height: 1.5),
+                          strong: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold),
+                          listBullet: const TextStyle(color: AppColors.textMuted),
+                          code: const TextStyle(color: AppColors.primaryColor, fontSize: 13),
+                        ),
+                      ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.primaryColor),
+                  child: const Text('Close'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
