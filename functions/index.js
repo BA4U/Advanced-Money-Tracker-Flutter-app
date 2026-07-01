@@ -116,6 +116,7 @@ exports.razorpayWebhook = onRequest(async (req, res) => {
 
 /**
  * Automatically send invitation email when a new invite document is created
+ * To configure: firebase functions:secrets:set EMAILJS_SERVICE_ID EMAILJS_TEMPLATE_ID EMAILJS_PUBLIC_KEY
  */
 exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", async (event) => {
   const snapshot = event.data;
@@ -124,12 +125,22 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
   const data = snapshot.data();
   const inviteId = event.params.inviteId;
 
-  // 1. Smart Name Extraction from Email
-  // e.g., "ram.kumar@gmail.com" -> "Ram Kumar"
+  const serviceId = process.env.EMAILJS_SERVICE_ID || 'service_l7av2ld';
+  const templateId = process.env.EMAILJS_TEMPLATE_ID || 'template_fgs0qbv';
+  const publicKey  = process.env.EMAILJS_PUBLIC_KEY  || 'X4rLpsRs2cxqfnAu-';
+
+  // Skip server-side email if the client already sent one successfully
+  // (client marks emailSent=true on the invite doc)
+  if (data.emailSent === true) {
+    console.log(`[Invitation] Client already sent email to ${data.email}, skipping server send.`);
+    return;
+  }
+
+  // Smart Name Extraction from Email
   const emailPrefix = data.email.split('@')[0];
   const toName = emailPrefix
-    .split(/[\._]/) // Split by dot or underscore
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).replace(/[0-9]/g, '')) // Capitalize and remove numbers
+    .split(/[\._]/)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).replace(/[0-9]/g, ''))
     .join(' ')
     .trim() || "there";
 
@@ -149,11 +160,6 @@ exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", asyn
   };
 
   try {
-    // EmailJS API credentials (extracted from your .env)
-    const serviceId = 'service_l7av2ld';
-    const templateId = 'template_fgs0qbv';
-    const publicKey = 'X4rLpsRs2cxqfnAu-';
-
     const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

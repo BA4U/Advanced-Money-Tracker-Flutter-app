@@ -49,14 +49,15 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   WorkspaceNotifier(this.ref) : super(WorkspaceState()) {
     _init();
     
-    // EDGE CASE FIX: We now listen to the UserSync provider.
-    // This ensures we ONLY load workspaces once the profile is confirmed in Firestore.
     ref.listen(userSyncProvider, (prev, next) {
-      if (next.valueOrNull == true) {
-        final user = ref.read(currentUserProvider);
-        if (user != null) {
-          _loadWorkspaces(user.uid, user.email ?? '');
-        }
+      final user = ref.read(currentUserProvider);
+      if (user == null) return;
+      // Try to load workspaces regardless of sync result.
+      // If syncUserProfile failed (false), the profile may already exist from a
+      // previous signup/login call (e.g. signup_screen calls syncUserProfile directly).
+      // We still need to ensure the user has a workspace.
+      if (next.valueOrNull == true || next.valueOrNull == false) {
+        _loadWorkspaces(user.uid, user.email ?? '');
       }
     });
   }
@@ -155,11 +156,20 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         }
       }
 
+      // SAFETY NET: If no workspaces were loaded at all, create personal workspace
+      if (loadedWorkspaces.isEmpty) {
+        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
+        final newWsDoc = await firestore.workspaces.doc(userId).get();
+        if (newWsDoc.exists) {
+          loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
+          seenIds.add(userId);
+        }
+      }
+
       String? activeId = userData['lastActiveWorkspace'] as String?;
       
-      // CRASH PROTECTION: Ensure activeId actually exists in our loaded list
       if (activeId == null || !seenIds.contains(activeId)) {
-        activeId = userId; // Fallback to personal
+        activeId = userId;
       }
 
       state = state.copyWith(
@@ -192,7 +202,13 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       state = state.copyWith(pendingInvites: pending);
     } catch (e) {
-      debugPrint('Error loading pending invites: $e');
+      final msg = e.toString();
+      if (msg.contains('index')) {
+        debugPrint('Missing Firestore composite index for workspace_invites (email, status). '
+            'Create it at: https://console.firebase.google.com/project/advanced-money-tracker/firestore/indexes');
+      } else {
+        debugPrint('Error loading pending invites: $e');
+      }
     }
   }
 

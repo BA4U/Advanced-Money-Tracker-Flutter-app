@@ -38,7 +38,7 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
 
       if (!doc.exists) {
         setState(() {
-          _error = "This invitation is no longer valid or has expired.";
+          _error = "This invitation link is invalid or the invitation was cancelled. Please ask the workspace owner to send a new invitation.";
           _loading = false;
         });
         return;
@@ -46,8 +46,11 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
 
       final invite = WorkspaceInvite.fromMap(doc.data()!, doc.id);
       if (invite.status != 'pending') {
+        final statusText = invite.status == 'accepted'
+            ? 'already accepted. If you were trying to join, you may already be a member.'
+            : '${invite.status}. Please ask the workspace owner to send a new invitation.';
         setState(() {
-          _error = "This invitation has already been ${invite.status}.";
+          _error = "This invitation has been $statusText";
           _loading = false;
         });
         return;

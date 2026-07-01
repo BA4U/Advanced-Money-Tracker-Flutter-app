@@ -49,9 +49,8 @@
       width: 72px;
       height: 72px;
       border-radius: 20px;
-      background: #00A3FF;
-      box-shadow: 0 0 40px rgba(0, 163, 255, 0.35);
       animation: pulse 1.4s ease-in-out infinite;
+      object-fit: contain;
     }
     @keyframes pulse {
       0%, 100% { transform: scale(1); opacity: 1; }
@@ -75,7 +74,7 @@
 </head>
 <body>
   <div class="loading">
-    <div class="logo"></div>
+    <img src="logo.png" class="logo" alt="Logo">
     <div class="spinner"></div>
     <div class="text">Advanced Money Tracker</div>
     <div class="sub">Loading your workspace…</div>

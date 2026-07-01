@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -117,9 +118,10 @@ final sendInviteV2Provider = Provider.autoDispose<
         role: displayRole,
       );
     } catch (e) {
-      // Rollback: delete the invite document if notification/email fails
-      await docRef.delete();
-      rethrow;
+      // Email/notification failure is non-critical — the cloud function
+      // onInviteCreated will send the email server-side. The invite
+      // document stays so the link works when the user clicks it.
+      debugPrint('Invite notification failed (non-critical): $e');
     }
 
     await firestore.recordLog(
@@ -143,7 +145,7 @@ Future<void> _notifyInvitee({
   required String inviteId,
   required String role,
 }) async {
-  // Step 1: Send email — critical, failure should rollback the invite
+  // Step 1: Send email
   await EmailService.sendInviteEmail(
     toEmail: targetEmail,
     inviterName: invitedByName,
@@ -152,6 +154,13 @@ Future<void> _notifyInvitee({
     inviteId: inviteId,
     workspaceId: workspaceId,
   );
+
+  // Mark email as sent so the cloud function doesn't send a duplicate
+  unawaited(firestore.db
+      .collection(FirebaseConstants.workspaceInvitesCollection)
+      .doc(inviteId)
+      .update({'emailSent': true})
+      .catchError((_) {}));
 
   // Step 2: Look up registered user for in-app notification + FCM push
   // (non-critical — failures here won't rollback the invite)
