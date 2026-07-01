@@ -9,6 +9,7 @@ class UserProfile {
   final double? monthlySavingsGoal;
   final double? monthlyEarningGoal;
   final int monthlyCycleStart;
+  final bool showProjections;
   final String language;
   final String? aboutMe;
   final int createdAt;
@@ -28,6 +29,7 @@ class UserProfile {
     this.monthlySavingsGoal,
     this.monthlyEarningGoal,
     this.monthlyCycleStart = 1,
+    this.showProjections = false,
     this.language = 'en',
     required this.createdAt,
     this.streakCount,
@@ -48,6 +50,7 @@ class UserProfile {
       monthlySavingsGoal: (map['monthlySavingsGoal'] as num?)?.toDouble(),
       monthlyEarningGoal: (map['monthlyEarningGoal'] as num?)?.toDouble(),
       monthlyCycleStart: map['monthlyCycleStart'] as int? ?? 1,
+      showProjections: map['showProjections'] as bool? ?? false,
       language: map['language'] as String? ?? 'en',
       createdAt: map['createdAt'] as int? ?? 0,
       streakCount: map['streakCount'] as int?,
@@ -71,6 +74,7 @@ class UserProfile {
       'monthlySavingsGoal': monthlySavingsGoal,
       'monthlyEarningGoal': monthlyEarningGoal,
       'monthlyCycleStart': monthlyCycleStart,
+      'showProjections': showProjections,
       'language': language,
       'createdAt': createdAt,
       'streakCount': streakCount,

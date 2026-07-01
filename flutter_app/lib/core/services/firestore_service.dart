@@ -95,6 +95,7 @@ class FirestoreService {
         'language': 'en',
         'totalBalance': 0.0,
         'monthlyCycleStart': 1,
+        'showProjections': false,
         'createdAt': cf.FieldValue.serverTimestamp(),
         'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
       };
