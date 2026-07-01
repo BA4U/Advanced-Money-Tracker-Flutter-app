@@ -63,10 +63,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     setState(() => _loading = true);
     try {
-      await ref.read(authServiceProvider).signInWithEmail(
+      final result = await ref.read(authServiceProvider).signInWithEmail(
         _emailController.text.trim(),
         _passwordController.text,
       );
+      final user = result.user;
+      if (user != null) {
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+          user.uid,
+          user.email ?? _emailController.text.trim(),
+          user.displayName,
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
