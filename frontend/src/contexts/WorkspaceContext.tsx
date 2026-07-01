@@ -447,6 +447,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!knownEmailDomains.includes(emailDomain) && !emailDomain.includes('.')) {
             throw new Error('Please enter a valid email address.');
         }
+        
+        // Check if email exists in users collection to prevent fake invitations
+        try {
+            const userQuery = query(collection(db, 'users'), where('email', '==', normalizedEmail));
+            const userSnapshot = await getDocs(userQuery);
+            if (userSnapshot.empty) {
+                // Email doesn't exist in the system - check if it's a disposable email
+                const knownDisposableDomains = ['temp-mail.org', 'guerrillamail.com', 'mailinator.com', 'tempmail.net'];
+                if (knownDisposableDomains.includes(emailDomain) || emailDomain.includes('temp')) {
+                    throw new Error('This email appears to be disposable or temporary. Please use a permanent email address.');
+                }
+                throw new Error('This email address does not exist in our system. Please verify the email is correct.');
+            }
+        } catch (error) {
+            // If validation fails, don't create the invitation
+            console.warn('[Invite] Email validation failed:', error);
+            throw new Error('Unable to validate email. Please try again or use a different email.');
+        }
 
         const allKnownWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingLegacyInvitedWorkspaces];
         const workspace = allKnownWorkspaces.find(w => w.id === workspaceId);
