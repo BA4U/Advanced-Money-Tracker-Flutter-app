@@ -16,7 +16,6 @@ import 'core/services/cache_service.dart';
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
-import 'core/widgets/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
