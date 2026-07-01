@@ -49,16 +49,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    // Watch the global user sync status
-    final syncStatus = ref.watch(userSyncProvider);
-    final user = ref.watch(currentUserProvider);
-
-    // If logged in but sync not finished, show the professional loading screen.
-    // This prevents "Permission Denied" errors from providers.
-    if (user != null && syncStatus.valueOrNull != true) {
-      return _buildSyncingScreen(syncStatus.error);
-    }
-
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
     final isDesktop = size.width > 1200;
@@ -96,57 +86,6 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         ),
       ),
       bottomNavigationBar: isMobile ? _BottomNav(location: location, addButtonKey: _addButtonKey) : null,
-    );
-  }
-
-  Widget _buildSyncingScreen(Object? error) {
-    final hasError = error != null;
-    return Scaffold(
-      backgroundColor: AppColors.bgDeep,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Image.asset('assets/images/logo_square.png',
-                width: 100, height: 100, fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => Icon(
-                  hasError ? PhosphorIcons.warningCircle(PhosphorIconsStyle.fill) : PhosphorIcons.cloud(PhosphorIconsStyle.fill),
-                  color: hasError ? AppColors.danger : AppColors.textMuted, size: 60),
-              ),
-              const SizedBox(height: 24),
-              if (hasError) ...[
-                const Text('Sync Failed',
-                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
-                const SizedBox(height: 8),
-                Text(ErrorHandler.userFriendlyError(error),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () => ref.invalidate(userSyncProvider),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.surface,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Try Again'),
-                ),
-                TextButton(
-                  onPressed: () => ref.read(authServiceProvider).signOut(),
-                  child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
-                ),
-              ] else ...[
-                const Text('Loading your data...',
-                  style: TextStyle(color: AppColors.textMain, fontSize: 15, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 24),
-                const SizedBox(width: 24, height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primaryColor)),
-              ],
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

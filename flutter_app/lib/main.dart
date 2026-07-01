@@ -74,7 +74,6 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 }
 
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
-  bool _showSplash = true;
 
   @override
   void initState() {
@@ -91,16 +90,6 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
 
   @override
   Widget build(BuildContext context) {
-    if (_showSplash) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        home: SplashScreen(onFinish: () {
-          if (mounted) setState(() => _showSplash = false);
-        }),
-      );
-    }
-
     final router = ref.watch(routerProvider);
     final locale = ref.watch(localeProvider);
 
