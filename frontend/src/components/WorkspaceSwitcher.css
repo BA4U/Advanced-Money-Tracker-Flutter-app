@@ -316,6 +316,12 @@
     color: rgba(255, 255, 255, 0.6);
 }
 
+.workspace-invitation-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
 .workspace-invitation-accept {
     padding: 6px 12px;
     background: rgba(16, 185, 129, 0.2);
@@ -331,6 +337,24 @@
 
 .workspace-invitation-accept:hover {
     background: rgba(16, 185, 129, 0.3);
+    transform: translateY(-1px);
+}
+
+.workspace-invitation-decline {
+    padding: 6px 12px;
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+
+.workspace-invitation-decline:hover {
+    background: rgba(239, 68, 68, 0.2);
     transform: translateY(-1px);
 }
 
@@ -447,6 +471,72 @@
 @media (max-width: 360px) {
     .workspace-toggle-name {
         max-width: 80px;
+    }
+}
+
+/* Mobile optimization for desktop view - ensure transaction add options are visible */
+@media (min-width: 769px) {
+    .quick-add-buttons {
+        display: flex;
+        flex-direction: row;
+        gap: 12px;
+        align-items: center;
+    }
+    .quick-add-buttons button {
+        width: auto;
+        min-width: 140px;
+        margin-bottom: 0 !important;
+    }
+    .smart-input-container {
+        margin-top: 0;
+        display: flex;
+        justify-content: center;
+        width: 100%;
+    }
+}
+
+/* Ensure workspace switcher is properly positioned on desktop */
+@media (min-width: 769px) {
+    .workspace-switcher {
+        margin-right: 20px;
+    }
+    
+    .workspace-toggle {
+        padding: 8px 16px;
+        gap: 10px;
+    }
+    
+    .workspace-toggle-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+    }
+    
+    .workspace-toggle-name {
+        max-width: 200px;
+        font-size: 1rem;
+    }
+}
+
+/* Workspace invitation item improvements for desktop */
+@media (min-width: 769px) {
+    .workspace-invitation-item {
+        padding: 12px 16px;
+        gap: 16px;
+    }
+    
+    .workspace-invitation-icon {
+        width: 40px;
+        height: 40px;
+    }
+    
+    .workspace-invitation-name {
+        font-size: 0.95rem;
+    }
+    
+    .workspace-invitation-accept {
+        padding: 8px 16px;
+        font-size: 0.85rem;
     }
 }
 
