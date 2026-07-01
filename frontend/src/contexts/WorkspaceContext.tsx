@@ -440,6 +440,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (normalizedEmail === normalizeEmail(user.email)) {
             throw new Error('You cannot invite yourself.');
         }
+        
+        // Validate email domain to prevent fake invites
+        const emailDomain = normalizedEmail.split('@')[1];
+        const knownEmailDomains = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'protonmail.com', 'mail.com'];
+        if (!knownEmailDomains.includes(emailDomain) && !emailDomain.includes('.')) {
+            throw new Error('Please enter a valid email address.');
+        }
 
         const allKnownWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingLegacyInvitedWorkspaces];
         const workspace = allKnownWorkspaces.find(w => w.id === workspaceId);
