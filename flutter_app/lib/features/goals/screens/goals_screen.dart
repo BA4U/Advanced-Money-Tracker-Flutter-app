@@ -21,10 +21,6 @@ enum GoalSort { date, targetAmount, savedAmount }
 final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -51,7 +47,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
     final perms = ref.watch(workspacePermissionsProvider);
@@ -60,8 +56,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: goalsAsync.when(
-        loading: () => const LoadingWidget(message: 'Loading your goals...'),
+      body: goalsAsync.maybeWhen(
         error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (rawGoals) {
           if (rawGoals.isEmpty) {
@@ -119,6 +114,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
             ),
           );
         },
+        orElse: () => const SizedBox.shrink(),
       ),
     );
   }
