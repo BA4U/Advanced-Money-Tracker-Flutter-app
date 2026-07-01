@@ -109,28 +109,20 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              Image.asset('assets/images/logo_square.png',
+                width: 100, height: 100, fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Icon(
+                  hasError ? PhosphorIcons.warningCircle(PhosphorIconsStyle.fill) : PhosphorIcons.cloud(PhosphorIconsStyle.fill),
+                  color: hasError ? AppColors.danger : AppColors.textMuted, size: 60),
+              ),
+              const SizedBox(height: 24),
               if (hasError) ...[
-                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
-                const SizedBox(height: 24),
-                const Text(
-                  'Sync Failed',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                  ),
-                ),
+                const Text('Sync Failed',
+                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.5)),
                 const SizedBox(height: 8),
-                Text(
-                  ErrorHandler.userFriendlyError(error),
+                Text(ErrorHandler.userFriendlyError(error),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: AppColors.textMuted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                  style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: () => ref.invalidate(userSyncProvider),
@@ -144,6 +136,12 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                   onPressed: () => ref.read(authServiceProvider).signOut(),
                   child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
                 ),
+              ] else ...[
+                const Text('Loading your data...',
+                  style: TextStyle(color: AppColors.textMain, fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 24),
+                const SizedBox(width: 24, height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primaryColor)),
               ],
             ],
           ),
