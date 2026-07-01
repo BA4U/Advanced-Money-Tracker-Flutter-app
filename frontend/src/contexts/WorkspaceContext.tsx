@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import { addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, increment, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { createNotification } from '../services/notificationService';
@@ -479,10 +479,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             throw new Error('This user is already a member of the workspace.');
         }
 
-        // Rate Limit Check (Professional 3-invitations-per-day limit)
+        // Member Limit Check by Tier
+        const currentMemberCount = Object.keys(workspace.members || {}).length;
         const userDocRef = doc(db, 'users', user.uid);
         const userDocSnap = await getDoc(userDocRef);
         const userData = userDocSnap.exists() ? userDocSnap.data() : {};
+        const tier = userData.tier || 'free';
+        const maxMembers = tier === 'pro' ? 100 : tier === 'premium' ? 50 : 2;
+        if (currentMemberCount >= maxMembers) {
+            const planUpgrade = tier === 'free' ? 'Savvy or Pro Max' : 'Pro Max';
+            throw new Error(`Member limit reached (${currentMemberCount}/${maxMembers}). Upgrade to ${planUpgrade} to add more members.`);
+        }
+
+        // Workspace-wide daily invite cap for Premium (max 5/day to save email credits)
+        if (tier === 'premium') {
+            const wsDocRef = doc(db, 'workspaces', workspaceId);
+            const wsDocSnap = await getDoc(wsDocRef);
+            const wsData = wsDocSnap.exists() ? wsDocSnap.data() : {};
+            const todayDateStr = new Date().toISOString().split('T')[0];
+            const storedDate = wsData.dailyInviteDate || '';
+            let dailyCount = wsData.dailyInviteCount || 0;
+
+            if (storedDate !== todayDateStr) {
+                await setDoc(wsDocRef, { dailyInviteCount: 1, dailyInviteDate: todayDateStr }, { merge: true });
+            } else if (dailyCount >= 5) {
+                throw new Error('Daily invite limit reached (max 5/day). Try again tomorrow.');
+            } else {
+                await updateDoc(wsDocRef, { dailyInviteCount: increment(1) });
+            }
+        }
+
         const inviteLogs = userData.inviteSentLogs || {};
         const logKey = `${normalizedEmail}_${workspaceId}`;
         const log = inviteLogs[logKey] || { count: 0, lastSent: 0 };
