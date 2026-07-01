@@ -94,6 +94,7 @@ class FirestoreService {
         'currency': 'INR',
         'language': 'en',
         'totalBalance': 0.0,
+        'monthlyCycleStart': 1,
         'createdAt': cf.FieldValue.serverTimestamp(),
         'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
       };

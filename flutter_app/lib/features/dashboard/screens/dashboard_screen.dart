@@ -119,7 +119,17 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
     startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
   } else if (range == TimeRange.month) {
-    startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+    final userStartDay = userData['monthlyCycleStart'] as int? ?? 1;
+    DateTime cycleStart;
+
+    if (now.day >= userStartDay) {
+      cycleStart = DateTime(now.year, now.month, userStartDay);
+    } else {
+      // If today is the 5th and cycle starts on 8th, start is last month's 8th
+      // DateTime(2024, 1, 1).subtract(Duration(days: 1)) correctly handles year wraparound
+      cycleStart = DateTime(now.year, now.month - 1, userStartDay);
+    }
+    startTimestamp = cycleStart.millisecondsSinceEpoch;
   }
   
   double totalIncome = 0;
