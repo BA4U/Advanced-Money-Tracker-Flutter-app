@@ -192,7 +192,13 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       state = state.copyWith(pendingInvites: pending);
     } catch (e) {
-      debugPrint('Error loading pending invites: $e');
+      final msg = e.toString();
+      if (msg.contains('index')) {
+        debugPrint('Missing Firestore composite index for workspace_invites (email, status). '
+            'Create it at: https://console.firebase.google.com/project/advanced-money-tracker/firestore/indexes');
+      } else {
+        debugPrint('Error loading pending invites: $e');
+      }
     }
   }
 
