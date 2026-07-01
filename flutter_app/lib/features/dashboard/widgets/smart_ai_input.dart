@@ -7,6 +7,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/services/budget_alert_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../transactions/models/transaction.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -19,6 +20,85 @@ class SmartAiInput extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<SmartAiInput> createState() => _SmartAiInputState();
+}
+
+/// Maps spoken keywords to likely category names so voice input
+/// categorises intelligently without needing AI credits.
+const _keywordCategoryMap = {
+  'food': ['food', 'restaurant', 'pizza', 'burger', 'lunch', 'dinner', 'breakfast', 'snack', 'meal', 'eat', 'dine', 'zomato', 'swiggy', 'groceries', 'grocery', 'vegetable', 'fruit', 'milk', 'bread', 'tea', 'coffee'],
+  'rent': ['rent', 'house', 'apartment', 'flat', 'lease', 'tenancy'],
+  'salary': ['salary', 'wage', 'paycheck', 'pay', 'income', 'credited', 'received'],
+  'bills': ['bill', 'electricity', 'water', 'internet', 'phone', 'mobile', 'recharge', 'utility', 'gas', 'wifi', 'broadband'],
+  'transport': ['uber', 'ola', 'taxi', 'cab', 'auto', 'bus', 'train', 'metro', 'fuel', 'petrol', 'diesel', 'transport', 'fare', 'toll', 'parking'],
+  'shopping': ['shopping', 'amazon', 'flipkart', 'myntra', 'clothes', 'apparel', 'wear', 'footwear', 'online', 'store', 'mall'],
+  'healthcare': ['medicine', 'doctor', 'hospital', 'clinic', 'health', 'pharmacy', 'medical', 'dentist', 'eye', 'checkup', 'lab'],
+  'entertainment': ['movie', 'netflix', 'prime', 'hotstar', 'entertainment', 'game', 'gaming', 'music', 'concert', 'ticket'],
+  'freelance': ['freelance', 'freelancing', 'business', 'project', 'contract', 'gig', 'client'],
+  'investment': ['investment', 'invest', 'mutual', 'fund', 'stock', 'share', 'fd', 'fixed deposit', 'sip', 'trading'],
+  'education': ['education', 'course', 'class', 'training', 'school', 'college', 'university', 'book', 'library', 'fee', 'tuition'],
+  'insurance': ['insurance', 'life', 'health', 'vehicle', 'bike', 'car insurance', 'premium'],
+  'gift': ['gift', 'donation', 'charity', 'donate', 'present', 'give'],
+  'travel': ['travel', 'trip', 'vacation', 'holiday', 'hotel', 'flight', 'airline', 'booking'],
+  'subscription': ['subscription', 'membership', 'premium', 'renew', 'renewal', 'monthly'],
+  'groceries': ['groceries', 'grocery', 'supermarket', 'mart', 'store', 'market'],
+};
+
+String _matchCategoryByKeywords(String text, List<CategoryType> userCategories) {
+  final lower = text.toLowerCase();
+
+  // 1. Score each user category based on keyword matches
+  final scores = <String, int>{};
+  for (final cat in userCategories) {
+    final catLower = cat.name.toLowerCase();
+    int score = 0;
+
+    // Check if any keyword for this category appears in the text
+    for (final entry in _keywordCategoryMap.entries) {
+      if (entry.key == catLower || entry.value.any((kw) => catLower.contains(kw))) {
+        for (final kw in entry.value) {
+          if (lower.contains(kw)) score += kw.length;
+        }
+      }
+    }
+
+    // Bonus: exact category name mention
+    if (lower.contains(catLower)) score += catLower.length * 2;
+
+    // Bonus: income/expense type match
+    if (cat.transactionType == 'income') {
+      final incomeWords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus', 'freelance', 'business'];
+      if (incomeWords.any((w) => lower.contains(w))) score += 5;
+    }
+
+    if (score > 0) scores[cat.name] = score;
+  }
+
+  // 2. Pick the highest-scoring category
+  if (scores.isNotEmpty) {
+    return scores.entries.reduce((a, b) => a.value > b.value ? a : b).key;
+  }
+
+  // 3. Fallback: first category matching detected type
+  final type = _detectType(text);
+  final fallback = userCategories.where((c) => c.transactionType == type).toList()
+    ..sort((a, b) => a.name.length.compareTo(b.name.length));
+  if (fallback.isNotEmpty) return fallback.first.name;
+
+  return 'General';
+}
+
+String _detectType(String text) {
+  final lower = text.toLowerCase();
+  final incomeWords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus', 'freelance', 'business'];
+  final expenseWords = ['spent', 'paid', 'bought', 'gave', 'bill', 'purchase', 'debited', 'minus', 'gave', 'pay', 'buy'];
+
+  for (final w in incomeWords) {
+    if (lower.contains(w)) return 'income';
+  }
+  for (final w in expenseWords) {
+    if (lower.contains(w)) return 'expense';
+  }
+  return 'expense';
 }
 
 class _SmartAiInputState extends ConsumerState<SmartAiInput> {
@@ -56,11 +136,10 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   void dispose() {
     _placeholderTimer?.cancel();
     _controller.dispose();
+    _speech.stop();
     super.dispose();
   }
 
-  /// Maps the app language to a speech-recognition locale so voice input
-  /// understands the language the user actually speaks.
   String get _speechLocale {
     final lang = Localizations.localeOf(context).languageCode;
     switch (lang) {
@@ -84,13 +163,16 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         _speech.listen(
           localeId: _speechLocale,
           onResult: (val) {
-            setState(() {
-              _controller.text = val.recognizedWords;
-              if (val.finalResult) {
-                _isListening = false;
-                _processInput(val.recognizedWords);
-              }
-            });
+            _controller.text = val.recognizedWords;
+            if (val.finalResult) {
+              if (!_isListening) return;
+              _isListening = false;
+              _speech.stop();
+              setState(() {});
+              _processInput(val.recognizedWords);
+            } else {
+              setState(() {});
+            }
           },
         );
       }
@@ -98,10 +180,12 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   }
 
   Future<void> _processInput(String text) async {
-    if (text.trim().isEmpty) return;
-    
+    text = text.trim();
+    if (text.isEmpty) return;
+
+    if (_isProcessing) return;
     setState(() => _isProcessing = true);
-    
+
     try {
       final user = ref.read(currentUserProvider);
       if (user == null) return;
@@ -110,24 +194,23 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
 
       final parsed = _parseLocally(text, categories);
-      
+
       if (parsed['status'] == 'error' || parsed['amount'] == null || parsed['amount'] <= 0) {
         if (mounted) {
-          _showErrorDialog(parsed['message'] ?? "I didn't catch an amount. Please try saying something like 'Spent 200 on food'.");
+          _showErrorDialog(parsed['message'] ?? "I didn't catch an amount. Please try something like 'Spent 200 on food'.");
         }
         return;
       }
 
-      final type = parsed['type'] ?? 'expense';
-      final category = parsed['category'] ?? 'General';
+      final type = parsed['type'] as String;
+      final categoryName = parsed['category'] as String;
 
-      // Find the specific category object to get the correct icon and type matching
       final matchedCat = categories.firstWhere(
-        (c) => c.name.toLowerCase() == category.toLowerCase(),
+        (c) => c.name.toLowerCase() == categoryName.toLowerCase(),
         orElse: () => categories.firstWhere(
           (c) => c.transactionType == type,
-          orElse: () => CategoryType(id: '', name: category, color: '#3B82F6', transactionType: type)
-        )
+          orElse: () => CategoryType(id: '', name: categoryName, color: '#3B82F6', transactionType: type),
+        ),
       );
 
       final tx = Transaction(
@@ -136,18 +219,36 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         category: matchedCat.name,
         categoryType: matchedCat.transactionType,
         date: DateTime.now().millisecondsSinceEpoch,
-        note: parsed['note'] ?? text,
+        note: parsed['note'] as String? ?? text,
         type: type,
         icon: matchedCat.icon ?? _inferIcon(matchedCat.name),
       );
 
-      await ref.read(firestoreServiceProvider).transactions.add(tx.toMap());
-      
-      // Evaluate backend-driven notification rules (non-blocking)
+      await ref.read(firestoreServiceProvider).addTransaction(tx, user.uid);
+
+      ref.read(firestoreServiceProvider).recordLog(
+        workspaceId: workspaceId,
+        userId: user.uid,
+        userName: user.displayName ?? user.email?.split('@').first ?? 'User',
+        action: 'added',
+        entityType: 'transaction',
+        entityName: tx.note.isNotEmpty ? tx.note : tx.category,
+      );
+
       ref.read(firestoreServiceProvider).evaluateNotificationRules(
         user.uid,
         tx.toMap(),
         (title, body) => ref.read(localNotificationServiceProvider).showNotification(
+          id: DateTime.now().millisecondsSinceEpoch.hashCode,
+          title: title,
+          body: body,
+        ),
+      );
+
+      ref.read(budgetAlertServiceProvider).checkTransactionBudget(
+        userId: user.uid,
+        txData: tx.toMap(),
+        showNotification: (title, body) => ref.read(localNotificationServiceProvider).showNotification(
           id: DateTime.now().millisecondsSinceEpoch.hashCode,
           title: title,
           body: body,
@@ -160,7 +261,6 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
           _showConfirmation = true;
           _controller.clear();
         });
-        
         Future.delayed(const Duration(seconds: 4), () {
           if (mounted) setState(() => _showConfirmation = false);
         });
@@ -179,18 +279,17 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
 
   Map<String, dynamic> _parseLocally(String input, List<CategoryType> userCategories) {
     final text = input.toLowerCase().trim();
-    
+
     // 1. Extract Amount
     double? amount;
     String amountStr = '';
     final amountRegex = RegExp(r'(\d+[.,]?\d*)\s*([kK]?)');
     final match = amountRegex.firstMatch(text);
-    
+
     if (match != null) {
       amountStr = match.group(0)!;
       final valuePart = match.group(1)!.replaceAll(',', '');
       amount = double.tryParse(valuePart);
-      
       if (amount != null && match.group(2)!.toLowerCase() == 'k') {
         amount *= 1000;
       }
@@ -200,87 +299,46 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       return {'status': 'error', 'message': 'Could not find a valid amount.'};
     }
 
-    // 2. Determine Type (Income vs Expense)
-    final incomeKeywords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus'];
-    final expenseKeywords = ['spent', 'paid', 'bought', 'gave', 'bill', 'purchase', 'debited', 'minus', 'gave'];
-    
-    String type = 'expense';
-    for (var k in incomeKeywords) {
-      if (text.contains(k)) {
-        type = 'income';
-        break;
-      }
-    }
-    // Expense keywords override if both exist (e.g. "Paid for refund" is unlikely but safe)
-    for (var k in expenseKeywords) {
-      if (text.contains(k)) {
-        type = 'expense';
-        break;
-      }
-    }
+    // 2. Determine Type
+    final type = _detectType(input);
 
-    // 3. Match Category from User Categories
-    String? matchedCategory;
-    CategoryType? bestMatch;
-    
-    // Sort by name length descending to match most specific first (e.g. "Home Rent" before "Rent")
-    final sortedCats = [...userCategories]..sort((a, b) => b.name.length.compareTo(a.name.length));
-    
-    for (var cat in sortedCats) {
-      if (text.contains(cat.name.toLowerCase())) {
-        bestMatch = cat;
-        matchedCategory = cat.name;
-        break;
-      }
-    }
+    // 3. Match Category using smart keyword engine
+    final category = _matchCategoryByKeywords(input, userCategories);
 
-    // Fallback category if no match
-    if (matchedCategory == null) {
-      final fallback = sortedCats.firstWhere(
-        (c) => (c.name.toLowerCase() == 'general' || c.name.toLowerCase() == 'other') && c.transactionType == type,
-        orElse: () => sortedCats.firstWhere(
-          (c) => c.transactionType == type,
-          orElse: () => userCategories.isNotEmpty ? userCategories.first : CategoryType(id: '', name: 'General', color: '', transactionType: type)
-        )
-      );
-      matchedCategory = fallback.name;
-    }
-
-    // 4. Extract Note
-    // Remove amount and category from text to get the note
+    // 4. Extract Note — strip amount and known words
     String note = input;
     note = note.replaceFirst(RegExp(amountStr, caseSensitive: false), '');
-    if (bestMatch != null) {
-      note = note.replaceFirst(RegExp(bestMatch.name, caseSensitive: false), '');
+    note = note.replaceFirst(RegExp(RegExp.escape(category), caseSensitive: false), '');
+    final stripWords = ['spent', 'paid', 'bought', 'gave', 'purchase', 'received', 'got', 'credited', 'salary', 'on', 'for', 'at', 'to', 'from', 'bill', 'paid for', 'pay'];
+    for (final w in stripWords) {
+      note = note.replaceFirst(RegExp('\\b$w\\b', caseSensitive: false), '');
     }
-    
-    // Clean up keywords from note
-    final allKeywords = [...incomeKeywords, ...expenseKeywords, 'on', 'for', 'at', 'to', 'from'];
-    for (var k in allKeywords) {
-      note = note.replaceFirst(RegExp('\\b$k\\b', caseSensitive: false), '');
-    }
-
     note = note.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (note.isEmpty) note = input; // Fallback to full input if note is empty
+    if (note.isEmpty) note = input;
 
     return {
       'status': 'success',
       'amount': amount,
       'type': type,
-      'category': matchedCategory,
+      'category': category,
       'note': note,
     };
   }
 
   String _inferIcon(String category) {
     final cat = category.toLowerCase();
-    if (cat.contains('food') || cat.contains('restaurant') || cat.contains('tea')) return 'pizza';
-    if (cat.contains('salary') || cat.contains('income')) return 'money';
-    if (cat.contains('rent') || cat.contains('house')) return 'house';
-    if (cat.contains('bill') || cat.contains('electricity')) return 'lightning';
-    if (cat.contains('transport') || cat.contains('car') || cat.contains('uber')) return 'car';
-    if (cat.contains('shopping')) return 'bag';
-    if (cat.contains('freelance') || cat.contains('work')) return 'briefcase';
+    if (cat.contains('food') || cat.contains('restaurant') || cat.contains('grocery')) return 'pizza';
+    if (cat.contains('salary') || cat.contains('income') || cat.contains('freelance')) return 'money';
+    if (cat.contains('rent') || cat.contains('house') || cat.contains('home')) return 'house';
+    if (cat.contains('bill') || cat.contains('electricity') || cat.contains('utility')) return 'lightning';
+    if (cat.contains('transport') || cat.contains('car') || cat.contains('uber') || cat.contains('fuel')) return 'car';
+    if (cat.contains('shopping') || cat.contains('clothes')) return 'bag';
+    if (cat.contains('health') || cat.contains('medicine') || cat.contains('doctor')) return 'heart';
+    if (cat.contains('entertainment') || cat.contains('movie') || cat.contains('game')) return 'game';
+    if (cat.contains('education') || cat.contains('book') || cat.contains('course')) return 'book';
+    if (cat.contains('investment') || cat.contains('stock') || cat.contains('fund')) return 'chart';
+    if (cat.contains('travel') || cat.contains('hotel') || cat.contains('flight')) return 'airplane';
+    if (cat.contains('subscription') || cat.contains('membership')) return 'repeat';
     return 'tag';
   }
 
@@ -332,7 +390,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
               const SizedBox(width: 12),
               Icon(
                 _isProcessing ? PhosphorIcons.circleNotch() : PhosphorIcons.sparkle(),
-                color: AppColors.primaryColor, 
+                color: AppColors.primaryColor,
                 size: 20,
               ),
               const SizedBox(width: 12),
@@ -375,7 +433,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   Widget _buildConfirmationCard() {
     final tx = _lastSavedTx!;
     final isIncome = tx.type == 'income';
-    
+
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
@@ -392,9 +450,21 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Transaction Saved!', 
-                  style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
-                Text(tx.note, 
+                Row(
+                  children: [
+                    const Text('Saved!', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryColor.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(tx.category, style: const TextStyle(color: AppColors.primaryColor, fontSize: 10, fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+                Text(tx.note,
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
               ],
