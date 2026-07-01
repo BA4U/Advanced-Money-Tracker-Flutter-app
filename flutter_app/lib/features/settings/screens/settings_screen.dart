@@ -49,6 +49,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   
   String _currency = 'INR';
   String _language = 'en';
+  int _monthlyCycleStart = 1;
   bool _budgetAlerts = true;
   bool _smartAdvisor = false;
   double _monthlySavingsGoal = 0;
@@ -82,6 +83,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         _apiKeyController.text = apiKey;
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
+        _monthlyCycleStart = data['monthlyCycleStart'] as int? ?? 1;
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
         _smartAdvisor = data['smartAdvisor'] as bool? ?? false;
         _monthlySavingsGoal = (data['monthlySavingsGoal'] as num?)?.toDouble() ?? 0;
@@ -230,6 +232,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       await firestore.userDoc(user.uid).set({
         'currency': _currency,
         'language': _language,
+        'monthlyCycleStart': _monthlyCycleStart,
         'budgetAlerts': _budgetAlerts,
         'smartAdvisor': _smartAdvisor,
         'monthlySavingsGoal': _monthlySavingsGoal,
@@ -314,6 +317,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
               _PreferencesTab(
                 currency: _currency,
                 language: _language,
+                monthlyCycleStart: _monthlyCycleStart,
                 budgetAlerts: _budgetAlerts,
                 smartAdvisor: _smartAdvisor,
                 apiKeyController: _apiKeyController,
@@ -322,6 +326,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                   setState(() => _language = v!);
                   ref.read(localeProvider.notifier).setLocale(v!);
                 },
+                onMonthlyCycleStartChanged: (v) => setState(() => _monthlyCycleStart = v!),
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
                 onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
                 onSave: _saveAllSettings,
@@ -960,11 +965,13 @@ class _ProfileTab extends ConsumerWidget {
 class _PreferencesTab extends ConsumerWidget {
   final String currency;
   final String language;
+  final int monthlyCycleStart;
   final bool budgetAlerts;
   final bool smartAdvisor;
   final TextEditingController apiKeyController;
   final ValueChanged<String?> onCurrencyChanged;
   final ValueChanged<String?> onLanguageChanged;
+  final ValueChanged<int?> onMonthlyCycleStartChanged;
   final ValueChanged<bool> onBudgetAlertsChanged;
   final ValueChanged<bool> onSmartAdvisorChanged;
   final VoidCallback onSave;
@@ -973,11 +980,13 @@ class _PreferencesTab extends ConsumerWidget {
   const _PreferencesTab({
     required this.currency,
     required this.language,
+    required this.monthlyCycleStart,
     required this.budgetAlerts,
     required this.smartAdvisor,
     required this.apiKeyController,
     required this.onCurrencyChanged,
     required this.onLanguageChanged,
+    required this.onMonthlyCycleStartChanged,
     required this.onBudgetAlertsChanged,
     required this.onSmartAdvisorChanged,
     required this.onSave,
@@ -1026,6 +1035,17 @@ class _PreferencesTab extends ConsumerWidget {
                       child: Text(AppConstants.languageNames[l] ?? l),
                     )).toList(),
                     onChanged: onLanguageChanged,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildDropdown<int>(
+                    label: 'Monthly Cycle Start Day',
+                    value: monthlyCycleStart,
+                    icon: PhosphorIcons.calendar(),
+                    items: List.generate(28, (i) => i + 1).map((d) => DropdownMenuItem(
+                      value: d,
+                      child: Text('Day $d of the month'),
+                    )).toList(),
+                    onChanged: onMonthlyCycleStartChanged,
                   ),
                   const SizedBox(height: 24),
                   const Text('Voice & Accessibility', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
