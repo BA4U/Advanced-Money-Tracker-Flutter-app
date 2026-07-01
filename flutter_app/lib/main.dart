@@ -12,6 +12,7 @@ import 'l10n/gen/app_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
+import 'core/widgets/splash_screen.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -19,6 +20,14 @@ import 'core/platform/mobile_initializer.dart'
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 1. Start showing the Splash Screen immediately to the user
+  runApp(
+    const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: SplashScreen(),
+    ),
+  );
 
   // --- GLOBAL CRASH PROTECTION ---
   FlutterError.onError = (details) {
@@ -32,12 +41,14 @@ void main() async {
   };
 
   try {
-    // Parallelize initialization to reduce splash screen time
+    // 2. Parallelize initialization while the splash screen is visible
     await Future.wait([
       Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       ),
       dotenv.load(fileName: ".env"),
+      CacheService.init(),
+      platform.getPlatformInitializer().initMain(),
     ]);
 
     EmailService.configure(
@@ -47,17 +58,12 @@ void main() async {
       templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
     );
 
-    // Call the platform-specific initializer
-    await platform.getPlatformInitializer().initMain();
-
-    // Initialize local cache (Hive)
-    await CacheService.init();
-    
   } catch (e, stack) {
     FirebaseCrashlytics.instance.recordError(e, stack);
     debugPrint('Critical Initialization Error: $e');
   }
 
+  // 3. Once initialized, launch the full Riverpod app
   runApp(
     const ProviderScope(
       child: MoneyTrackerApp(),
