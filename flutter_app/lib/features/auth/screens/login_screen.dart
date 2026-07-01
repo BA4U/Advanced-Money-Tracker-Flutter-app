@@ -85,6 +85,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+          user.uid,
+          user.email ?? '',
+          user.displayName,
+        );
       }
     } catch (e) {
       if (mounted) {

@@ -56,6 +56,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+          user.uid,
+          user.email ?? _emailController.text.trim(),
+          user.displayName,
+        );
         await ref.read(authServiceProvider).sendVerificationEmail();
       }
       if (mounted) {
