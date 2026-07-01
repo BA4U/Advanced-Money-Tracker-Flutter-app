@@ -25,10 +25,6 @@ import '../../../core/utils/l10n_ext.dart';
 final transactionsLimitProvider = StateProvider<int>((ref) => 20);
 
 final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   final firestore = ref.read(firestoreServiceProvider);
   final cache = ref.read(cacheServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -73,10 +69,6 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
 }
 
 final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return 'INR';
-
   final firestore = ref.read(firestoreServiceProvider);
   final doc = await firestore.userDoc(userId).get();
   if (doc.exists) {
@@ -103,7 +95,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final txAsync = ref.watch(transactionsProvider(user.uid));
     final limit = ref.watch(transactionsLimitProvider);
@@ -114,8 +106,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: txAsync.when(
-        loading: () => const LoadingWidget(message: 'Loading your transactions...'),
+      body: txAsync.maybeWhen(
         error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (transactions) {
           var filtered = transactions;
@@ -244,6 +235,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ),
           );
         },
+        orElse: () => const SizedBox.shrink(),
       ),
     );
   }
