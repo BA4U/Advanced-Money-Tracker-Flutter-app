@@ -22,63 +22,102 @@ class SmartAiInput extends ConsumerStatefulWidget {
   ConsumerState<SmartAiInput> createState() => _SmartAiInputState();
 }
 
-/// Maps spoken keywords to likely category names so voice input
+/// Maps spoken keywords to likely transaction types so voice input
 /// categorises intelligently without needing AI credits.
+/// Works with user-created categories by matching individual words
+/// and keyword relationships.
 const _keywordCategoryMap = {
-  'food': ['food', 'restaurant', 'pizza', 'burger', 'lunch', 'dinner', 'breakfast', 'snack', 'meal', 'eat', 'dine', 'zomato', 'swiggy', 'groceries', 'grocery', 'vegetable', 'fruit', 'milk', 'bread', 'tea', 'coffee'],
-  'rent': ['rent', 'house', 'apartment', 'flat', 'lease', 'tenancy'],
-  'salary': ['salary', 'wage', 'paycheck', 'pay', 'income', 'credited', 'received'],
-  'bills': ['bill', 'electricity', 'water', 'internet', 'phone', 'mobile', 'recharge', 'utility', 'gas', 'wifi', 'broadband'],
-  'transport': ['uber', 'ola', 'taxi', 'cab', 'auto', 'bus', 'train', 'metro', 'fuel', 'petrol', 'diesel', 'transport', 'fare', 'toll', 'parking'],
-  'shopping': ['shopping', 'amazon', 'flipkart', 'myntra', 'clothes', 'apparel', 'wear', 'footwear', 'online', 'store', 'mall'],
-  'healthcare': ['medicine', 'doctor', 'hospital', 'clinic', 'health', 'pharmacy', 'medical', 'dentist', 'eye', 'checkup', 'lab'],
-  'entertainment': ['movie', 'netflix', 'prime', 'hotstar', 'entertainment', 'game', 'gaming', 'music', 'concert', 'ticket'],
-  'freelance': ['freelance', 'freelancing', 'business', 'project', 'contract', 'gig', 'client'],
-  'investment': ['investment', 'invest', 'mutual', 'fund', 'stock', 'share', 'fd', 'fixed deposit', 'sip', 'trading'],
-  'education': ['education', 'course', 'class', 'training', 'school', 'college', 'university', 'book', 'library', 'fee', 'tuition'],
+  'food': ['food', 'restaurant', 'pizza', 'burger', 'lunch', 'dinner', 'breakfast', 'snack', 'meal', 'eat', 'dine', 'zomato', 'swiggy', 'groceries', 'grocery', 'vegetable', 'fruit', 'milk', 'bread', 'tea', 'coffee', 'cafe', 'bakery'],
+  'rent': ['rent', 'house', 'apartment', 'flat', 'lease', 'tenancy', 'accommodation'],
+  'salary': ['salary', 'wage', 'paycheck', 'pay', 'income', 'credited', 'received', 'monthly pay'],
+  'bills': ['bill', 'electricity', 'water', 'internet', 'phone', 'mobile', 'recharge', 'utility', 'gas', 'wifi', 'broadband', 'maintenance'],
+  'transport': ['uber', 'ola', 'taxi', 'cab', 'auto', 'bus', 'train', 'metro', 'fuel', 'petrol', 'diesel', 'transport', 'fare', 'toll', 'parking', 'commute', 'travel'],
+  'shopping': ['shopping', 'amazon', 'flipkart', 'myntra', 'clothes', 'apparel', 'wear', 'footwear', 'online', 'store', 'mall', 'clothing'],
+  'healthcare': ['medicine', 'doctor', 'hospital', 'clinic', 'health', 'pharmacy', 'medical', 'dentist', 'eye', 'checkup', 'lab', 'treatment'],
+  'entertainment': ['movie', 'netflix', 'prime', 'hotstar', 'entertainment', 'game', 'gaming', 'music', 'concert', 'ticket', 'cinema', 'theatre'],
+  'freelance': ['freelance', 'freelancing', 'business', 'project', 'contract', 'gig', 'client', 'consulting'],
+  'investment': ['investment', 'invest', 'mutual', 'fund', 'stock', 'share', 'fd', 'fixed deposit', 'sip', 'trading', 'dividend'],
+  'education': ['education', 'course', 'class', 'training', 'school', 'college', 'university', 'book', 'library', 'fee', 'tuition', 'coaching'],
   'insurance': ['insurance', 'life', 'health', 'vehicle', 'bike', 'car insurance', 'premium'],
-  'gift': ['gift', 'donation', 'charity', 'donate', 'present', 'give'],
-  'travel': ['travel', 'trip', 'vacation', 'holiday', 'hotel', 'flight', 'airline', 'booking'],
-  'subscription': ['subscription', 'membership', 'premium', 'renew', 'renewal', 'monthly'],
-  'groceries': ['groceries', 'grocery', 'supermarket', 'mart', 'store', 'market'],
+  'gift': ['gift', 'donation', 'charity', 'donate', 'present', 'give', 'offering'],
+  'travel': ['travel', 'trip', 'vacation', 'holiday', 'hotel', 'flight', 'airline', 'booking', 'tour'],
+  'subscription': ['subscription', 'membership', 'premium', 'renew', 'renewal', 'monthly', 'weekly subscription'],
+  'groceries': ['supermarket', 'mart', 'store', 'market', 'provisions'],
 };
+
+/// Scores a user category against spoken text by checking:
+///  1. Full category name mentioned in text (highest confidence)
+///  2. Individual words from category name appearing in text
+///  3. Keyword group matches (e.g. "groceries" → food group)
+///  4. Income/expense type bonus
+int _scoreCategory(String catLower, String lowerText, List<String> catWords) {
+  int score = 0;
+
+  // 1. Full category name appears in speech (e.g. "groceries" matches "Groceries & Household")
+  if (lowerText.contains(catLower)) {
+    score += catLower.length * 3;
+  }
+
+  // 2. Any word from the category name appears in speech
+  //    (e.g. category "Eating Out" → speech mentions "eating" or "out")
+  for (final word in catWords) {
+    if (word.length >= 3 && lowerText.contains(word)) {
+      score += word.length * 2;
+    }
+  }
+
+  // 3. Keyword group matching — find which keyword groups relate to this category
+  //    then check how many of those keywords appear in the speech
+  final matchedGroups = <String>{};
+  for (final entry in _keywordCategoryMap.entries) {
+    final groupKey = entry.key;
+    final groupKeywords = entry.value;
+
+    // Does this category relate to this keyword group?
+    final relatesToGroup = catLower.contains(groupKey) ||
+        groupKey.contains(catLower) ||
+        catWords.any((w) => groupKeywords.any((kw) => w.contains(kw) || kw.contains(w)));
+
+    if (relatesToGroup) {
+      matchedGroups.add(groupKey);
+    }
+  }
+
+  // Score each matched group's keywords found in the text
+  for (final group in matchedGroups) {
+    for (final kw in _keywordCategoryMap[group]!) {
+      if (lowerText.contains(kw)) {
+        score += kw.length;
+      }
+    }
+  }
+
+  return score;
+}
 
 String _matchCategoryByKeywords(String text, List<CategoryType> userCategories) {
   final lower = text.toLowerCase();
 
-  // 1. Score each user category based on keyword matches
   final scores = <String, int>{};
   for (final cat in userCategories) {
     final catLower = cat.name.toLowerCase();
-    int score = 0;
+    final catWords = catLower.split(RegExp(r'[\s/&,()\-+]+')).where((w) => w.length >= 2).toList();
 
-    // Check if any keyword for this category appears in the text
-    for (final entry in _keywordCategoryMap.entries) {
-      if (entry.key == catLower || entry.value.any((kw) => catLower.contains(kw))) {
-        for (final kw in entry.value) {
-          if (lower.contains(kw)) score += kw.length;
-        }
-      }
-    }
+    int score = _scoreCategory(catLower, lower, catWords);
 
-    // Bonus: exact category name mention
-    if (lower.contains(catLower)) score += catLower.length * 2;
-
-    // Bonus: income/expense type match
+    // Income/expense type bonus
     if (cat.transactionType == 'income') {
       final incomeWords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus', 'freelance', 'business'];
-      if (incomeWords.any((w) => lower.contains(w))) score += 5;
+      if (incomeWords.any((w) => lower.contains(w))) score += 8;
     }
 
     if (score > 0) scores[cat.name] = score;
   }
 
-  // 2. Pick the highest-scoring category
   if (scores.isNotEmpty) {
     return scores.entries.reduce((a, b) => a.value > b.value ? a : b).key;
   }
 
-  // 3. Fallback: first category matching detected type
   final type = _detectType(text);
   final fallback = userCategories.where((c) => c.transactionType == type).toList()
     ..sort((a, b) => a.name.length.compareTo(b.name.length));
