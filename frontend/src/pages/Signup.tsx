@@ -137,7 +137,7 @@ export function Signup() {
         <div className="auth-container">
             <Card className="auth-card" variant="glass">
                 <div className="auth-logo">
-                    <img src="/logo.png" alt="AMT Logo" />
+                    <img src="/logo_square.png" alt="AMT Logo" />
                 </div>
                 <h2 className="auth-title">Create Account</h2>
                 <p className="auth-subtitle">Begin your financial journey</p>
