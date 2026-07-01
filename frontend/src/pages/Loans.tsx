@@ -17,6 +17,7 @@ import {
     Landmark,
     MoreVertical
 } from 'lucide-react';
+import { LoanSmartAdvice } from '../components/LoanSmartAdvice';
 import { Card } from '../components/Card';
 import { NoData } from '../components/NoData';
 import { useAuth } from '../hooks/useAuth';
@@ -27,6 +28,8 @@ import { subscribeToRecurringTransactions } from '../services/automation';
 import { getFinancialAdvice } from '../services/gemini';
 import { LoanModal } from '../components/LoanModal';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { useToast } from '../contexts/ToastContext';
+import { getPlanEntitlements } from '../utils/subscription';
 import ReactMarkdown from 'react-markdown';
 import type { Loan, UserProfile, Transaction, Goal, RecurringTransaction } from '../types';
 import './Loans.css';
@@ -53,6 +56,7 @@ export function Loans() {
     const { t } = useTranslation();
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
+    const { showToast } = useToast();
     const [loans, setLoans] = useState<Loan[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [loading, setLoading] = useState(true);
@@ -67,6 +71,7 @@ export function Loans() {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
+    const [showLoanSmartAdvice, setShowLoanSmartAdvice] = useState(false);
 
     useEffect(() => {
         if (!user) return;
@@ -159,6 +164,13 @@ export function Loans() {
 
     const handleAiAnalyze = async () => {
         if (!user) return;
+
+        const entitlements = getPlanEntitlements(userProfile);
+        if (!entitlements.canUseAiCoach) {
+            showToast('AI Loan Analysis requires Savvy or Pro Max plan. Upgrade to unlock.', 'warning');
+            return;
+        }
+
         setAiLoading(true);
         setAiResponse(null);
         setShowAiModal(true);

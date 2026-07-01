@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import { addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, increment, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { createNotification } from '../services/notificationService';
@@ -440,6 +440,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (normalizedEmail === normalizeEmail(user.email)) {
             throw new Error('You cannot invite yourself.');
         }
+        
+        // Validate email domain to prevent fake invites
+        const emailDomain = normalizedEmail.split('@')[1];
+        const knownEmailDomains = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'protonmail.com', 'mail.com'];
+        if (!knownEmailDomains.includes(emailDomain) && !emailDomain.includes('.')) {
+            throw new Error('Please enter a valid email address.');
+        }
+        
+        // Check if email exists in users collection to prevent fake invitations
+        try {
+            const userQuery = query(collection(db, 'users'), where('email', '==', normalizedEmail));
+            const userSnapshot = await getDocs(userQuery);
+            if (userSnapshot.empty) {
+                // Email doesn't exist in the system - check if it's a disposable email
+                const knownDisposableDomains = ['temp-mail.org', 'guerrillamail.com', 'mailinator.com', 'tempmail.net'];
+                if (knownDisposableDomains.includes(emailDomain) || emailDomain.includes('temp')) {
+                    throw new Error('This email appears to be disposable or temporary. Please use a permanent email address.');
+                }
+                throw new Error('This email address does not exist in our system. Please verify the email is correct.');
+            }
+        } catch (error) {
+            // If validation fails, don't create the invitation
+            console.warn('[Invite] Email validation failed:', error);
+            throw new Error('Unable to validate email. Please try again or use a different email.');
+        }
 
         const allKnownWorkspaces = [...workspaces, ...invitedWorkspaces, ...pendingLegacyInvitedWorkspaces];
         const workspace = allKnownWorkspaces.find(w => w.id === workspaceId);
@@ -479,10 +504,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             throw new Error('This user is already a member of the workspace.');
         }
 
-        // Rate Limit Check (Professional 3-invitations-per-day limit)
+        // Member Limit Check by Tier
+        const currentMemberCount = Object.keys(workspace.members || {}).length;
         const userDocRef = doc(db, 'users', user.uid);
         const userDocSnap = await getDoc(userDocRef);
         const userData = userDocSnap.exists() ? userDocSnap.data() : {};
+        const tier = userData.tier || 'free';
+        const maxMembers = tier === 'pro' ? 100 : tier === 'premium' ? 50 : 2;
+        if (currentMemberCount >= maxMembers) {
+            const planUpgrade = tier === 'free' ? 'Savvy or Pro Max' : 'Pro Max';
+            throw new Error(`Member limit reached (${currentMemberCount}/${maxMembers}). Upgrade to ${planUpgrade} to add more members.`);
+        }
+
+        // Workspace-wide daily invite cap for Premium (max 5/day to save email credits)
+        if (tier === 'premium') {
+            const wsDocRef = doc(db, 'workspaces', workspaceId);
+            const wsDocSnap = await getDoc(wsDocRef);
+            const wsData = wsDocSnap.exists() ? wsDocSnap.data() : {};
+            const todayDateStr = new Date().toISOString().split('T')[0];
+            const storedDate = wsData.dailyInviteDate || '';
+            let dailyCount = wsData.dailyInviteCount || 0;
+
+            if (storedDate !== todayDateStr) {
+                await setDoc(wsDocRef, { dailyInviteCount: 1, dailyInviteDate: todayDateStr }, { merge: true });
+            } else if (dailyCount >= 5) {
+                throw new Error('Daily invite limit reached (max 5/day). Try again tomorrow.');
+            } else {
+                await updateDoc(wsDocRef, { dailyInviteCount: increment(1) });
+            }
+        }
+
         const inviteLogs = userData.inviteSentLogs || {};
         const logKey = `${normalizedEmail}_${workspaceId}`;
         const log = inviteLogs[logKey] || { count: 0, lastSent: 0 };

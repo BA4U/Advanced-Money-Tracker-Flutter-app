@@ -41,8 +41,28 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
     final isPremium = ref.watch(isPremiumProvider);
     final isPro = ref.watch(isProProvider);
     
-    // If they have the highest tier (Pro), we hide the upgrade button
-    if (isPro) return const SizedBox.shrink();
+    // Determine colors and labels based on tier
+    List<Color> gradientColors;
+    String title;
+    String subtitle;
+    IconData icon;
+
+    if (isPro) {
+      gradientColors = [const Color(0xFFF472B6), const Color(0xFFDB2777)]; // Pink/Magenta for Pro
+      title = 'Pro Member';
+      subtitle = 'Elite AI Features Active';
+      icon = PhosphorIcons.sketchLogo(PhosphorIconsStyle.fill);
+    } else if (isPremium) {
+      gradientColors = [const Color(0xFF818CF8), const Color(0xFF6366F1)]; // Indigo for Premium
+      title = 'Premium Member';
+      subtitle = 'AI Coach Unlocked';
+      icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
+    } else {
+      gradientColors = [AppColors.goldenYellow, const Color(0xFFD4AF37)]; // Gold for Free
+      title = context.l10n.goPremium;
+      subtitle = context.l10n.unlockAICoach;
+      icon = PhosphorIcons.crown();
+    }
 
     return AnimatedBuilder(
       animation: _glowAnimation,
@@ -53,7 +73,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
-                color: (isPremium ? Colors.purple : AppColors.primaryColor).withOpacity(0.3),
+                color: gradientColors.first.withOpacity(0.3),
                 blurRadius: _glowAnimation.value,
                 spreadRadius: _glowAnimation.value / 4,
               ),
@@ -73,9 +93,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: isPremium 
-                      ? [const Color(0xFF6366F1), const Color(0xFFA855F7)] // Purple gradient for Pro upgrade
-                      : [AppColors.goldenYellow, const Color(0xFFD4AF37)], // Golden yellow gradient for Premium
+                    colors: gradientColors,
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -84,8 +102,8 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 child: Row(
                   children: [
                     Icon(
-                      isPremium ? PhosphorIcons.crown(PhosphorIconsStyle.fill) : PhosphorIcons.crown(),
-                      color: Colors.black,
+                      icon,
+                      color: isPremium || isPro ? Colors.white : Colors.black,
                       size: 22
                     ),
                     const SizedBox(width: 10),
@@ -93,19 +111,31 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(isPremium ? context.l10n.upgradeToPro : context.l10n.goPremium,
+                          Text(title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: -0.2)),
+                            style: TextStyle(
+                              color: isPremium || isPro ? Colors.white : Colors.black, 
+                              fontWeight: FontWeight.w900, 
+                              fontSize: 14, 
+                              letterSpacing: -0.2
+                            )),
                           const SizedBox(height: 2),
-                          Text(isPremium ? context.l10n.unlockProMax : context.l10n.unlockAICoach,
+                          Text(subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.black54, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                            style: TextStyle(
+                              color: isPremium || isPro ? Colors.white.withOpacity(0.8) : Colors.black54, 
+                              fontSize: 10.5, 
+                              fontWeight: FontWeight.w600
+                            )),
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right, color: Colors.black54, size: 20),
+                    Icon(Icons.chevron_right, 
+                      color: isPremium || isPro ? Colors.white.withOpacity(0.8) : Colors.black54, 
+                      size: 20
+                    ),
                   ],
                 ),
               ),
