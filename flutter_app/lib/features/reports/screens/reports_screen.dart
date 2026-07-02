@@ -242,6 +242,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (user == null) return const LoadingWidget();
 
     final reportsAsync = ref.watch(reportsProvider(user.uid));
+    final data = reportsAsync.valueOrNull;
+    final isLoading = reportsAsync.isLoading && data == null;
     final perms = ref.watch(workspacePermissionsProvider);
     final filter = ref.watch(reportsFilterProvider);
     final categoriesAsync = ref.watch(categoryTypesProvider);
@@ -249,26 +251,38 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: SafeArea(
-        child: reportsAsync.when(
-          loading: () => const LoadingWidget(message: 'Analyzing your trends...'),
-          error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-          data: (data) => Column(
-            children: [
-              _buildHeader(context, data, perms),
-              _buildFilterRow(filter, categoriesAsync),
-              const SizedBox(height: 16),
-              _buildViewToggle(),
-              Expanded(
-                child: _viewIndex == 0 
-                    ? _CalendarReport(data: data, initialDate: _calendarDate, onDateChanged: (d) => setState(() => _calendarDate = d))
-                    : _TrendReport(data: data),
-              ),
-            ],
-          ),
+        child: Column(
+          children: [
+            _buildHeader(context, data ?? _emptyData(), perms),
+            _buildFilterRow(filter, categoriesAsync),
+            const SizedBox(height: 16),
+            _buildViewToggle(),
+            Expanded(
+              child: data == null && !isLoading
+                  ? const Center(child: Text('Failed to load data'))
+                  : _viewIndex == 0
+                      ? _CalendarReport(data: data ?? _emptyData(), initialDate: _calendarDate, onDateChanged: (d) => setState(() => _calendarDate = d))
+                      : _TrendReport(data: data ?? _emptyData()),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  ReportsData _emptyData() => ReportsData(
+        totalIncome: 0,
+        totalExpense: 0,
+        transactions: [],
+        monthlyData: {},
+        monthlyIncome: {},
+        categoryData: {},
+        dailyData: {},
+        dailyIncome: {},
+        monthlyCategoryMap: {},
+        dailyTxns: {},
+        categoryLabels: {},
+      );
 
   Widget _buildHeader(BuildContext context, ReportsData data, perms) {
     return Padding(
@@ -536,7 +550,15 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text('Export Report', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-              IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(context), 
+                  icon: Icon(PhosphorIcons.x()),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -1099,7 +1121,15 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.pop(context), 
+                    icon: Icon(PhosphorIcons.x()),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 16),

@@ -110,6 +110,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Email',
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.envelope()),
                       ),
                       keyboardType: TextInputType.emailAddress,
@@ -122,8 +123,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Password',
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           icon: Icon(_passwordVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
                           onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
                         ),
@@ -138,8 +142,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Confirm Password',
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           icon: Icon(_confirmVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
                           onPressed: () => setState(() => _confirmVisible = !_confirmVisible),
                         ),

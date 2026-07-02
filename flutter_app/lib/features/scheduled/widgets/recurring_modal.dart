@@ -203,11 +203,19 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                      IconButton(
-                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                        onPressed: () => Navigator.pop(context),
+                      Expanded(
+                        child: Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                          onPressed: () => Navigator.pop(context),
+                        ),
                       ),
                     ],
                   ),
@@ -239,6 +247,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     decoration: InputDecoration(
                       labelText: 'Amount',
                       counterText: "",
+                      isDense: true,
                       prefixIcon: currencyAsync.when(
                         data: (c) => Icon(_currencyIcon(c), color: AppColors.primaryColor),
                         loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -254,20 +263,24 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _frequency,
-                    items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase()))).toList(),
+                    isExpanded: true,
+                    items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase(), overflow: TextOverflow.ellipsis))).toList(),
                     onChanged: (v) => setState(() => _frequency = v!),
                     decoration: InputDecoration(
                       labelText: 'Frequency',
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
                     ),
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _category,
-                    items: scheduledCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                    isExpanded: true,
+                    items: scheduledCategories.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
                     onChanged: (v) => setState(() => _category = v!),
                     decoration: InputDecoration(
                       labelText: 'Category',
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
                     ),
                   ),
@@ -278,6 +291,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     decoration: InputDecoration(
                       labelText: 'Description',
                       counterText: "",
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
                     ),
                   ),
