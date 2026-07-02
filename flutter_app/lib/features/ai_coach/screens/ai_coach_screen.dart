@@ -932,7 +932,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
   Widget _buildInputArea(bool isWeb) {
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, isWeb ? 24 : 32),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, isWeb ? 4 : 8),
       decoration: BoxDecoration(
         color: AppColors.bgDeep,
         border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.5))),
