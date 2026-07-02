@@ -20,23 +20,23 @@ class ActivityLogsScreen extends ConsumerWidget {
     if (user == null) return const LoadingWidget();
 
     final logsAsync = ref.watch(activityLogsProvider(user.uid));
+    final logs = logsAsync.valueOrNull ?? [];
+    final isLoading = logsAsync.isLoading && logs.isEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Monitor all your past actions and account changes.',
-          style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+        title: const Text('Monitor all your past actions and account changes.', style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         centerTitle: false,
       ),
-      body: logsAsync.maybeWhen(
-        data: (logs) => _buildLogList(logs),
-        error: (e, st) {
-          if (logsAsync.hasValue) return _buildLogList(logsAsync.value!);
-          return _buildErrorState(context, ref, user.uid, e);
-        },
-        orElse: () => const LoadingWidget(message: 'Retrieving history...'),
-      ),
+      body: logs.isEmpty && !isLoading
+          ? const EmptyState(message: 'No activity recorded yet')
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              itemCount: logs.length,
+              itemBuilder: (context, index) => _LogItem(log: logs[index]),
+            ),
     );
   }
 

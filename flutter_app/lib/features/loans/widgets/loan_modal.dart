@@ -196,11 +196,17 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                     children: [
                       Expanded(
                         child: Text(widget.loan == null ? 'Track New Loan' : 'Edit Loan',
-                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                            overflow: TextOverflow.ellipsis),
                       ),
-                      IconButton(
-                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                        onPressed: () => Navigator.pop(context),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                          onPressed: () => Navigator.pop(context),
+                        ),
                       ),
                     ],
                   ),
@@ -214,6 +220,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                       labelText: 'Loan Name',
                       hintText: 'e.g. HDFC Home Loan',
                       counterText: "",
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.bank(), color: AppColors.primaryColor),
                     ),
                     validator: (v) {
@@ -234,6 +241,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                           decoration: InputDecoration(
                             labelText: 'Total Loan',
                             counterText: "",
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.money(), color: AppColors.primaryColor),
                           ),
                           validator: (v) {
@@ -254,6 +262,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                           decoration: InputDecoration(
                             labelText: 'Remaining',
                             counterText: "",
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.chartLineDown(), color: AppColors.primaryColor),
                           ),
                           validator: (v) {
@@ -280,6 +289,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                           decoration: InputDecoration(
                             labelText: 'Monthly EMI',
                             counterText: "",
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
                           ),
                           validator: (v) {
@@ -303,6 +313,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                             labelText: 'Interest %',
                             suffixText: '%',
                             counterText: "",
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.percent(), color: AppColors.primaryColor),
                           ),
                           validator: (v) {
@@ -321,10 +332,12 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: _category,
-                          items: loanCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                          isExpanded: true,
+                          items: loanCategories.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
                           onChanged: (v) => setState(() => _category = v!),
                           decoration: InputDecoration(
                             labelText: 'Category',
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
                           ),
                         ),
@@ -333,10 +346,12 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                       Expanded(
                         child: DropdownButtonFormField<int>(
                           value: _nextPaymentDay,
-                          items: List.generate(28, (index) => index + 1).map((d) => DropdownMenuItem(value: d, child: Text('Day $d'))).toList(),
+                          isExpanded: true,
+                          items: List.generate(28, (index) => index + 1).map((d) => DropdownMenuItem(value: d, child: Text('Day $d', overflow: TextOverflow.ellipsis))).toList(),
                           onChanged: (v) => setState(() => _nextPaymentDay = v!),
                           decoration: InputDecoration(
                             labelText: 'Payment Day',
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
                           ),
                         ),

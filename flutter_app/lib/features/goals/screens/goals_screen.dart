@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/utils/error_handler.dart';
@@ -15,6 +16,7 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/l10n_ext.dart';
+import '../../../core/services/gemini_service.dart';
 
 enum GoalSort { date, targetAmount, savedAmount }
 
@@ -50,73 +52,65 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     if (user == null) return const SizedBox.shrink();
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
+    final rawGoals = goalsAsync.valueOrNull ?? [];
+    final isLoading = goalsAsync.isLoading && rawGoals.isEmpty;
     final perms = ref.watch(workspacePermissionsProvider);
     final sortMode = ref.watch(goalSortProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: goalsAsync.maybeWhen(
-        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-        data: (rawGoals) {
-          if (rawGoals.isEmpty) {
-            return EmptyState(
-              message: 'Plan targets. Track progress. Stay on pace.', 
-              actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null, 
+      body: rawGoals.isEmpty && !isLoading
+          ? EmptyState(
+              message: 'Plan targets. Track progress. Stay on pace.',
+              actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null,
               onAction: RbacHelper.canCreateGoals(perms) ? () => _showAddGoal(context) : null,
-            );
-          }
-
-          final goals = [...rawGoals];
-          if (sortMode == GoalSort.date) {
-            goals.sort((a, b) => a.targetDate.compareTo(b.targetDate));
-          } else if (sortMode == GoalSort.targetAmount) {
-            goals.sort((a, b) => b.targetAmount.compareTo(a.targetAmount));
-          } else if (sortMode == GoalSort.savedAmount) {
-            goals.sort((a, b) => b.currentSaved.compareTo(a.currentSaved));
-          }
-
-          final totalTarget = goals.fold(0.0, (sum, g) => sum + g.targetAmount);
-          final totalSaved = goals.fold(0.0, (sum, g) => sum + g.currentSaved);
-          final remaining = totalTarget - totalSaved;
-          final overallPercent = totalTarget > 0 ? (totalSaved / totalTarget) : 0.0;
-
-          return Center(
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.l10n.goalsSubtitle,
-                      style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 16),
-                    _buildSummarySection(context, totalTarget, totalSaved, remaining, overallPercent, isWeb),
-                    const SizedBox(height: 32),
-                    _buildSortToolbar(ref),
-                    const SizedBox(height: 20),
-                    if (isWeb)
-                      _buildWebGoalGrid(context, goals, perms)
-                    else
-                      ...goals.map((goal) => GoalCard(
-                        goal: goal,
-                        compact: false,
-                        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
-                      )),
-                    const SizedBox(height: 24),
-                    if (RbacHelper.canCreateGoals(perms))
-                      _buildAddGoalButton(context, isWeb),
-                    const SizedBox(height: 100),
-                  ],
+            )
+          : Center(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.l10n.goalsSubtitle, style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 16),
+                      _buildSummarySection(context, rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount), rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) - rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) > 0 ? (rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved) / rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount)) : 0.0, isWeb),
+                      const SizedBox(height: 32),
+                      _buildSortToolbar(ref),
+                      const SizedBox(height: 20),
+                      if (isWeb)
+                        _buildWebGoalGrid(context, _sortedGoals(rawGoals, sortMode), perms)
+                      else
+                        ..._sortedGoals(rawGoals, sortMode).map((goal) => GoalCard(
+                              goal: goal,
+                              compact: false,
+                              onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
+                            )),
+                      const SizedBox(height: 24),
+                      if (RbacHelper.canCreateGoals(perms)) _buildAddGoalButton(context, isWeb),
+                      const SizedBox(height: 32),
+                      _buildSmartAdviceSection(context, rawGoals, isWeb),
+                      const SizedBox(height: 100),
+                    ],
+                  ),
                 ),
               ),
             ),
-          );
-        },
-        orElse: () => const SizedBox.shrink(),
-      ),
     );
+  }
+
+  List<Goal> _sortedGoals(List<Goal> goals, GoalSort sortMode) {
+    final list = [...goals];
+    if (sortMode == GoalSort.date) {
+      list.sort((a, b) => a.targetDate.compareTo(b.targetDate));
+    } else if (sortMode == GoalSort.targetAmount) {
+      list.sort((a, b) => b.targetAmount.compareTo(a.targetAmount));
+    } else if (sortMode == GoalSort.savedAmount) {
+      list.sort((a, b) => b.currentSaved.compareTo(a.currentSaved));
+    }
+    return list;
   }
 
 
@@ -271,6 +265,75 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => GoalModal(goal: goal),
+    );
+  }
+
+  Widget _buildSmartAdviceSection(BuildContext context, List<Goal> goals, bool isWeb) {
+    final totalTarget = goals.fold(0.0, (sum, g) => sum + g.targetAmount);
+    final totalSaved = goals.fold(0.0, (sum, g) => sum + g.currentSaved);
+    final goalCount = goals.length;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primaryColor.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(PhosphorIcons.lightbulb(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('AI Goal Analysis',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            goalCount > 0
+              ? 'You have $goalCount goal(s) with a total target of ${Formatters.compactCurrency(totalTarget)}. Get AI-powered recommendations to reach them faster.'
+              : 'Set your first goal and let AI help you plan the fastest path to achieve it.',
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 13, height: 1.5),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                final contextStr = goalCount > 0
+                  ? 'I have $goalCount financial goals with total target ${Formatters.compactCurrency(totalTarget)}, currently saved ${Formatters.compactCurrency(totalSaved)}.'
+                  : 'I want to start setting financial goals.';
+                final question = goalCount > 0
+                  ? 'Analyze my goals and tell me how to reach them faster.'
+                  : 'Help me set my first financial goal.';
+                context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
+              },
+              icon: Icon(PhosphorIcons.robot(), size: 18),
+              label: Text('Ask AI Coach'.toUpperCase(),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

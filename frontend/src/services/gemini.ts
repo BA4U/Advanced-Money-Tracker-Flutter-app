@@ -4,6 +4,7 @@ import { db } from '../lib/firebase';
 import type { Transaction, Goal, RecurringTransaction, Loan } from '../types';
 
 const DAILY_LIMIT = 20;
+const MODEL_NAME = 'gemini-2.5-flash';
 
 /**
  * Fetch keys from Firestore and attempt rotation locally
@@ -11,7 +12,6 @@ const DAILY_LIMIT = 20;
  */
 async function callGeminiWithRotation(executeTask: (model: GenerativeModel) => Promise<any>): Promise<any> {
     try {
-        // 1. Fetch keys from Firestore
         const configDoc = await getDoc(doc(db, 'system_config', 'ai_keys'));
         const keys: string[] = configDoc.data()?.keys || [];
 
@@ -19,7 +19,6 @@ async function callGeminiWithRotation(executeTask: (model: GenerativeModel) => P
             throw new Error("No API keys found in Firestore config.");
         }
 
-        // 2. Load balance: start at a random index
         let startIndex = Math.floor(Math.random() * keys.length);
         let lastError: any;
 
@@ -29,11 +28,10 @@ async function callGeminiWithRotation(executeTask: (model: GenerativeModel) => P
 
             try {
                 const genAI = new GoogleGenerativeAI(apiKey);
-                const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+                const model = genAI.getGenerativeModel({ model: MODEL_NAME });
                 return await executeTask(model);
             } catch (error: any) {
                 lastError = error;
-                // If error is 429 (Rate Limit) or 503 (Overloaded), try the next key
                 if (error.message?.includes('429') || error.message?.includes('503') || error.message?.includes('quota')) {
                     console.warn(`Key #${currentIndex + 1} exhausted. Rotating...`);
                     continue;
@@ -46,6 +44,79 @@ async function callGeminiWithRotation(executeTask: (model: GenerativeModel) => P
         console.error("Gemini Rotation Error:", error);
         throw error;
     }
+}
+
+async function* callGeminiWithRotationStream(executeTask: (model: GenerativeModel) => AsyncGenerator<string, void, unknown>): AsyncGenerator<string, void, unknown> {
+    try {
+        const configDoc = await getDoc(doc(db, 'system_config', 'ai_keys'));
+        const keys: string[] = configDoc.data()?.keys || [];
+
+        if (keys.length === 0) {
+            yield "AI is temporarily unavailable. Please try again later.";
+            return;
+        }
+
+        let startIndex = Math.floor(Math.random() * keys.length);
+        let lastError: any;
+
+        for (let i = 0; i < keys.length; i++) {
+            const currentIndex = (startIndex + i) % keys.length;
+            const apiKey = keys[currentIndex];
+
+            try {
+                const genAI = new GoogleGenerativeAI(apiKey);
+                const model = genAI.getGenerativeModel({ model: MODEL_NAME });
+                const gen = executeTask(model);
+                for await (const chunk of gen) {
+                    yield chunk;
+                }
+                return;
+            } catch (error: any) {
+                lastError = error;
+                if (error.message?.includes('429') || error.message?.includes('503') || error.message?.includes('quota')) {
+                    console.warn(`Key #${currentIndex + 1} exhausted. Rotating...`);
+                    continue;
+                }
+                throw error;
+            }
+        }
+        yield "All AI channels are busy. Please try again in a few minutes.";
+    } catch (error) {
+        console.error("Gemini Stream Error:", error);
+        yield "Sorry, I couldn't process your request right now.";
+    }
+}
+
+// Simple hash for caching
+async function hashPrompt(prompt: string): Promise<string> {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(prompt);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function checkCache(hash: string): string | null {
+    const cacheKey = `ai_cache_${hash}`;
+    const cached = localStorage.getItem(cacheKey);
+    if (!cached) return null;
+    try {
+        const { response, timestamp } = JSON.parse(cached);
+        const age = Date.now() - timestamp;
+        if (age > 24 * 60 * 60 * 1000) {
+            localStorage.removeItem(cacheKey);
+            return null;
+        }
+        return response;
+    } catch {
+        localStorage.removeItem(cacheKey);
+        return null;
+    }
+}
+
+function saveCache(hash: string, response: string): void {
+    const cacheKey = `ai_cache_${hash}`;
+    localStorage.setItem(cacheKey, JSON.stringify({ response, timestamp: Date.now() }));
 }
 
 function checkRateLimit(): { limited: boolean; remaining: number } {
@@ -96,19 +167,75 @@ export async function getFinancialAdvice(
         return "Daily limit reached. Try again tomorrow!";
     }
 
-    try {
-        return await callGeminiWithRotation(async (model) => {
-            const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
-            const prompt = `You are a financial coach. User Data: ${context}. Question: ${userMessage}.
-            Detect the language of the user's question and respond in that same language. If unsure, fall back to ${language}.
-            Use Markdown (Analysis, Priorities, Do/Don't). Concise.`;
+    const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
+    const prompt = `You are a financial coach. User Data: ${context}. Question: ${userMessage}.
+    Detect the language of the user's question and respond in that same language. If unsure, fall back to ${language}.
+    Use Markdown (Analysis, Priorities, Do/Don't). Concise.`;
 
+    // Check cache
+    const hash = await hashPrompt(prompt);
+    const cached = checkCache(hash);
+    if (cached) return cached;
+
+    try {
+        const response = await callGeminiWithRotation(async (model) => {
             const result = await model.generateContent(prompt);
             return result.response.text();
         });
+        saveCache(hash, response);
+        return response;
     } catch (error: any) {
         console.error('AI Error:', error);
         return "Sorry, I couldn't process your request right now. Please try again.";
+    }
+}
+
+export async function* getFinancialAdviceStream(
+    userMessage: string,
+    transactions: Transaction[],
+    balance: { income: number; expense: number; total: number },
+    goals: Goal[] = [],
+    recurring: RecurringTransaction[] = [],
+    currencySymbol: string = '$',
+    language: string = 'en',
+    loans: Loan[] = []
+): AsyncGenerator<string, void, unknown> {
+    const { limited } = checkRateLimit();
+    if (limited) {
+        yield "Daily limit reached. Try again tomorrow!";
+        return;
+    }
+
+    const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
+    const prompt = `You are a financial coach. User Data: ${context}. Question: ${userMessage}.
+    Detect the language of the user's question and respond in that same language. If unsure, fall back to ${language}.
+    Use Markdown (Analysis, Priorities, Do/Don't). Concise.`;
+
+    // Check cache
+    const hash = await hashPrompt(prompt);
+    const cached = checkCache(hash);
+    if (cached) {
+        yield cached;
+        return;
+    }
+
+    const buffer: string[] = [];
+    try {
+        await callGeminiWithRotationStream(async function* (model) {
+            const result = await model.generateContentStream(prompt);
+            for await (const chunk of result.stream) {
+                const text = chunk.text();
+                if (text) {
+                    buffer.push(text);
+                    yield text;
+                }
+            }
+        });
+        const fullText = buffer.join('');
+        if (fullText) saveCache(hash, fullText);
+    } catch (error: any) {
+        console.error('AI Stream Error:', error);
+        yield "Sorry, I couldn't process your request right now. Please try again.";
     }
 }
 

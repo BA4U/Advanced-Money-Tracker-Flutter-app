@@ -39,65 +39,63 @@ class ScheduledScreen extends ConsumerWidget {
     if (user == null) return const LoadingWidget();
 
     final recurringAsync = ref.watch(recurringStreamProvider(user.uid));
+    final items = recurringAsync.valueOrNull ?? [];
+    final isLoading = recurringAsync.isLoading && items.isEmpty;
     final perms = ref.watch(workspacePermissionsProvider);
 
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: recurringAsync.when(
-        loading: () => const LoadingWidget(message: 'Loading scheduled items...'),
-        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-        data: (items) => items.isEmpty
-            ? EmptyState(
-                message: 'Automate your regular expenses and income.', 
-                actionLabel: RbacHelper.canCreateScheduled(perms) ? 'Add Recurring' : null, 
-                onAction: RbacHelper.canCreateScheduled(perms) ? () => _showAddModal(context) : null,
-              )
-            : Center(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
-                        child: Text('Manage recurring bills & income',
+      body: items.isEmpty && !isLoading
+          ? EmptyState(
+              message: 'Automate your regular expenses and income.',
+              actionLabel: RbacHelper.canCreateScheduled(perms) ? 'Add Recurring' : null,
+              onAction: RbacHelper.canCreateScheduled(perms) ? () => _showAddModal(context) : null,
+            )
+          : Center(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(24, 24, 24, 8),
+                      child: Text('Manage recurring bills & income',
                           style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-                      ),
-                      Expanded(
-                        child: isWeb 
-                            ? GridView.builder(
-                                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  crossAxisSpacing: 24,
-                                  mainAxisSpacing: 24,
-                                  childAspectRatio: 2.2,
-                                ),
-                                itemCount: items.length,
-                                itemBuilder: (context, index) => _RecurringCard(
-                                  item: items[index],
-                                  onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, items[index]) : null,
-                                ),
-                              )
-                            : ListView.builder(
-                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                                itemCount: items.length,
-                                itemBuilder: (context, index) {
-                                  final item = items[index];
-                                  return _RecurringCard(
-                                    item: item,
-                                    onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, item) : null,
-                                  );
-                                },
+                    ),
+                    Expanded(
+                      child: isWeb
+                          ? GridView.builder(
+                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 24,
+                                mainAxisSpacing: 24,
+                                childAspectRatio: 2.2,
                               ),
-                      ),
-                    ],
-                  ),
+                              itemCount: items.length,
+                              itemBuilder: (context, index) => _RecurringCard(
+                                item: items[index],
+                                onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, items[index]) : null,
+                              ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                              itemCount: items.length,
+                              itemBuilder: (context, index) {
+                                final item = items[index];
+                                return _RecurringCard(
+                                  item: item,
+                                  onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, item) : null,
+                                );
+                              },
+                            ),
+                    ),
+                  ],
                 ),
               ),
-      ),
+            ),
       floatingActionButton: (!isWeb && RbacHelper.canCreateScheduled(perms))
           ? FloatingActionButton(
               onPressed: () => _showAddModal(context),
