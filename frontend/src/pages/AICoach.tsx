@@ -595,6 +595,9 @@ export function AICoach() {
                         <Info size={12} />
                         <span>AI can make mistakes, so double-check it</span>
                     </div>
+                    <div style={{ textAlign: 'center', padding: '0 16px 8px', color: 'var(--text-muted, #9CA3AF)', fontSize: 10, fontWeight: 300, opacity: 0.45 }}>
+                        Chats older than 30 days are auto-deleted
+                    </div>
                 </div>
 
                 {/* Voice Control Toggle */}
