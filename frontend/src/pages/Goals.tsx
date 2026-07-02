@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Target, PiggyBank, Flag, Sparkles, ExternalLink, Tag } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Target, PiggyBank, Flag, Sparkles, ExternalLink, Tag, Bot, ArrowRight } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { getSmartAdvice } from '../services/gemini';
 import { NoData } from '../components/NoData';
@@ -23,6 +24,7 @@ function SmartAdviceSection({ goals, userProfile }: { goals: Goal[], userProfile
   const [advice, setAdvice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { user } = useAuth();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!user || goals.length === 0) return;
@@ -43,6 +45,19 @@ function SmartAdviceSection({ goals, userProfile }: { goals: Goal[], userProfile
 
   const hasDeal = advice.toLowerCase().includes('macbook') || advice.toLowerCase().includes('laptop');
 
+  const totalTarget = goals.reduce((sum, g) => sum + (Number(g.targetAmount) || 0), 0);
+  const totalSaved = goals.reduce((sum, g) => sum + (Number(g.currentSaved) || 0), 0);
+  const goalContext = goals.length > 0
+    ? `I have ${goals.length} goal(s) with total target ${totalTarget}, currently saved ${totalSaved}.`
+    : 'I want to start setting financial goals.';
+  const goalQuestion = goals.length > 0
+    ? 'Analyze my goals and tell me how to reach them faster.'
+    : 'Help me set my first financial goal.';
+
+  const handleAskCoach = () => {
+    navigate(`/ai-coach?context=${encodeURIComponent(goalContext)}&question=${encodeURIComponent(goalQuestion)}`);
+  };
+
   return (
     <Card className="smart-advice-card">
       <div className="smart-advice-header">
@@ -59,6 +74,11 @@ function SmartAdviceSection({ goals, userProfile }: { goals: Goal[], userProfile
           <ExternalLink size={12} />
         </a>
       )}
+      <button className="loan-coach-nav-btn" onClick={handleAskCoach} style={{ marginTop: 12, width: '100%' }}>
+        <Bot size={16} />
+        <span>Ask AI Coach for detailed analysis</span>
+        <ArrowRight size={16} />
+      </button>
     </Card>
   );
 }

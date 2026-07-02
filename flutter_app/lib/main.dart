@@ -12,6 +12,7 @@ import 'l10n/gen/app_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
+import 'core/services/auth_service.dart';
 import 'core/widgets/splash_screen.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
@@ -21,51 +22,27 @@ import 'core/platform/mobile_initializer.dart'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize all required services and set up global error handling
+  // Only Firebase is critical before first frame — rest is deferred
   try {
-    // Initialize Firebase first
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-
-    // Load environment variables
-    await dotenv.load(fileName: ".env");
-
-    // Configure EmailService
-    EmailService.configure(
-      publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
-      privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
-      serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
-      templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
-    );
-
-    // Initialize cache service
-    await CacheService.init();
-
-    // Initialize platform-specific services
-    await platform.getPlatformInitializer().initMain();
-
-    // Set up global error handlers BEFORE initializing the app
-    // --- GLOBAL CRASH PROTECTION ---
-    FlutterError.onError = (details) {
-      FlutterError.presentError(details);
-      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
-    };
-
-    PlatformDispatcher.instance.onError = (error, stack) {
-      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-      return true; // Prevents the "Gray Screen of Death"
-    };
-
   } catch (e) {
-    // Fallback critical initialization error handling
-    FirebaseCrashlytics.instance.recordError(e, StackTrace.current);
-    debugPrint('Critical Initialization Error: \$e');
-    // Continue anyway to allow user to attempt to use the app offline mode
-    rethrow;
+    debugPrint('Firebase init error: $e');
   }
 
-  // Run the main app after all services are initialized
+  // Global crash handlers — set up ASAP
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    return true;
+  };
+
+  // Show splash immediately while deferred init runs in background
   runApp(
     const ProviderScope(
       child: MoneyTrackerApp(),
@@ -73,12 +50,26 @@ void main() async {
   );
 }
 
-  // 3. Once initialized, launch the full Riverpod app
-  runApp(
-    const ProviderScope(
-      child: MoneyTrackerApp(),
-    ),
-  );
+/// Deferred initialisation — runs after the first frame so the splash
+/// screen is visible immediately instead of showing a blank white screen
+/// for the 3-4 seconds that Firebase, Hive, dotenv etc. take.
+Future<void> _deferredInit() async {
+  try {
+    await dotenv.load(fileName: ".env");
+
+    EmailService.configure(
+      publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
+      privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
+      serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
+      templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
+    );
+
+    await CacheService.init();
+
+    await platform.getPlatformInitializer().initMain();
+  } catch (e) {
+    debugPrint('Deferred init error: $e');
+  }
 }
 
 class MoneyTrackerApp extends ConsumerStatefulWidget {
@@ -89,25 +80,53 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 }
 
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+  bool _minimumSplashDone = false;
 
   @override
   void initState() {
     super.initState();
+    // Reduced from 1500ms → 500ms: long enough for the fade-in animation to
+    // play, but no longer artificially delaying the app.
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) setState(() => _minimumSplashDone = true);
+    });
+
+    // Defer non-critical init to after the first frame so the splash
+    // screen paints immediately.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _deferredInit();
       platform.getPlatformInitializer().initAppState(ref);
 
       if (mounted) {
         precacheImage(const AssetImage('assets/images/logo_square.png'), context);
-        precacheImage(const AssetImage('assets/images/app_icon_source.png'), context);
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final router = ref.watch(routerProvider);
+    final authState = ref.watch(authStateProvider);
     final locale = ref.watch(localeProvider);
 
+    final showSplash = authState.isLoading || !_minimumSplashDone;
+
+    if (showSplash) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme,
+        locale: locale,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SplashScreen(),
+      );
+    }
+
+    final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
       debugShowCheckedModeBanner: false,

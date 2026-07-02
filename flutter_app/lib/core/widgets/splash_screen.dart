@@ -49,19 +49,22 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Title - Large, Bold, High Contrast
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Image.asset('assets/images/logo_square.png', width: 80, height: 80),
+                ),
+                const SizedBox(height: 24),
                 const Text(
                   'Advanced Money Tracker',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 32,
-                    fontWeight: FontWeight.w900, // Thickest weight
+                    fontWeight: FontWeight.w900,
                     letterSpacing: -0.5,
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Subtitle - Clear, Spaced for Elegance
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   decoration: BoxDecoration(
@@ -76,7 +79,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 3.0, // Highly readable spaced text
+                      letterSpacing: 3.0,
                     ),
                   ),
                 ),

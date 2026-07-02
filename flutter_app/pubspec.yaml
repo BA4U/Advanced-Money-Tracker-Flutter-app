@@ -75,6 +75,9 @@ dependencies:
   workmanager: ^0.7.0
   timezone: ^0.10.1
 
+  # Crypto
+  crypto: ^3.0.3
+
   # Vision
   flutter_colorpicker: ^1.1.0
   excel: ^4.0.6
@@ -91,7 +94,7 @@ dependencies:
   hive_flutter: ^1.1.0
 
 dependency_overrides:
-  intl: ^0.20.2
+  intl: 0.20.2
 
 dev_dependencies:
   flutter_test:

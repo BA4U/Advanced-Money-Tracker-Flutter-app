@@ -92,13 +92,84 @@ class LoansScreen extends ConsumerWidget {
                             loan: loan,
                             onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
                           )),
-                    const SizedBox(height: 24),
-                    if (RbacHelper.canCreateLoans(perms)) _buildAddLoanButton(context, isWeb),
-                    const SizedBox(height: 100),
+                      const SizedBox(height: 24),
+                      if (RbacHelper.canCreateLoans(perms)) _buildAddLoanButton(context, isWeb),
+                      const SizedBox(height: 32),
+                      _buildSmartAdviceSection(context, loans, isWeb),
+                      const SizedBox(height: 100),
                   ],
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _buildSmartAdviceSection(BuildContext context, List<Loan> loans, bool isWeb) {
+    final totalRemaining = loans.fold(0.0, (sum, l) => sum + l.remainingAmount);
+    final totalEmi = loans.fold(0.0, (sum, l) => sum + l.emiAmount);
+    final loanCount = loans.length;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primaryColor.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(PhosphorIcons.lightbulb(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('AI Loan Analysis',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            loanCount > 0
+              ? 'You have $loanCount loan(s) with ${Formatters.compactCurrency(totalRemaining)} remaining and ${Formatters.compactCurrency(totalEmi)}/month in EMIs. Get AI strategies to reduce debt faster.'
+              : 'Add your first loan and let AI help you plan the fastest repayment strategy.',
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 13, height: 1.5),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                final contextStr = loanCount > 0
+                  ? 'I have $loanCount loans with ${Formatters.compactCurrency(totalRemaining)} remaining and total EMI of ${Formatters.compactCurrency(totalEmi)}/month.'
+                  : 'I want to learn about managing loans effectively.';
+                final question = loanCount > 0
+                  ? 'Analyze my loans and suggest the fastest repayment strategy.'
+                  : 'How should I manage loans wisely?';
+                context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
+              },
+              icon: Icon(PhosphorIcons.robot(), size: 18),
+              label: Text('Ask AI Coach'.toUpperCase(),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
