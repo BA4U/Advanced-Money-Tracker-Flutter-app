@@ -92,8 +92,25 @@ class _InviteModalState extends ConsumerState<InviteModal> {
               child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppColors.border.withOpacity(0.5), borderRadius: BorderRadius.circular(2))),
             ),
             const SizedBox(height: 24),
-            Text('Invite to ${widget.workspaceName}', 
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text('Invite to ${widget.workspaceName}',
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5),
+                      overflow: TextOverflow.ellipsis),
+                ),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             const Text('Share your financial journey with a trusted partner or team member.', style: TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w500)),
             const SizedBox(height: 32),
@@ -107,6 +124,7 @@ class _InviteModalState extends ConsumerState<InviteModal> {
                 labelText: 'Email Address',
                 hintText: 'user@example.com',
                 counterText: "",
+                isDense: true,
                 prefixIcon: Icon(PhosphorIcons.envelope(), color: AppColors.primaryColor),
               ),
               validator: (v) => (v == null || !v.contains('@')) ? 'Please enter a valid email' : null,

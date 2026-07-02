@@ -20,10 +20,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 // Changed to StreamProvider for Real-time Syncing
 final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -49,63 +45,60 @@ class LoansScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final loansAsync = ref.watch(loansStreamProvider(user.uid));
+    final loans = loansAsync.valueOrNull ?? [];
+    final isLoading = loansAsync.isLoading && loans.isEmpty;
     final perms = ref.watch(workspacePermissionsProvider);
 
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: loansAsync.when(
-        loading: () => const LoadingWidget(message: 'Calculating your debts...'),
-        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-        data: (loans) => loans.isEmpty
-            ? EmptyState(
-                message: 'No loans yet', 
-                actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null, 
-                onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
-              )
-            : Center(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: ListView(
-                    padding: const EdgeInsets.all(24),
-                    children: [
-                      Text('Manage debts, track interest, and plan repayments.', 
-                        style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 16),
-                      if (isWeb)
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 24,
-                            mainAxisSpacing: 24,
-                            childAspectRatio: 1.5,
-                          ),
-                          itemCount: loans.length,
-                          itemBuilder: (context, index) => _LoanCard(
-                            loan: loans[index],
-                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
-                          ),
-                        )
-                      else
-                        ...loans.map((loan) => _LoanCard(
-                          loan: loan,
-                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
-                        )),
-                      const SizedBox(height: 24),
-                      if (RbacHelper.canCreateLoans(perms))
-                        _buildAddLoanButton(context, isWeb),
-                      const SizedBox(height: 100),
-                    ],
-                  ),
+      body: loans.isEmpty && !isLoading
+          ? EmptyState(
+              message: 'No loans yet',
+              actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null,
+              onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
+            )
+          : Center(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    const Text('Manage debts, track interest, and plan repayments.',
+                        style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 16),
+                    if (isWeb)
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 24,
+                          mainAxisSpacing: 24,
+                          childAspectRatio: 1.5,
+                        ),
+                        itemCount: loans.length,
+                        itemBuilder: (context, index) => _LoanCard(
+                          loan: loans[index],
+                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
+                        ),
+                      )
+                    else
+                      ...loans.map((loan) => _LoanCard(
+                            loan: loan,
+                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
+                          )),
+                    const SizedBox(height: 24),
+                    if (RbacHelper.canCreateLoans(perms)) _buildAddLoanButton(context, isWeb),
+                    const SizedBox(height: 100),
+                  ],
                 ),
               ),
-      ),
+            ),
     );
   }
 
@@ -337,9 +330,9 @@ class _LoanInfo extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+        Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
         const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain)),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain), overflow: TextOverflow.ellipsis),
       ],
     );
   }

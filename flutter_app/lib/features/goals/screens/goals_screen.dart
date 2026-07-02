@@ -50,73 +50,63 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     if (user == null) return const SizedBox.shrink();
 
     final goalsAsync = ref.watch(goalsStreamProvider(user.uid));
+    final rawGoals = goalsAsync.valueOrNull ?? [];
+    final isLoading = goalsAsync.isLoading && rawGoals.isEmpty;
     final perms = ref.watch(workspacePermissionsProvider);
     final sortMode = ref.watch(goalSortProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: goalsAsync.maybeWhen(
-        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-        data: (rawGoals) {
-          if (rawGoals.isEmpty) {
-            return EmptyState(
-              message: 'Plan targets. Track progress. Stay on pace.', 
-              actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null, 
+      body: rawGoals.isEmpty && !isLoading
+          ? EmptyState(
+              message: 'Plan targets. Track progress. Stay on pace.',
+              actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null,
               onAction: RbacHelper.canCreateGoals(perms) ? () => _showAddGoal(context) : null,
-            );
-          }
-
-          final goals = [...rawGoals];
-          if (sortMode == GoalSort.date) {
-            goals.sort((a, b) => a.targetDate.compareTo(b.targetDate));
-          } else if (sortMode == GoalSort.targetAmount) {
-            goals.sort((a, b) => b.targetAmount.compareTo(a.targetAmount));
-          } else if (sortMode == GoalSort.savedAmount) {
-            goals.sort((a, b) => b.currentSaved.compareTo(a.currentSaved));
-          }
-
-          final totalTarget = goals.fold(0.0, (sum, g) => sum + g.targetAmount);
-          final totalSaved = goals.fold(0.0, (sum, g) => sum + g.currentSaved);
-          final remaining = totalTarget - totalSaved;
-          final overallPercent = totalTarget > 0 ? (totalSaved / totalTarget) : 0.0;
-
-          return Center(
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.l10n.goalsSubtitle,
-                      style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 16),
-                    _buildSummarySection(context, totalTarget, totalSaved, remaining, overallPercent, isWeb),
-                    const SizedBox(height: 32),
-                    _buildSortToolbar(ref),
-                    const SizedBox(height: 20),
-                    if (isWeb)
-                      _buildWebGoalGrid(context, goals, perms)
-                    else
-                      ...goals.map((goal) => GoalCard(
-                        goal: goal,
-                        compact: false,
-                        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
-                      )),
-                    const SizedBox(height: 24),
-                    if (RbacHelper.canCreateGoals(perms))
-                      _buildAddGoalButton(context, isWeb),
-                    const SizedBox(height: 100),
-                  ],
+            )
+          : Center(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.l10n.goalsSubtitle, style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 16),
+                      _buildSummarySection(context, rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount), rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) - rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) > 0 ? (rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved) / rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount)) : 0.0, isWeb),
+                      const SizedBox(height: 32),
+                      _buildSortToolbar(ref),
+                      const SizedBox(height: 20),
+                      if (isWeb)
+                        _buildWebGoalGrid(context, _sortedGoals(rawGoals, sortMode), perms)
+                      else
+                        ..._sortedGoals(rawGoals, sortMode).map((goal) => GoalCard(
+                              goal: goal,
+                              compact: false,
+                              onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
+                            )),
+                      const SizedBox(height: 24),
+                      if (RbacHelper.canCreateGoals(perms)) _buildAddGoalButton(context, isWeb),
+                      const SizedBox(height: 100),
+                    ],
+                  ),
                 ),
               ),
             ),
-          );
-        },
-        orElse: () => const SizedBox.shrink(),
-      ),
     );
+  }
+
+  List<Goal> _sortedGoals(List<Goal> goals, GoalSort sortMode) {
+    final list = [...goals];
+    if (sortMode == GoalSort.date) {
+      list.sort((a, b) => a.targetDate.compareTo(b.targetDate));
+    } else if (sortMode == GoalSort.targetAmount) {
+      list.sort((a, b) => b.targetAmount.compareTo(a.targetAmount));
+    } else if (sortMode == GoalSort.savedAmount) {
+      list.sort((a, b) => b.currentSaved.compareTo(a.currentSaved));
+    }
+    return list;
   }
 
 

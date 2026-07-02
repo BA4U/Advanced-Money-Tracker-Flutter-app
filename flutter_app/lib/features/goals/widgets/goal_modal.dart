@@ -199,11 +199,19 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(widget.goal == null ? 'Set New Goal' : 'Edit Goal',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                      IconButton(
-                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                        onPressed: () => Navigator.pop(context),
+                      Expanded(
+                        child: Text(widget.goal == null ? 'Set New Goal' : 'Edit Goal',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                          onPressed: () => Navigator.pop(context),
+                        ),
                       ),
                     ],
                   ),
@@ -216,6 +224,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                     decoration: InputDecoration(
                       labelText: 'Goal Name',
                       counterText: "",
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.flag(), color: AppColors.primaryColor),
                     ),
                     validator: (v) {
@@ -263,6 +272,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                           decoration: InputDecoration(
                             labelText: 'Target Amount',
                             counterText: "",
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.target(), color: AppColors.primaryColor),
                           ),
                           validator: (v) {
@@ -283,6 +293,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                           decoration: InputDecoration(
                             labelText: 'Already Saved',
                             counterText: "",
+                            isDense: true,
                             prefixIcon: Icon(PhosphorIcons.piggyBank(), color: AppColors.primaryColor),
                           ),
                           validator: (v) {
@@ -300,10 +311,12 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _category,
-                    items: goalCategories.map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase()))).toList(),
+                    isExpanded: true,
+                    items: goalCategories.map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase(), overflow: TextOverflow.ellipsis))).toList(),
                     onChanged: (v) => setState(() => _category = v!),
                     decoration: InputDecoration(
                       labelText: 'Category',
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
                     ),
                   ),

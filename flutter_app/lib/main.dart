@@ -21,36 +21,17 @@ import 'core/platform/mobile_initializer.dart'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 1. Start showing the Splash Screen immediately to the user
-  runApp(
-    const MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: SplashScreen(),
-    ),
-  );
-
-  // --- GLOBAL CRASH PROTECTION ---
-  FlutterError.onError = (details) {
-    FlutterError.presentError(details);
-    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
-  };
-
-  PlatformDispatcher.instance.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-    return true; // Prevents the "Gray Screen of Death"
-  };
-
+  // Initialize all required services and set up global error handling
   try {
-    // 2. Parallelize initialization while the splash screen is visible
-    await Future.wait([
-      Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      ),
-      dotenv.load(fileName: ".env"),
-      CacheService.init(),
-      platform.getPlatformInitializer().initMain(),
-    ]);
+    // Initialize Firebase first
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
 
+    // Load environment variables
+    await dotenv.load(fileName: ".env");
+
+    // Configure EmailService
     EmailService.configure(
       publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
       privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
@@ -58,10 +39,39 @@ void main() async {
       templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
     );
 
-  } catch (e, stack) {
-    FirebaseCrashlytics.instance.recordError(e, stack);
-    debugPrint('Critical Initialization Error: $e');
+    // Initialize cache service
+    await CacheService.init();
+
+    // Initialize platform-specific services
+    await platform.getPlatformInitializer().initMain();
+
+    // Set up global error handlers BEFORE initializing the app
+    // --- GLOBAL CRASH PROTECTION ---
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+    };
+
+    PlatformDispatcher.instance.onError = (error, stack) {
+      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+      return true; // Prevents the "Gray Screen of Death"
+    };
+
+  } catch (e) {
+    // Fallback critical initialization error handling
+    FirebaseCrashlytics.instance.recordError(e, StackTrace.current);
+    debugPrint('Critical Initialization Error: \$e');
+    // Continue anyway to allow user to attempt to use the app offline mode
+    rethrow;
   }
+
+  // Run the main app after all services are initialized
+  runApp(
+    const ProviderScope(
+      child: MoneyTrackerApp(),
+    ),
+  );
+}
 
   // 3. Once initialized, launch the full Riverpod app
   runApp(
