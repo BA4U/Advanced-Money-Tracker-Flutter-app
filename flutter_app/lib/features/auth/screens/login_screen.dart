@@ -157,6 +157,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       decoration: InputDecoration(
                         labelText: context.l10n.email,
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.envelope()),
                       ),
                       keyboardType: TextInputType.emailAddress,
@@ -169,8 +170,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       decoration: InputDecoration(
                         labelText: context.l10n.password,
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           icon: Icon(_obscurePassword ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),

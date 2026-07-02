@@ -126,6 +126,15 @@ class AppTheme {
       ),
     );
   }
+
+  static const borderRadiusSm = 8.0;
+  static const borderRadiusMd = 16.0;
+  static const borderRadiusLg = 24.0;
+  static const spacingXs = 4.0;
+  static const spacingSm = 8.0;
+  static const spacingMd = 16.0;
+  static const spacingLg = 24.0;
+  static const spacingXl = 40.0;
 }
 
 class _NoTransitionsBuilder extends PageTransitionsBuilder {
@@ -141,14 +150,4 @@ class _NoTransitionsBuilder extends PageTransitionsBuilder {
   ) {
     return child;
   }
-}
-
-  static const borderRadiusSm = 8.0;
-  static const borderRadiusMd = 16.0;
-  static const borderRadiusLg = 24.0;
-  static const spacingXs = 4.0;
-  static const spacingSm = 8.0;
-  static const spacingMd = 16.0;
-  static const spacingLg = 24.0;
-  static const spacingXl = 40.0;
 }

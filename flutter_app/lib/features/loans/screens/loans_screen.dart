@@ -20,10 +20,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 // Changed to StreamProvider for Real-time Syncing
 final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
@@ -49,62 +45,130 @@ class LoansScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final loansAsync = ref.watch(loansStreamProvider(user.uid));
+    final loans = loansAsync.valueOrNull ?? [];
+    final isLoading = loansAsync.isLoading && loans.isEmpty;
     final perms = ref.watch(workspacePermissionsProvider);
 
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: loansAsync.when(
-        loading: () => const LoadingWidget(message: 'Calculating your debts...'),
-        error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-        data: (loans) => loans.isEmpty
-            ? EmptyState(
-                message: 'No loans yet', 
-                actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null, 
-                onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
-              )
-            : Center(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: ListView(
-                    padding: const EdgeInsets.all(24),
-                    children: [
-                      Text('Manage debts, track interest, and plan repayments.', 
-                        style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 16),
-                      if (isWeb)
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 24,
-                            mainAxisSpacing: 24,
-                            childAspectRatio: 1.5,
-                          ),
-                          itemCount: loans.length,
-                          itemBuilder: (context, index) => _LoanCard(
-                            loan: loans[index],
-                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
-                          ),
-                        )
-                      else
-                        ...loans.map((loan) => _LoanCard(
-                          loan: loan,
-                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
-                        )),
+      body: loans.isEmpty && !isLoading
+          ? EmptyState(
+              message: 'No loans yet',
+              actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null,
+              onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
+            )
+          : Center(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 1200),
+                child: ListView(
+                  padding: const EdgeInsets.all(24),
+                  children: [
+                    const Text('Manage debts, track interest, and plan repayments.',
+                        style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 16),
+                    if (isWeb)
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 24,
+                          mainAxisSpacing: 24,
+                          childAspectRatio: 1.5,
+                        ),
+                        itemCount: loans.length,
+                        itemBuilder: (context, index) => _LoanCard(
+                          loan: loans[index],
+                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
+                        ),
+                      )
+                    else
+                      ...loans.map((loan) => _LoanCard(
+                            loan: loan,
+                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
+                          )),
                       const SizedBox(height: 24),
-                      if (RbacHelper.canCreateLoans(perms))
-                        _buildAddLoanButton(context, isWeb),
+                      if (RbacHelper.canCreateLoans(perms)) _buildAddLoanButton(context, isWeb),
+                      const SizedBox(height: 32),
+                      _buildSmartAdviceSection(context, loans, isWeb),
                       const SizedBox(height: 100),
-                    ],
-                  ),
+                  ],
                 ),
               ),
+            ),
+    );
+  }
+
+  Widget _buildSmartAdviceSection(BuildContext context, List<Loan> loans, bool isWeb) {
+    final totalRemaining = loans.fold(0.0, (sum, l) => sum + l.remainingAmount);
+    final totalEmi = loans.fold(0.0, (sum, l) => sum + l.emiAmount);
+    final loanCount = loans.length;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primaryColor.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(PhosphorIcons.lightbulb(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('AI Loan Analysis',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            loanCount > 0
+              ? 'You have $loanCount loan(s) with ${Formatters.compactCurrency(totalRemaining)} remaining and ${Formatters.compactCurrency(totalEmi)}/month in EMIs. Get AI strategies to reduce debt faster.'
+              : 'Add your first loan and let AI help you plan the fastest repayment strategy.',
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 13, height: 1.5),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                final contextStr = loanCount > 0
+                  ? 'I have $loanCount loans with ${Formatters.compactCurrency(totalRemaining)} remaining and total EMI of ${Formatters.compactCurrency(totalEmi)}/month.'
+                  : 'I want to learn about managing loans effectively.';
+                final question = loanCount > 0
+                  ? 'Analyze my loans and suggest the fastest repayment strategy.'
+                  : 'How should I manage loans wisely?';
+                context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
+              },
+              icon: Icon(PhosphorIcons.robot(), size: 18),
+              label: Text('Ask AI Coach'.toUpperCase(),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -337,9 +401,9 @@ class _LoanInfo extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+        Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
         const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain)),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain), overflow: TextOverflow.ellipsis),
       ],
     );
   }

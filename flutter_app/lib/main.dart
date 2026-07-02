@@ -12,6 +12,8 @@ import 'l10n/gen/app_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
+import 'core/services/auth_service.dart';
+import 'core/widgets/splash_screen.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -20,7 +22,16 @@ import 'core/platform/mobile_initializer.dart'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // --- GLOBAL CRASH PROTECTION ---
+  // Only Firebase is critical before first frame — rest is deferred
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (e) {
+    debugPrint('Firebase init error: $e');
+  }
+
+  // Global crash handlers — set up ASAP
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
     FirebaseCrashlytics.instance.recordFlutterFatalError(details);
@@ -28,17 +39,23 @@ void main() async {
 
   PlatformDispatcher.instance.onError = (error, stack) {
     FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-    return true; // Prevents the "Gray Screen of Death"
+    return true;
   };
 
+  // Show splash immediately while deferred init runs in background
+  runApp(
+    const ProviderScope(
+      child: MoneyTrackerApp(),
+    ),
+  );
+}
+
+/// Deferred initialisation — runs after the first frame so the splash
+/// screen is visible immediately instead of showing a blank white screen
+/// for the 3-4 seconds that Firebase, Hive, dotenv etc. take.
+Future<void> _deferredInit() async {
   try {
-    // Parallelize initialization to reduce splash screen time
-    await Future.wait([
-      Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      ),
-      dotenv.load(fileName: ".env"),
-    ]);
+    await dotenv.load(fileName: ".env");
 
     EmailService.configure(
       publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
@@ -47,22 +64,12 @@ void main() async {
       templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
     );
 
-    // Call the platform-specific initializer
-    await platform.getPlatformInitializer().initMain();
-
-    // Initialize local cache (Hive)
     await CacheService.init();
-    
-  } catch (e, stack) {
-    FirebaseCrashlytics.instance.recordError(e, stack);
-    debugPrint('Critical Initialization Error: $e');
-  }
 
-  runApp(
-    const ProviderScope(
-      child: MoneyTrackerApp(),
-    ),
-  );
+    await platform.getPlatformInitializer().initMain();
+  } catch (e) {
+    debugPrint('Deferred init error: $e');
+  }
 }
 
 class MoneyTrackerApp extends ConsumerStatefulWidget {
@@ -73,25 +80,53 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 }
 
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+  bool _minimumSplashDone = false;
 
   @override
   void initState() {
     super.initState();
+    // Reduced from 1500ms → 500ms: long enough for the fade-in animation to
+    // play, but no longer artificially delaying the app.
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) setState(() => _minimumSplashDone = true);
+    });
+
+    // Defer non-critical init to after the first frame so the splash
+    // screen paints immediately.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _deferredInit();
       platform.getPlatformInitializer().initAppState(ref);
 
       if (mounted) {
         precacheImage(const AssetImage('assets/images/logo_square.png'), context);
-        precacheImage(const AssetImage('assets/images/app_icon_source.png'), context);
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final router = ref.watch(routerProvider);
+    final authState = ref.watch(authStateProvider);
     final locale = ref.watch(localeProvider);
 
+    final showSplash = authState.isLoading || !_minimumSplashDone;
+
+    if (showSplash) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme,
+        locale: locale,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SplashScreen(),
+      );
+    }
+
+    final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
       debugShowCheckedModeBanner: false,

@@ -28,6 +28,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   bool _loading = false;
   List<String> _dynamicSuggestions = [];
   bool _isTtsEnabled = false;
+  bool _handledExtras = false;
   
   // Voice & TTS
   final stt.SpeechToText _speech = stt.SpeechToText();
@@ -43,6 +44,24 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _loadUserPreferences();
     _generateDynamicSuggestions();
     _loadChatHistory();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_handledExtras) {
+      _handledExtras = true;
+      final extra = GoRouterState.of(context).extra as Map<String, dynamic>?;
+      if (extra != null) {
+        final question = extra['question'] as String?;
+        if (question != null && question.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _messageController.text = question;
+            _sendMessage();
+          });
+        }
+      }
+    }
   }
 
   Future<void> _loadUserPreferences() async {
@@ -338,44 +357,71 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         languageCode: lang,
       );
       
-      // Speak replies in the app language
+      // Insert placeholder for streaming response
       if (mounted) await _tts.setLanguage(_voiceLocale);
-
       if (mounted) {
         setState(() {
-          _messages.add(_ChatMessage(role: 'assistant', text: response));
-          _loading = false;
+          _messages.add(_ChatMessage(role: 'assistant', text: ''));
+          _loading = true;
         });
-        // Persist assistant reply and capture ID for feedback
-        final assistantMsgId = await _saveMessage(user.uid, 'assistant', response);
+      }
+
+      // Stream response
+      final stream = ref.read(geminiServiceProvider).getFinancialAdviceStream(
+        user.uid,
+        text,
+        contextData,
+        history: history,
+        languageCode: lang,
+      );
+
+      final responseBuffer = StringBuffer();
+      await for (final chunk in stream) {
+        responseBuffer.write(chunk);
+        if (mounted) {
+          setState(() {
+            _messages.last = _ChatMessage(role: 'assistant', text: responseBuffer.toString());
+          });
+          _scrollToBottom();
+        }
+      }
+
+      if (mounted) {
+        setState(() => _loading = false);
+        final fullResponse = responseBuffer.toString();
+        final assistantMsgId = await _saveMessage(user.uid, 'assistant', fullResponse);
         if (assistantMsgId != null) {
           setState(() {
-            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text == response && m.id == null);
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text == fullResponse && m.id == null);
             if (idx != -1) {
-              _messages[idx] = _ChatMessage(role: 'assistant', text: response, id: assistantMsgId);
+              _messages[idx] = _ChatMessage(role: 'assistant', text: fullResponse, id: assistantMsgId);
             }
           });
         }
         if (_isTtsEnabled && assistantMsgId != null) {
-          _speak(response, messageId: assistantMsgId);
+          _speak(fullResponse, messageId: assistantMsgId);
         }
       }
     } catch (e) {
       if (mounted) {
+        final errorText = 'Sorry, something went wrong. Please try again.';
         setState(() {
-          _messages.add(_ChatMessage(role: 'assistant', text: 'Sorry, something went wrong. Please try again.'));
+          if (_messages.isNotEmpty && _messages.last.role == 'assistant' && _messages.last.id == null) {
+            _messages.last = _ChatMessage(role: 'assistant', text: errorText);
+          } else {
+            _messages.add(_ChatMessage(role: 'assistant', text: errorText));
+          }
           _loading = false;
         });
-        final errorMsgId = await _saveMessage(user.uid, 'assistant', 'Sorry, something went wrong. Please try again.');
+        final errorMsgId = await _saveMessage(user.uid, 'assistant', errorText);
         if (errorMsgId != null) {
           setState(() {
-            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text.contains('something went wrong') && m.id == null);
+            final idx = _messages.indexWhere((m) => m.role == 'assistant' && m.text == errorText && m.id == null);
             if (idx != -1) {
-              _messages[idx] = _ChatMessage(role: 'assistant', text: _messages[idx].text, id: errorMsgId);
+              _messages[idx] = _ChatMessage(role: 'assistant', text: errorText, id: errorMsgId);
             }
           });
         }
-        // Show report option
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Something went wrong.'),
@@ -659,6 +705,17 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                       ),
               ),
               _buildInputArea(isWeb),
+              Padding(
+                padding: EdgeInsets.only(bottom: isWeb ? 8 : 16),
+                child: Text(
+                  'AI can make mistakes, so double-check it',
+                  style: TextStyle(
+                    color: AppColors.textMuted.withOpacity(0.5),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

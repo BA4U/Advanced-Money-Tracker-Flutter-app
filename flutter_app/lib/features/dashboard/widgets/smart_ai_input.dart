@@ -444,6 +444,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
+                    isDense: true,
                     filled: false,
                     contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),

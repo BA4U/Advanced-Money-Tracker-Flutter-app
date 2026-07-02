@@ -200,14 +200,24 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                   Row(
                     children: [
                       if (widget.transaction != null)
-                        IconButton(
-                          icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
-                          tooltip: 'Download Receipt',
-                          onPressed: () => ref.read(exportServiceProvider).generateTransactionReceipt(widget.transaction!),
+                        SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
+                            tooltip: 'Download Receipt',
+                            onPressed: () => ref.read(exportServiceProvider).generateTransactionReceipt(widget.transaction!),
+                          ),
                         ),
-                      IconButton(
-                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                        onPressed: () => Navigator.pop(context),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                          onPressed: () => Navigator.pop(context),
+                        ),
                       ),
                     ],
                   ),
@@ -242,6 +252,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                 decoration: InputDecoration(
                   hintText: '0.00',
                   counterText: "",
+                  isDense: true,
                   prefixIcon: Icon(PhosphorIcons.currencyInr(), color: AppColors.primaryColor, size: 28),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -294,6 +305,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                     decoration: InputDecoration(
                       labelText: 'Category',
                       labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
                     ),
                   );
@@ -308,6 +320,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                 decoration: InputDecoration(
                   labelText: 'Note (Optional)',
                   labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                  isDense: true,
                   prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
                 ),
               ),
@@ -337,6 +350,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                   decoration: InputDecoration(
                     labelText: 'Date',
                     labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                    isDense: true,
                     prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
                   ),
                   child: Text(DateFormat('MMM dd, yyyy').format(_selectedDate), style: const TextStyle(fontWeight: FontWeight.w600)),

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import {
     Plus,
     CreditCard,
@@ -57,6 +58,7 @@ export function Loans() {
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
     const { showToast } = useToast();
+    const navigate = useNavigate();
     const [loans, setLoans] = useState<Loan[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [loading, setLoading] = useState(true);
@@ -317,6 +319,23 @@ export function Loans() {
                     })}
                 </div>
             )}
+
+            <LoanSmartAdvice
+                loans={loans}
+                transactions={transactions}
+                goals={goals}
+                currencySymbol={currencySymbol}
+                userProfile={userProfile}
+                onNavigateToCoach={(question) => {
+                    const context = loans.length > 0
+                        ? `I have ${loans.length} loan(s) with remaining ${loans.reduce((s, l) => s + l.remainingAmount, 0)} and total EMI of ${loans.reduce((s, l) => s + l.emiAmount, 0)}/month.`
+                        : 'I want to learn about managing loans effectively.';
+                    const finalQuestion = question || (loans.length > 0
+                        ? 'Analyze my loans and suggest the fastest repayment strategy.'
+                        : 'How should I manage loans wisely?');
+                    navigate(`/ai-coach?context=${encodeURIComponent(context)}&question=${encodeURIComponent(finalQuestion)}`);
+                }}
+            />
 
             <LoanModal
                 isOpen={isLoanModalOpen}
