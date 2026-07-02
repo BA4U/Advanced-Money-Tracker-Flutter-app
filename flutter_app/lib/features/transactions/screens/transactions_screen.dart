@@ -13,9 +13,7 @@ import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/transaction.dart';
-import '../models/category_type.dart';
 import '../widgets/transaction_modal.dart';
-import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -100,7 +98,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final txAsync = ref.watch(transactionsProvider(user.uid));
     final limit = ref.watch(transactionsLimitProvider);
     final currencyAsync = ref.watch(userCurrencyProvider(user.uid));
-    final categoriesAsync = ref.watch(categoryTypesProvider);
     final perms = ref.watch(workspacePermissionsProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
@@ -152,6 +149,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
           final currency = currencyAsync.valueOrNull ?? 'INR';
 
+          // Build category list from actual transactions (only categories with data)
+          final usedCategories = transactions.map((t) => t.category).toSet().toList()..sort();
+
           // Grouping transactions by date
           final Map<String, List<Transaction>> groupedTransactions = {};
           final sortedDates = <String>[];
@@ -176,7 +176,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   Text(context.l10n.transactionsSubtitle,
                     style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 16),
-                  _buildFilterRow(categoriesAsync.valueOrNull ?? []),
+                  _buildFilterRow(usedCategories),
                   const SizedBox(height: 24),
                   Expanded(
                     child: filtered.isEmpty
@@ -249,9 +249,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     );
   }
 
-  Widget _buildFilterRow(List<CategoryType> categories) {
-    final uniqueCategories = categories.map((c) => c.name).toSet().toList();
-    uniqueCategories.sort();
+  Widget _buildFilterRow(List<String> categoryNames) {
     final l10n = context.l10n;
 
     return SingleChildScrollView(
@@ -281,7 +279,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             icon: PhosphorIcons.tag(),
             items: [
               DropdownMenuItem(value: 'all', child: Text(l10n.allCategories)),
-              ...uniqueCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))),
+              ...categoryNames.map((c) => DropdownMenuItem(value: c, child: Text(c))),
             ],
             onChanged: (val) => setState(() { 
               _categoryFilter = val!; 
