@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
+import 'dart:async';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/cache_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/error_handler.dart';
-import '../../../core/widgets/loading_widget.dart';
+import '../../../core/widgets/shimmer_widget.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
 import '../../goals/models/goal.dart';
@@ -29,32 +31,112 @@ enum TimeRange { week, month, all, custom }
 final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
 final customDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 
-// Streams for each component
-final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
-  // OPTIMIZATION: Only fetch last 90 days by default for dashboard
-  final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+// --- Cache helpers for dashboard streams ---
 
-  return ref.read(firestoreServiceProvider).transactions
+Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  final cacheKey = 'dash_tx_$workspaceId';
+  final cached = cache.getJson<List<dynamic>>(cacheKey);
+  if (cached != null && cached.isNotEmpty) {
+    final txs = cached.map((j) {
+      final map = Map<String, dynamic>.from(j as Map);
+      final id = map.remove('id') as String? ?? '';
+      return Transaction.fromMap(map, id);
+    }).toList();
+    txs.sort((a, b) => b.date.compareTo(a.date));
+    yield txs;
+  }
+
+  final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+  await for (final snap in firestore.transactions
       .where('userId', isEqualTo: workspaceId)
       .where('date', isGreaterThanOrEqualTo: ninetyDaysAgo)
-      .snapshots()
-      .map((snap) => snap.docs
-          .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .toList());
+      .snapshots()) {
+    final txs = snap.docs
+        .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    unawaited(cache.putJson(cacheKey, cacheList));
+    yield txs;
+  }
+}
+
+Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  final cacheKey = 'dash_goals_$workspaceId';
+  final cached = cache.getJson<List<dynamic>>(cacheKey);
+  if (cached != null && cached.isNotEmpty) {
+    final goals = cached.map((j) {
+      final map = Map<String, dynamic>.from(j as Map);
+      final id = map.remove('id') as String? ?? '';
+      return Goal.fromMap(map, id);
+    }).toList();
+    yield goals;
+  }
+
+  await for (final snap in firestore.userGoals(workspaceId).snapshots()) {
+    final goals = snap.docs
+        .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    unawaited(cache.putJson(cacheKey, cacheList));
+    yield goals;
+  }
+}
+
+Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheService cache, String userId) async* {
+  final cacheKey = 'dash_profile_$userId';
+  final cached = cache.getJson<Map<String, dynamic>>(cacheKey);
+  if (cached != null) {
+    yield cached;
+  }
+
+  await for (final doc in firestore.userDoc(userId).snapshots()) {
+    final data = doc.data() ?? {};
+    unawaited(cache.putJson(cacheKey, data));
+    yield data;
+  }
+}
+
+Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  final cacheKey = 'dash_rec_$workspaceId';
+  final cached = cache.getJson<List<dynamic>>(cacheKey);
+  if (cached != null && cached.isNotEmpty) {
+    final items = cached.map((j) {
+      final map = Map<String, dynamic>.from(j as Map);
+      final id = map.remove('id') as String? ?? '';
+      return RecurringTransaction.fromMap(map, id);
+    }).toList();
+    yield items;
+  }
+
+  await for (final snap in firestore.recurring
+      .where('userId', isEqualTo: workspaceId)
+      .snapshots()) {
+    final items = snap.docs
+        .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    unawaited(cache.putJson(cacheKey, cacheList));
+    yield items;
+  }
+}
+
+// Streams for each component
+final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedTransactions(firestore, cache, workspaceId);
 });
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
-  return ref.read(firestoreServiceProvider).userGoals(workspaceId)
-      .snapshots()
-      .map((snap) => snap.docs
-          .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .toList());
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedGoals(firestore, cache, workspaceId);
 });
 
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
-  return ref.read(firestoreServiceProvider).userDoc(userId)
-      .snapshots()
-      .map((doc) => doc.data() ?? {});
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedProfile(firestore, cache, userId);
 });
 
 final netBalanceProvider = Provider.family<double, String>((ref, userId) {
@@ -63,12 +145,9 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
-  return ref.read(firestoreServiceProvider).recurring
-      .where('userId', isEqualTo: workspaceId)
-      .snapshots()
-      .map((snap) => snap.docs
-          .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .toList());
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedRecurring(firestore, cache, workspaceId);
 });
 
 // Combined Provider for Real-time Dashboard
@@ -228,7 +307,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
-    return dataAsync.maybeWhen(
+    return dataAsync.when(
       data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
       error: (e, stack) => Scaffold(
         backgroundColor: AppColors.bgDeep,
@@ -258,18 +337,94 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
         ),
       ),
-      orElse: () => _DashboardView(data: DashboardData(
-        name: user.displayName ?? 'User',
-        totalIncome: 0,
-        totalExpense: 0,
-        transactions: [],
-        goals: [],
-        currency: 'INR',
-        balance: 0,
-        projectedBalance: 0,
-        categoryBreakdown: {},
-        showProjections: false,
-      ), smartInputKey: _smartInputKey),
+      loading: () => _DashboardSkeleton(),
+    );
+  }
+}
+
+class _DashboardSkeleton extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Greeting skeleton
+                ShimmerBox(width: 220, height: 20, borderRadius: 6),
+                const SizedBox(height: 24),
+                // Balance card skeleton
+                ShimmerBox(height: isWeb ? 140 : 200, borderRadius: 24),
+                const SizedBox(height: 24),
+                if (isWeb) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ShimmerBox(height: 56, borderRadius: 16),
+                            const SizedBox(height: 32),
+                            ShimmerBox(width: 140, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ...List.generate(3, (_) => Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: ShimmerBox(height: 72, borderRadius: 20),
+                            )),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 32),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ShimmerBox(width: 160, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ShimmerBox(height: 240, borderRadius: 20),
+                            const SizedBox(height: 32),
+                            ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ShimmerBox(height: 100, borderRadius: 20),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  ShimmerBox(width: 140, height: 16, borderRadius: 6),
+                  const SizedBox(height: 12),
+                  ShimmerBox(height: 240, borderRadius: 20),
+                  const SizedBox(height: 32),
+                  ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                  const SizedBox(height: 12),
+                  ...List.generate(3, (_) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: ShimmerBox(height: 72, borderRadius: 20),
+                  )),
+                  const SizedBox(height: 32),
+                  ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                  const SizedBox(height: 12),
+                  ShimmerBox(height: 100, borderRadius: 20),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
