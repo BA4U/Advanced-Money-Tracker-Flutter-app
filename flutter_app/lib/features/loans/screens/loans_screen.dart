@@ -321,10 +321,20 @@ class _LoanCard extends ConsumerWidget {
                           projectedBalance: loan.projectedBalanceAfterMiss,
                         );
 
+                        final isPremium = tier == 'premium' || tier == 'pro';
+
                         return Material(
                           color: Colors.transparent,
                           child: InkWell(
-                            onTap: () => context.push('/subscription'),
+                            onTap: () {
+                              if (isPremium) {
+                                final contextStr = 'I have a loan of ${Formatters.compactCurrency(loan.remainingAmount)} with EMI of ${Formatters.compactCurrency(loan.emiAmount)}. Missing a payment would cost ${Formatters.compactCurrency(loan.singleMissedPaymentImpact)} extra.';
+                                final question = 'Analyze my loan and suggest the fastest repayment strategy.';
+                                context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
+                              } else {
+                                context.push('/subscription');
+                              }
+                            },
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
                               padding: const EdgeInsets.all(12),
