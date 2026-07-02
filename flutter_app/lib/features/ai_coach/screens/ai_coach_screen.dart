@@ -707,13 +707,26 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               _buildInputArea(isWeb),
               Padding(
                 padding: EdgeInsets.only(bottom: isWeb ? 8 : 16),
-                child: Text(
-                  'AI can make mistakes, so double-check it',
-                  style: TextStyle(
-                    color: AppColors.textMuted.withOpacity(0.5),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w400,
-                  ),
+                child: Column(
+                  children: [
+                    Text(
+                      'AI can make mistakes, so double-check it',
+                      style: TextStyle(
+                        color: AppColors.textMuted.withOpacity(0.5),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Chats older than 30 days are auto-deleted',
+                      style: TextStyle(
+                        color: AppColors.textMuted.withOpacity(0.35),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w300,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
