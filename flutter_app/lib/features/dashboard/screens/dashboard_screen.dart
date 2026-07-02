@@ -464,7 +464,8 @@ class _DashboardView extends ConsumerWidget {
     final categoriesAsync = ref.watch(categoryTypesProvider);
     final categories = categoriesAsync.valueOrNull ?? [];
     final perms = ref.watch(workspacePermissionsProvider);
-    final canCreate = RbacHelper.canCreateTransactions(perms);
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final canCreate = workspace == null || RbacHelper.canCreateTransactions(perms);
     final range = ref.watch(timeRangeProvider);
     final customRange = ref.watch(customDateRangeProvider);
 
