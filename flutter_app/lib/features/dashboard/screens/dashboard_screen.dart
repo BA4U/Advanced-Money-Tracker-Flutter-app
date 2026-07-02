@@ -35,15 +35,19 @@ final customDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 
 Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheService cache, String workspaceId) async* {
   final cacheKey = 'dash_tx_$workspaceId';
-  final cached = cache.getJson<List<dynamic>>(cacheKey);
-  if (cached != null && cached.isNotEmpty) {
-    final txs = cached.map((j) {
-      final map = Map<String, dynamic>.from(j as Map);
-      final id = map.remove('id') as String? ?? '';
-      return Transaction.fromMap(map, id);
-    }).toList();
-    txs.sort((a, b) => b.date.compareTo(a.date));
-    yield txs;
+  try {
+    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      final txs = cached.map((j) {
+        final map = Map<String, dynamic>.from(j as Map);
+        final id = map.remove('id') as String? ?? '';
+        return Transaction.fromMap(map, id);
+      }).toList();
+      txs.sort((a, b) => b.date.compareTo(a.date));
+      yield txs;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (tx): $e');
   }
 
   final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
@@ -62,14 +66,18 @@ Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheS
 
 Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, String workspaceId) async* {
   final cacheKey = 'dash_goals_$workspaceId';
-  final cached = cache.getJson<List<dynamic>>(cacheKey);
-  if (cached != null && cached.isNotEmpty) {
-    final goals = cached.map((j) {
-      final map = Map<String, dynamic>.from(j as Map);
-      final id = map.remove('id') as String? ?? '';
-      return Goal.fromMap(map, id);
-    }).toList();
-    yield goals;
+  try {
+    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      final goals = cached.map((j) {
+        final map = Map<String, dynamic>.from(j as Map);
+        final id = map.remove('id') as String? ?? '';
+        return Goal.fromMap(map, id);
+      }).toList();
+      yield goals;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (goals): $e');
   }
 
   await for (final snap in firestore.userGoals(workspaceId).snapshots()) {
@@ -84,9 +92,13 @@ Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, 
 
 Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheService cache, String userId) async* {
   final cacheKey = 'dash_profile_$userId';
-  final cached = cache.getJson<Map<String, dynamic>>(cacheKey);
-  if (cached != null) {
-    yield cached;
+  try {
+    final cached = cache.getJson<Map<String, dynamic>>(cacheKey);
+    if (cached != null) {
+      yield cached;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (profile): $e');
   }
 
   await for (final doc in firestore.userDoc(userId).snapshots()) {
@@ -98,14 +110,18 @@ Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheSer
 
 Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, CacheService cache, String workspaceId) async* {
   final cacheKey = 'dash_rec_$workspaceId';
-  final cached = cache.getJson<List<dynamic>>(cacheKey);
-  if (cached != null && cached.isNotEmpty) {
-    final items = cached.map((j) {
-      final map = Map<String, dynamic>.from(j as Map);
-      final id = map.remove('id') as String? ?? '';
-      return RecurringTransaction.fromMap(map, id);
-    }).toList();
-    yield items;
+  try {
+    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      final items = cached.map((j) {
+        final map = Map<String, dynamic>.from(j as Map);
+        final id = map.remove('id') as String? ?? '';
+        return RecurringTransaction.fromMap(map, id);
+      }).toList();
+      yield items;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (rec): $e');
   }
 
   await for (final snap in firestore.recurring
