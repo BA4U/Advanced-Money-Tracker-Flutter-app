@@ -73,7 +73,6 @@ export function Loans() {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
-    const [showLoanSmartAdvice, setShowLoanSmartAdvice] = useState(false);
 
     useEffect(() => {
         if (!user) return;

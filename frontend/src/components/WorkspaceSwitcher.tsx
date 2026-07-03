@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { ChevronDown, Check, Building2, User, Users } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { updateDoc, doc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import './WorkspaceSwitcher.css';
 
 export function WorkspaceSwitcher() {

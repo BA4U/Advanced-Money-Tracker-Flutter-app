@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import ReactMarkdown from 'react-markdown';
 import { Sparkles, ArrowRight, TrendingUp } from 'lucide-react';
-import './Loans.css';
+import { getSmartAdvice } from '../services/gemini';
 
 type Props = {
   loans: any[];
@@ -19,6 +19,10 @@ export function LoanSmartAdvice({ loans, transactions, goals, currencySymbol, us
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
 
+  const loanContext = useMemo(() => loans.map(l =>
+    `${l.name || 'Unnamed Loan'}: Principal: ${currencySymbol}${l.principal || 0}, EMI: ${currencySymbol}${l.currentEMI || 0}, Interest: ${(l.interestRate || 0).toFixed(1)}%, Remaining: ${currencySymbol}${l.remainingBalance || 0}, Category: ${l.category || 'Other'}${l.tenureMonths ? `, Tenure: ${l.tenureMonths} months` : ''}${l.status ? `, Status: ${l.status}` : ''}`
+  ).join('\n'), [loans, currencySymbol]);
+
   useEffect(() => {
     if (!user || loans.length === 0) return;
 
@@ -26,11 +30,6 @@ export function LoanSmartAdvice({ loans, transactions, goals, currencySymbol, us
     if (isPremium && userProfile?.smartAdvisor) {
       setLoading(true);
       setError(null);
-
-      // Format loan context for AI analysis
-      const loanContext = loans.map(l =>
-        `${l.name || 'Unnamed Loan'}: Principal: ${currencySymbol}${l.principal || 0}, EMI: ${currencySymbol}${l.currentEMI || 0}, Interest: ${(l.interestRate || 0).toFixed(1)}%, Remaining: ${currencySymbol}${l.remainingBalance || 0}, Category: ${l.category || 'Other'}${l.tenureMonths ? `, Tenure: ${l.tenureMonths} months` : ''}${l.status ? `, Status: ${l.status}` : ''}`
-      ).join('\n');
 
       // Format goal context
       const goalContext = goals.map(g =>
@@ -43,10 +42,10 @@ export function LoanSmartAdvice({ loans, transactions, goals, currencySymbol, us
 
       const context = `LOANS:\n${loanContext}\n\nGOALS:\n${goalContext}\n\nFINANCIAL SUMMARY:\nIncome: ${currencySymbol}${income.toLocaleString()}, Expenses: ${currencySymbol}${expense.toLocaleString()}, Net Savings: ${currencySymbol}${(income - expense).toLocaleString()}`;
 
-      getSmartAdvice(user.uid, context).then(res => {
+      getSmartAdvice(user.uid, context).then((res: string) => {
         setAdvice(res);
         setLoading(false);
-      }).catch(err => {
+      }).catch((err: unknown) => {
         console.error('Failed to load loan insights:', err);
         setError('Unable to load financial insights. Try again later.');
         setLoading(false);
