@@ -47,7 +47,6 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     _initTts();
     _loadUserPreferences();
     _generateDynamicSuggestions();
-    _loadChatHistory();
     _scrollController.addListener(_scrollListener);
   }
 
@@ -70,10 +69,13 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         if (question != null && question.isNotEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _messageController.text = question;
-            _sendMessage();
+            if (question.isNotEmpty) _sendMessage();
           });
+          return; // skip history load — will start fresh
         }
       }
+      // No extras: load historical chat
+      _loadChatHistory();
     }
   }
 
@@ -194,7 +196,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         setState(() {
           if (loadMore) {
             _messages.addAll(newMessages);
-          } else {
+          } else if (!_loading) {
+            // Only clear when no in-progress messages exist
             _messages.clear();
             _messages.addAll(newMessages);
           }
@@ -886,6 +889,11 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final timeStr = msg.timestamp != null ? DateFormat('hh:mm a').format(msg.timestamp!) : '';
     final dateStr = msg.timestamp != null ? DateFormat('MMM dd').format(msg.timestamp!) : '';
 
+    // Show typing indicator for in-progress assistant messages
+    if (!isUser && msg.text.isEmpty) {
+      return _buildTypingIndicator();
+    }
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Column(
@@ -973,7 +981,21 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         margin: const EdgeInsets.symmetric(vertical: 8),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
-        child: const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primaryColor),
+            ),
+            const SizedBox(width: 12),
+            const Text(
+              'AI is thinking\u2026',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 14, fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
       ),
     );
   }
