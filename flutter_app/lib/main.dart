@@ -91,9 +91,9 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    // Reduced from 1500ms → 500ms: long enough for the fade-in animation to
-    // play, but no longer artificially delaying the app.
-    Future.delayed(const Duration(milliseconds: 500), () {
+    // Keep the splash visible for 4500ms so the user has time to read
+    // the taglines before the dashboard loads.
+    Future.delayed(const Duration(milliseconds: 4500), () {
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 
