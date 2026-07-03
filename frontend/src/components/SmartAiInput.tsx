@@ -33,6 +33,7 @@ interface SpeechRecognition extends EventTarget {
     lang: string;
     start: () => void;
     stop: () => void;
+    abort: () => void;
     onstart: ((this: SpeechRecognition, ev: Event) => void) | null;
     onend: ((this: SpeechRecognition, ev: Event) => void) | null;
     onerror: ((this: SpeechRecognition, ev: SpeechRecognitionErrorEvent) => void) | null;

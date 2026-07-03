@@ -187,7 +187,6 @@ export function NotificationBell() {
                                                         {acceptingNotificationId === notification.id ? 'Accepting...' : (isPending ? 'Accept Invite' : 'Joined')}
                                                     </button>
                                                 ) : null;
-                                            })()
                                             })()}
                                         </div>
                                         {!notification.read && <div className="unread-dot" />}

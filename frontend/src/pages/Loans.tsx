@@ -73,7 +73,6 @@ export function Loans() {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
     const [recurring, setRecurring] = useState<RecurringTransaction[]>([]);
-    const [showLoanSmartAdvice, setShowLoanSmartAdvice] = useState(false);
 
     useEffect(() => {
         if (!user) return;
@@ -305,6 +304,42 @@ export function Loans() {
                                         <label className="label-interest">{t('loans.interest')}</label>
                                         <span>{loan.interestRate}%</span>
                                     </div>
+                                </div>
+                                <div className="late-payment-risk">
+                                    {(() => {
+                                        const lateFee = loan.emiAmount * 0.02;
+                                        const penaltyInterest = loan.remainingAmount * 0.02;
+                                        const totalImpact = lateFee + penaltyInterest;
+                                        const isPremium = userProfile?.tier === 'premium' || userProfile?.tier === 'pro';
+                                        return (
+                                            <div
+                                                className="late-payment-risk-card"
+                                                onClick={() => {
+                                                    if (isPremium) {
+                                                        const context = `I have a loan of ${currencySymbol}${loan.remainingAmount.toLocaleString()} with EMI of ${currencySymbol}${loan.emiAmount.toLocaleString()}. Missing a payment would cost ${currencySymbol}${totalImpact.toLocaleString()} extra.`;
+                                                        const question = 'Analyze my loan and suggest the fastest repayment strategy.';
+                                                        navigate(`/ai-coach?context=${encodeURIComponent(context)}&question=${encodeURIComponent(question)}`);
+                                                    } else {
+                                                        navigate('/subscription');
+                                                    }
+                                                }}
+                                            >
+                                                <div className="late-payment-header">
+                                                    <div className="late-payment-title">
+                                                        <Info size={12} className="danger-icon" />
+                                                        <span>{t('loans.latePaymentTitle', { defaultValue: 'If you miss this payment:' })}</span>
+                                                    </div>
+                                                    <span className="late-payment-impact">{currencySymbol}{totalImpact.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                                                </div>
+                                                <div className="late-payment-suggestion">
+                                                    {isPremium
+                                                        ? t('loans.latePaymentSuggestionPremium', { defaultValue: 'Tap to get AI repayment strategy' })
+                                                        : t('loans.latePaymentSuggestionFree', { defaultValue: 'Upgrade to unlock AI analysis' })}
+                                                    <MoreVertical size={12} className="late-payment-arrow" />
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                                 <div className="loan-actions-menu">
                                     <button className="loan-action-btn" onClick={() => handleEdit(loan)} title="Edit Loan">

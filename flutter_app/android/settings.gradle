@@ -27,7 +27,7 @@ include ":app"
 gradle.afterProject { project ->
     if (project.hasProperty('android')) {
         project.android {
-            compileSdkVersion 35
+            compileSdkVersion 34
         }
     }
 }
