@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../constants/firebase_constants.dart';
@@ -12,13 +13,14 @@ class BudgetAlertService {
     required Map<String, dynamic> txData,
     required Function(String title, String body) showNotification,
   }) async {
+    try {
     if (txData['type'] != 'expense') return;
 
     final categoryName = txData['category'] as String?;
     if (categoryName == null || categoryName.isEmpty) return;
 
     final userSnap = await _db.collection(FirebaseConstants.usersCollection).doc(userId).get();
-    final userData = userSnap.data() ?? {};
+    final userData = (userSnap.data() as Map<String, dynamic>?) ?? {};
     if (userData['budgetAlerts'] != true) return;
 
     final categoryQuery = await _db
@@ -30,7 +32,7 @@ class BudgetAlertService {
 
     if (categoryQuery.docs.isEmpty) return;
 
-    final budgetLimit = (categoryQuery.docs.first.data()['budgetLimit'] as num?)?.toDouble() ?? 0.0;
+    final budgetLimit = ((categoryQuery.docs.first.data() as Map<String, dynamic>)['budgetLimit'] as num?)?.toDouble() ?? 0.0;
     if (budgetLimit <= 0) return;
 
     final now = DateTime.now();
@@ -45,7 +47,7 @@ class BudgetAlertService {
 
     double totalSpent = 0;
     for (final doc in txQuery.docs) {
-      final data = doc.data();
+      final data = doc.data() as Map<String, dynamic>;
       final date = (data['date'] as num?)?.toInt() ?? 0;
       final cat = data['category'] as String? ?? '';
       if (cat == categoryName && date >= startOfMonthMillis) {
@@ -63,7 +65,7 @@ class BudgetAlertService {
         .get();
 
     for (final doc in notifiedQuery.docs) {
-      final data = doc.data();
+      final data = doc.data() as Map<String, dynamic>;
       if (data['category'] == categoryName) {
         final level = (data['level'] as num?)?.toInt() ?? 0;
         if (level > lastLevel) lastLevel = level;
@@ -82,6 +84,9 @@ class BudgetAlertService {
         'You\'ve used ${usagePercent.round()}% of your $categoryName budget.',
       );
       await _recordAlert(userId, categoryName, 80);
+    }
+    } catch (e) {
+      debugPrint('Budget alert error: $e');
     }
   }
 

@@ -19,6 +19,6 @@ final categoryTypesProvider = StreamProvider<List<CategoryType>>((ref) {
       .where('userId', isEqualTo: workspaceId)
       .snapshots()
       .map((snapshot) => snapshot.docs
-          .map((doc) => CategoryType.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+          .map((doc) => CategoryType.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
           .toList());
 });

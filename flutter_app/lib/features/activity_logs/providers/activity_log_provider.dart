@@ -19,7 +19,7 @@ final activityLogsProvider = StreamProvider.family<List<ActivityLog>, String>((r
       .snapshots()
       .map((snapshot) {
         final logs = snapshot.docs
-          .map((doc) => ActivityLog.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+          .map((doc) => ActivityLog.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
           .toList();
 
         logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));

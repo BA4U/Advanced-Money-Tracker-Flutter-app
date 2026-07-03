@@ -41,10 +41,14 @@ class FirestoreService {
   }
 
   Future<void> updateTransaction(app.Transaction oldTxn, app.Transaction newTxn, String userId) async {
+    if (newTxn.id == null) {
+      debugPrint('UpdateTransaction skipped: newTxn.id is null');
+      return;
+    }
     final batch = _db.batch();
     
     // Update transaction
-    batch.update(transactions.doc(newTxn.id!), newTxn.toMap());
+    batch.update(transactions.doc(newTxn.id), newTxn.toMap());
 
     // Update balance: remove old amount and add new amount
     final userRef = userDoc(userId);
@@ -62,10 +66,14 @@ class FirestoreService {
   }
 
   Future<void> deleteTransaction(app.Transaction txn, String userId) async {
+    if (txn.id == null) {
+      debugPrint('DeleteTransaction skipped: txn.id is null');
+      return;
+    }
     final batch = _db.batch();
     
     // Delete transaction
-    batch.delete(transactions.doc(txn.id!));
+    batch.delete(transactions.doc(txn.id));
 
     // Update balance
     final userRef = userDoc(userId);
@@ -106,7 +114,7 @@ class FirestoreService {
         await initializeDefaultCategories(user.uid);
       } else {
         // Existing User: Check for missing "New Features"
-        final data = doc.data()!;
+        final data = doc.data() ?? <String, dynamic>{};
         Map<String, dynamic> updates = {};
         
         masterTemplate.forEach((key, value) {
@@ -261,7 +269,7 @@ class FirestoreService {
       final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
       for (var doc in userDocs.docs) {
         // Double check: if it has a different workspaceId, don't delete!
-        final data = doc.data() as Map<String, dynamic>;
+        final data = doc.data() ?? <String, dynamic>{};
         final wsId = data['workspaceId'] as String?;
         if (wsId == null || wsId == uid) {
           batch.delete(doc.reference);
@@ -281,7 +289,12 @@ class FirestoreService {
     // 6. Delete user document
     batch.delete(userDoc(uid));
 
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Account deletion batch failed: $e');
+      rethrow;
+    }
   }
 
   Future<void> initializeDefaultCategories(String userId) async {
@@ -312,7 +325,8 @@ class FirestoreService {
     final batch = _db.batch();
     bool hasNew = false;
     for (final cat in defaults) {
-      if (!existingNames.contains(cat['name']!.toLowerCase())) {
+      final catName = (cat['name'] ?? '').toString();
+      if (!existingNames.contains(catName.toLowerCase())) {
         final docRef = categoryTypes.doc();
         batch.set(docRef, {
           ...cat,
@@ -379,6 +393,8 @@ class FirestoreService {
       _db.collection(FirebaseConstants.notificationsCollection);
 
   cf.Query userNotifications(String userId) {
+    // This query requires a composite index [userId asc, createdAt desc].
+    // If missing, Firestore throws. Callers should handle the error.
     return notifications
         .where('userId', isEqualTo: userId)
         .orderBy('createdAt', descending: true);
@@ -453,14 +469,16 @@ class FirestoreService {
     final workspaceIds = <String>{};
     workspaceIds.add(uid); // Personal workspace
 
-    if (userData['workspaces'] != null) {
-      for (final id in userData['workspaces'] as List) {
-        workspaceIds.add(id as String);
+    final workspacesList = userData['workspaces'];
+    if (workspacesList is List) {
+      for (final id in workspacesList) {
+        if (id is String) workspaceIds.add(id);
       }
     }
-    if (userData['acceptedWorkspaceInvites'] != null) {
-      for (final id in userData['acceptedWorkspaceInvites'] as List) {
-        workspaceIds.add(id as String);
+    final invitesList = userData['acceptedWorkspaceInvites'];
+    if (invitesList is List) {
+      for (final id in invitesList) {
+        if (id is String) workspaceIds.add(id);
       }
     }
 
@@ -622,7 +640,7 @@ class FirestoreService {
       // Cache tx docs — multiple rules may need them
       List<cf.QueryDocumentSnapshot>? cachedTxDocs;
       Future<List<cf.QueryDocumentSnapshot>> getTxDocs() async {
-        cachedTxDocs ??= (await userTransactions(userId).get()).docs;
+        cachedTxDocs ??= (await userTransactions(userId).limit(50).get()).docs;
         return cachedTxDocs!;
       }
 
@@ -664,7 +682,7 @@ class FirestoreService {
             balance += (d['type'] == 'income' ? amt : -amt);
           }
 
-          if (balance >= threshold) {
+          if (balance >= threshold && threshold > 0) {
             final level = ((balance / threshold).floor() * threshold).toInt();
             final dedupeKey = dedupeTemplate.replaceAll('{{level}}', level.toString());
 
@@ -702,7 +720,7 @@ class FirestoreService {
           final threshold = (trigger['value'] as num?)?.toInt() ?? 10;
           final count = (await getTxDocs()).length;
 
-          if (count >= threshold) {
+          if (count >= threshold && threshold > 0) {
             final band = ((count / threshold).floor() * threshold).toInt();
             final dedupeKey = dedupeTemplate.replaceAll('{{band}}', band.toString());
             if (dedupeKey.isNotEmpty && notified.contains(dedupeKey)) continue;
