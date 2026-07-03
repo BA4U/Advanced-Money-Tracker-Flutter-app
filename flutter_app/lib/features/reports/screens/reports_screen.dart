@@ -115,7 +115,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   final snapshot = await query.get();
 
   var transactions = snapshot.docs
-      .map((doc) => model.Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+      .map((doc) => model.Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
       .toList();
   
   if (filter.timeRange == 'Custom' && filter.customRange != null) {

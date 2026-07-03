@@ -44,7 +44,7 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
         return;
       }
 
-      final invite = WorkspaceInvite.fromMap(doc.data()!, doc.id);
+      final invite = WorkspaceInvite.fromMap(doc.data() ?? <String, dynamic>{}, doc.id);
       if (invite.status != 'pending') {
         final statusText = invite.status == 'accepted'
             ? 'already accepted. If you were trying to join, you may already be a member.'

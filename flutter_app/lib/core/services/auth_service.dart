@@ -124,7 +124,12 @@ class AuthService {
 
     // 1. Delete the Auth account first.
     // This will throw 'requires-recent-login' if the session is too old.
-    await user.delete();
+    try {
+      await user.delete();
+    } catch (e) {
+      debugPrint('Auth delete error: $e');
+      rethrow;
+    }
 
     // 2. If we reach here, Auth is gone. Now clean up Firestore.
     // We don't need to be "logged in" for the service to call deleteUserAccount(uid)

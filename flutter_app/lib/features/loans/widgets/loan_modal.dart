@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/services/offline_sync_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../transactions/providers/category_provider.dart';
@@ -84,6 +86,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
       if (widget.loan == null) {
         final saveFuture = firestore.loans.add(loan.toMap());
         if (isOffline) {
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
           await saveFuture;
@@ -109,6 +112,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
       } else {
         final updateFuture = firestore.loans.doc(loan.id).update(loan.toMap());
         if (isOffline) {
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
           await updateFuture;

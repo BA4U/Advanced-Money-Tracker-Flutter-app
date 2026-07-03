@@ -52,7 +52,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   }
 
   void _scrollListener() {
-    if (_scrollController.position.pixels <= 100 && _hasMore && !_loadingMore && !_loading) {
+    // With reverse: true, the top of history is at maxScrollExtent
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200 && 
+        _hasMore && !_loadingMore && !_loading) {
       _loadChatHistory(loadMore: true);
     }
   }
@@ -107,7 +109,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       ];
 
       if (goals.docs.isNotEmpty) {
-        final goalData = goals.docs.first.data() as Map<String, dynamic>;
+        final Map<String, dynamic> goalData = (goals.docs.first.data() as Map<String, dynamic>?) ?? {};
         final goalName = goalData['name'];
         _dynamicSuggestions.add('How can I reach my "$goalName" goal faster?');
       }
@@ -163,13 +165,16 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         
         Map<String, bool> feedbackMap = {};
         if (assistantIds.isNotEmpty) {
-          final feedbackSnap = await FirebaseFirestore.instance
-              .collection('ai_feedback')
-              .where('userId', isEqualTo: user.uid)
-              .where('messageId', whereIn: assistantIds)
-              .get();
-          for (final doc in feedbackSnap.docs) {
-            feedbackMap[doc.data()['messageId'] as String] = doc.data()['positive'] as bool;
+          for (var i = 0; i < assistantIds.length; i += 10) {
+            final batch = assistantIds.sublist(i, i + 10 > assistantIds.length ? assistantIds.length : i + 10);
+            final feedbackSnap = await FirebaseFirestore.instance
+                .collection('ai_feedback')
+                .where('userId', isEqualTo: user.uid)
+                .where('messageId', whereIn: batch)
+                .get();
+            for (final doc in feedbackSnap.docs) {
+              feedbackMap[doc.data()['messageId'] as String] = doc.data()['positive'] as bool;
+            }
           }
         }
 
@@ -188,19 +193,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
         setState(() {
           if (loadMore) {
-            // Keep track of scroll offset to maintain position
-            final double oldMaxScroll = _scrollController.position.maxScrollExtent;
-            _messages.insertAll(0, newMessages.reversed);
-            
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (_scrollController.hasClients) {
-                final double newMaxScroll = _scrollController.position.maxScrollExtent;
-                _scrollController.jumpTo(_scrollController.offset + (newMaxScroll - oldMaxScroll));
-              }
-            });
+            _messages.addAll(newMessages);
           } else {
-            _messages.addAll(newMessages.reversed);
-            _scrollToBottom();
+            _messages.clear();
+            _messages.addAll(newMessages);
           }
         });
       } else {
@@ -272,7 +268,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         if (match.isNotEmpty) {
           await _tts.setVoice(match);
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('TTS voice init error: $e');
+      }
     }
 
     // Clear playing state when speech finishes
@@ -365,7 +363,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final now = DateTime.now();
 
     setState(() {
-      _messages.add(_ChatMessage(role: 'user', text: text, timestamp: now));
+      _messages.insert(0, _ChatMessage(role: 'user', text: text, timestamp: now));
       _loading = true;
     });
     _messageController.clear();
@@ -401,7 +399,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       if (mounted) await _tts.setLanguage(_voiceLocale);
       if (mounted) {
         setState(() {
-          _messages.add(_ChatMessage(role: 'assistant', text: '', timestamp: DateTime.now()));
+          _messages.insert(0, _ChatMessage(role: 'assistant', text: '', timestamp: DateTime.now()));
           _loading = true;
         });
       }
@@ -420,9 +418,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         responseBuffer.write(chunk);
         if (mounted) {
           setState(() {
-            _messages.last = _ChatMessage(role: 'assistant', text: responseBuffer.toString(), timestamp: _messages.last.timestamp);
+            _messages[0] = _ChatMessage(role: 'assistant', text: responseBuffer.toString(), timestamp: _messages[0].timestamp);
           });
-          _scrollToBottom();
         }
       }
 
@@ -446,10 +443,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       if (mounted) {
         final errorText = 'Sorry, something went wrong. Please try again.';
         setState(() {
-          if (_messages.isNotEmpty && _messages.last.role == 'assistant' && _messages.last.id == null) {
-            _messages.last = _ChatMessage(role: 'assistant', text: errorText, timestamp: DateTime.now());
+          if (_messages.isNotEmpty && _messages.first.role == 'assistant' && _messages.first.id == null) {
+            _messages[0] = _ChatMessage(role: 'assistant', text: errorText, timestamp: DateTime.now());
           } else {
-            _messages.add(_ChatMessage(role: 'assistant', text: errorText, timestamp: DateTime.now()));
+            _messages.insert(0, _ChatMessage(role: 'assistant', text: errorText, timestamp: DateTime.now()));
           }
           _loading = false;
         });
@@ -703,13 +700,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
   void _scrollToBottom() {
     Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
     });
   }
 
@@ -734,17 +730,14 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                     ? _buildWelcomeState()
                     : ListView.builder(
                         controller: _scrollController,
+                        reverse: true,
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        itemCount: _messages.length + (_loading ? 1 : 0) + (_loadingMore ? 1 : 0),
+                        itemCount: _messages.length + (_loadingMore ? 1 : 0),
                         itemBuilder: (context, index) {
-                          if (index == 0 && _loadingMore) {
+                          if (index == _messages.length && _loadingMore) {
                             return const Center(child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator(strokeWidth: 2)));
                           }
-                          final msgIndex = _loadingMore ? index - 1 : index;
-                          if (msgIndex == _messages.length) {
-                            return _buildTypingIndicator();
-                          }
-                          return _buildMessageBubble(_messages[msgIndex]);
+                          return _buildMessageBubble(_messages[index]);
                         },
                       ),
               ),
@@ -987,10 +980,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
   Widget _buildInputArea(bool isWeb) {
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, isWeb ? 4 : 8),
+      padding: EdgeInsets.fromLTRB(16, 6, 16, isWeb ? 4 : 6),
       decoration: BoxDecoration(
         color: AppColors.bgDeep,
-        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.5))),
+        border: Border(top: BorderSide(color: AppColors.border.withOpacity(0.3))),
       ),
       child: Row(
         children: [
@@ -1000,28 +993,29 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             color: _isListening ? Colors.red : AppColors.surface,
             iconColor: _isListening ? Colors.white : AppColors.primaryColor,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Container(
+              height: 48,
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: AppColors.border.withOpacity(0.5)),
+                border: Border.all(color: AppColors.border.withOpacity(0.3)),
               ),
               child: TextField(
                 controller: _messageController,
-                style: const TextStyle(color: AppColors.textMain),
+                style: const TextStyle(color: AppColors.textMain, fontSize: 14),
                 decoration: const InputDecoration(
-                  hintText: 'Type your message...',
-                  hintStyle: TextStyle(color: AppColors.textMuted),
+                  hintText: 'Ask your AI Coach...',
+                  hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 13),
                   border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 10),
                 ),
                 onSubmitted: (_) => _sendMessage(),
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           _CircleActionButton(
             icon: PhosphorIcons.paperPlaneRight(),
             onTap: _sendMessage,

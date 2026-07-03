@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -7,33 +8,72 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _opacityAnimation;
-  late Animation<Offset> _slideAnimation;
+class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
+  late AnimationController _entranceController;
+  late Animation<double> _entranceOpacity;
+  late Animation<Offset> _entranceSlide;
+
+  late AnimationController _taglineController;
+  late Animation<double> _taglineFade;
+
+  final List<String> _taglines = [
+    "Track your income and expenses",
+    "Achieve your savings goals",
+    "Share with family members",
+    "Save smarter, spend wisely",
+    "Plan your financial future",
+    "AI-powered insights daily",
+  ];
+
+  int _currentTagline = 0;
+  Timer? _taglineTimer;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
+
+    _entranceController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
     );
+    _entranceOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _entranceController, curve: const Interval(0.1, 0.8, curve: Curves.easeIn)),
+    );
+    _entranceSlide = Tween<Offset>(begin: const Offset(0, 0.02), end: Offset.zero).animate(
+      CurvedAnimation(parent: _entranceController, curve: const Interval(0.1, 0.8, curve: Curves.easeOutCubic)),
+    );
+    _entranceController.forward();
 
-    _opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: const Interval(0.1, 0.8, curve: Curves.easeIn)),
+    _taglineController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
     );
 
-    _slideAnimation = Tween<Offset>(begin: const Offset(0, 0.02), end: Offset.zero).animate(
-      CurvedAnimation(parent: _controller, curve: const Interval(0.1, 0.8, curve: Curves.easeOutCubic)),
+    _taglineFade = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _taglineController, curve: Curves.easeIn),
     );
 
-    _controller.forward();
+    Future.delayed(const Duration(milliseconds: 1000), () {
+      if (mounted) _startCycling();
+    });
+  }
+
+  void _startCycling() {
+    _taglineController.forward();
+    _taglineTimer = Timer.periodic(const Duration(milliseconds: 700), (_) {
+      _taglineController.reverse().then((_) {
+        if (!mounted) return;
+        setState(() => _currentTagline = (_currentTagline + 1) % _taglines.length);
+        _taglineController.forward();
+      });
+    });
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _taglineTimer?.cancel();
+    _entranceController.dispose();
+    _taglineController.dispose();
     super.dispose();
   }
 
@@ -43,17 +83,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       backgroundColor: const Color(0xFF0B0F19),
       body: Center(
         child: FadeTransition(
-          opacity: _opacityAnimation,
+          opacity: _entranceOpacity,
           child: SlideTransition(
-            position: _slideAnimation,
+            position: _entranceSlide,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.asset('assets/images/logo_square.png', width: 80, height: 80),
-                ),
-                const SizedBox(height: 24),
+                Image.asset('assets/images/logo_horizontal.png', height: 48),
+                const SizedBox(height: 28),
                 const Text(
                   'Advanced Money Tracker',
                   textAlign: TextAlign.center,
@@ -64,22 +101,17 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     letterSpacing: -0.5,
                   ),
                 ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  decoration: BoxDecoration(
-                    border: Border.symmetric(
-                      horizontal: BorderSide(color: Colors.white.withOpacity(0.1), width: 1),
-                    ),
-                  ),
-                  child: const Text(
-                    'AI-POWERED WEALTH MANAGEMENT',
+                const SizedBox(height: 48),
+                FadeTransition(
+                  opacity: _taglineFade,
+                  child: Text(
+                    _taglines[_currentTagline],
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 3.0,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: 0.3,
                     ),
                   ),
                 ),

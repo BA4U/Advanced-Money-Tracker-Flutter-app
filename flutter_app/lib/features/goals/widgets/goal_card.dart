@@ -213,7 +213,11 @@ class GoalCard extends ConsumerWidget {
                               color: Colors.transparent,
                               child: InkWell(
                                 onTap: isPaid
-                                    ? () => _showGoalAnalysis(context, ref, goal, balance, currency)
+                                    ? () {
+                                        final contextStr = 'Goal: ${goal.name}, Target: ${Formatters.compactCurrency(goal.targetAmount, currencyCode: currency ?? 'INR')}, Saved: ${Formatters.compactCurrency(goal.currentSaved, currencyCode: currency ?? 'INR')}, Monthly Required: ${Formatters.compactCurrency(goal.monthlyRequired, currencyCode: currency ?? 'INR')}, Target Date: ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(goal.targetDate))}, Current Balance: ${Formatters.compactCurrency(balance, currencyCode: currency ?? 'INR')}.';
+                                        final question = 'Deep AI Analysis for my goal "${goal.name}". Can I realistically reach this on time? Give me actionable adjustments and timeline projection.';
+                                        context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
+                                      }
                                     : () => context.push('/subscription'),
                                 borderRadius: BorderRadius.circular(16),
                                 child: Container(

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'secure_storage_service.dart';
@@ -654,8 +655,17 @@ Return ONLY valid JSON:
           generationConfig: GenerationConfig(responseMimeType: 'application/json'),
           (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
-        String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
-        return jsonDecode(jsonStr);
+        final text = response.text;
+        if (text == null || text.trim().isEmpty) {
+          return {'status': 'error', 'message': 'AI returned empty response'};
+        }
+        try {
+          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
+          return jsonDecode(jsonStr);
+        } catch (e) {
+          debugPrint('AI Parse Error: $e');
+          return {'status': 'error', 'message': 'Invalid AI response format'};
+        }
       }, userId);
     } on _MockAIException {
       return _parseLocally(text);
@@ -701,9 +711,16 @@ Return ONLY valid JSON:
         ]
         ''';
         final response = await model.generateContent([Content.text(prompt)]);
-        String text = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
-        List<dynamic> list = jsonDecode(text);
-        return list.map((e) => Map<String, dynamic>.from(e)).toList();
+        final text = response.text;
+        if (text == null || text.trim().isEmpty) return [];
+        try {
+          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
+          List<dynamic> list = jsonDecode(jsonStr);
+          return list.map((e) => Map<String, dynamic>.from(e)).toList();
+        } catch (e) {
+          debugPrint('AI Document Parse Error: $e');
+          return [];
+        }
       }, userId);
     } on _MockAIException {
       return []; // Or some mock parsed data
@@ -785,7 +802,9 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         countUsage: false,
         (model) async {
           final response = await model.generateContent([Content.text(prompt)]);
-          String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
+          final text = response.text;
+          if (text == null) return <String, dynamic>{};
+          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
           return Map<String, dynamic>.from(jsonDecode(jsonStr));
         },
         userId,

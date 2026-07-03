@@ -33,7 +33,7 @@ final transactionsProvider = StreamProvider.family<List<Transaction>, String>((r
 
 Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, CacheService cache, String workspaceId, int limit) async* {
   // Load from cache first for instant display
-  final cachedJson = cache.getJson<List<dynamic>>('tx_$workspaceId');
+  final cachedJson = await cache.getJson<List<dynamic>>('tx_$workspaceId');
   if (cachedJson != null && cachedJson.isNotEmpty) {
     final txs = cachedJson.map((j) {
       final map = Map<String, dynamic>.from(j as Map);
@@ -52,13 +52,13 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
       .limit(limit)
       .snapshots()) {
     final txs = snapshot.docs
-        .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
 
     // Cache for next launch
     final cacheList = snapshot.docs.map((doc) => <String, dynamic>{
       'id': doc.id,
-      ...doc.data() as Map<String, dynamic>,
+      ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{},
     }).toList();
     unawaited(cache.putJson('tx_$workspaceId', cacheList));
 
@@ -267,7 +267,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               DropdownMenuItem(value: 'income', child: Text(l10n.income)),
             ],
             onChanged: (val) => setState(() { 
-              _typeFilter = val!; 
+              _typeFilter = val ?? 'all'; 
               ref.read(transactionsLimitProvider.notifier).state = 20;
             }),
           ),
@@ -282,7 +282,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               ...categoryNames.map((c) => DropdownMenuItem(value: c, child: Text(c))),
             ],
             onChanged: (val) => setState(() { 
-              _categoryFilter = val!; 
+              _categoryFilter = val ?? 'all'; 
               ref.read(transactionsLimitProvider.notifier).state = 20;
             }),
           ),
@@ -310,7 +310,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 }
               } else {
                 setState(() { 
-                  _timeRangeFilter = val!; 
+                  _timeRangeFilter = val ?? 'all'; 
                   ref.read(transactionsLimitProvider.notifier).state = 20;
                 });
               }
