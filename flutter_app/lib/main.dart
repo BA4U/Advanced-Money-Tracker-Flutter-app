@@ -22,6 +22,13 @@ import 'core/platform/mobile_initializer.dart'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Initialize Cache (Hive) before Firebase to prevent "Box not found" errors
+  try {
+    await CacheService.init();
+  } catch (e) {
+    debugPrint('Cache init error: $e');
+  }
+
   // Only Firebase is critical before first frame — rest is deferred
   try {
     await Firebase.initializeApp(
@@ -51,8 +58,7 @@ void main() async {
 }
 
 /// Deferred initialisation — runs after the first frame so the splash
-/// screen is visible immediately instead of showing a blank white screen
-/// for the 3-4 seconds that Firebase, Hive, dotenv etc. take.
+/// screen is visible immediately instead of showing a blank white screen.
 Future<void> _deferredInit() async {
   try {
     await dotenv.load(fileName: ".env");
@@ -63,8 +69,6 @@ Future<void> _deferredInit() async {
       serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
       templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
     );
-
-    await CacheService.init();
 
     await platform.getPlatformInitializer().initMain();
   } catch (e) {
