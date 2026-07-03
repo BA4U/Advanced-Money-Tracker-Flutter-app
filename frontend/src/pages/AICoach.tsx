@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { Send, Bot, User, Mic, Square, Volume2, VolumeX, ThumbsUp, ThumbsDown, Shield, Crown, Sparkles, Info } from 'lucide-react';
+import { Send, Bot, User, Mic, Square, Volume2, VolumeX, ThumbsUp, ThumbsDown, Shield, Crown, Info } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import './AICoach.css';
 import { getFinancialAdvice, getFinancialAdviceStream } from '../services/gemini';
@@ -13,7 +13,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import type { Transaction, UserProfile, Goal, RecurringTransaction } from '../types';
 import { getPlanEntitlements } from '../utils/subscription';
-import { collection, addDoc, query, where, orderBy, getDocs, Timestamp, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, query, where, orderBy, getDocs, Timestamp, deleteDoc } from 'firebase/firestore';
 
 interface Message {
     role: 'user' | 'assistant';
@@ -143,7 +143,6 @@ export function AICoach() {
     useEffect(() => {
         if (handledUrlParams.current) return;
         const question = searchParams.get('question');
-        const context = searchParams.get('context');
         if (question) {
             handledUrlParams.current = true;
             setInput(question);
@@ -328,7 +327,6 @@ export function AICoach() {
 
             // Try streaming first, fall back to non-streaming
             let fullResponse = '';
-            let usedStreaming = false;
 
             try {
                 const stream = getFinancialAdviceStream(
@@ -344,7 +342,6 @@ export function AICoach() {
                 for await (const chunk of stream) {
                     fullResponse += chunk;
                     setStreamingText(fullResponse);
-                    usedStreaming = true;
                 }
             } catch {
                 // Fallback to non-streaming

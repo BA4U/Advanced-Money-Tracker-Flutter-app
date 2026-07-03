@@ -57,7 +57,6 @@ async function* callGeminiWithRotationStream(executeTask: (model: GenerativeMode
         }
 
         let startIndex = Math.floor(Math.random() * keys.length);
-        let lastError: any;
 
         for (let i = 0; i < keys.length; i++) {
             const currentIndex = (startIndex + i) % keys.length;
@@ -72,7 +71,6 @@ async function* callGeminiWithRotationStream(executeTask: (model: GenerativeMode
                 }
                 return;
             } catch (error: any) {
-                lastError = error;
                 if (error.message?.includes('429') || error.message?.includes('503') || error.message?.includes('quota')) {
                     console.warn(`Key #${currentIndex + 1} exhausted. Rotating...`);
                     continue;
