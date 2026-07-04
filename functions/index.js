@@ -1,9 +1,14 @@
 const { onCall, HttpsError, onRequest } = require("firebase-functions/v2/https");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { defineSecret } = require("firebase-functions/params");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
+
+// Resend API key — stored securely as a Firebase secret (never in code or the app).
+// Set it with:  firebase functions:secrets:set RESEND_API_KEY
+const resendApiKey = defineSecret("RESEND_API_KEY");
 
 
 admin.initializeApp();
@@ -115,111 +120,164 @@ exports.razorpayWebhook = onRequest(async (req, res) => {
   res.status(200).send('ok');
 });
 
+/** Escape user-provided text before embedding it in the email HTML. */
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+/** Build the branded HTML invite email. Design lives in code (version-controlled). */
+function buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay, inviteLink }) {
+  const safeToName = escapeHtml(toName);
+  const safeInviter = escapeHtml(inviterName);
+  const safeWorkspace = escapeHtml(workspaceName);
+  const safeRole = escapeHtml(roleDisplay);
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:32px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
+        <tr><td style="background:#3B82F6;padding:28px 32px;text-align:center;">
+          <div style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-0.3px;">Advanced Money Tracker</div>
+        </td></tr>
+        <tr><td style="padding:36px 32px 8px;">
+          <div style="font-size:22px;font-weight:800;color:#0f172a;text-align:center;margin-bottom:8px;">You're invited! 🎉</div>
+          <p style="font-size:15px;line-height:1.6;color:#475569;text-align:center;margin:0 0 24px;">
+            Hi ${safeToName},<br>
+            <strong style="color:#0f172a;">${safeInviter}</strong> has invited you to join the workspace
+            <strong style="color:#0f172a;">&quot;${safeWorkspace}&quot;</strong> as
+            <strong style="color:#3B82F6;">${safeRole}</strong>.
+          </p>
+          <div style="text-align:center;margin:0 0 28px;">
+            <a href="${inviteLink}" style="display:inline-block;padding:14px 32px;background:#3B82F6;color:#ffffff;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px;">Accept Invitation</a>
+          </div>
+          <p style="font-size:12px;line-height:1.6;color:#94a3b8;text-align:center;margin:0;">
+            Or paste this link into your browser:<br>
+            <a href="${inviteLink}" style="color:#3B82F6;word-break:break-all;">${inviteLink}</a>
+          </p>
+        </td></tr>
+        <tr><td style="padding:20px 32px 32px;border-top:1px solid #eef2f6;">
+          <p style="font-size:11px;line-height:1.5;color:#b0b8c1;text-align:center;margin:0;">
+            If you weren't expecting this invitation, you can safely ignore this email.<br>
+            &copy; Advanced Money Tracker
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
 /**
- * Automatically send invitation email when a new invite document is created
- * To configure: firebase functions:secrets:set EMAILJS_SERVICE_ID EMAILJS_TEMPLATE_ID EMAILJS_PUBLIC_KEY
+ * Automatically send the invitation email via Resend when a new invite doc is
+ * created. Server-only — the Resend API key never touches the app. Also enforces
+ * a server-side daily invite quota for Premium inviters.
  */
-exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", async (event) => {
-  const snapshot = event.data;
-  if (!snapshot) return;
+exports.onInviteCreated = onDocumentCreated(
+  { document: "workspace_invites/{inviteId}", secrets: [resendApiKey] },
+  async (event) => {
+    const snapshot = event.data;
+    if (!snapshot) return;
 
-  const data = snapshot.data();
-  const inviteId = event.params.inviteId;
+    const data = snapshot.data();
+    const inviteId = event.params.inviteId;
 
-  const serviceId = process.env.EMAILJS_SERVICE_ID || 'service_l7av2ld';
-  const templateId = process.env.EMAILJS_TEMPLATE_ID || 'template_fgs0qbv';
-  const publicKey  = process.env.EMAILJS_PUBLIC_KEY  || 'X4rLpsRs2cxqfnAu-';
+    // Idempotency: skip if an email was already sent for this invite
+    if (data.emailSent === true) {
+      console.log(`[Invitation] Email already sent for ${data.email}, skipping.`);
+      return;
+    }
 
-  // Skip server-side email if the client already sent one successfully
-  // (client marks emailSent=true on the invite doc)
-  if (data.emailSent === true) {
-    console.log(`[Invitation] Client already sent email to ${data.email}, skipping server send.`);
-    return;
-  }
+    // Server-side daily invite limit (Premium: max 5/day, Pro: unlimited)
+    try {
+      const workspaceSnap = await db.collection('workspaces').doc(data.workspaceId).get();
+      const workspaceData = workspaceSnap.data() || {};
+      const inviterId = data.invitedBy;
+      if (inviterId) {
+        const inviterSnap = await db.collection('users').doc(inviterId).get();
+        const inviterTier = inviterSnap.data()?.tier || 'free';
 
-  // Server-side daily invite limit enforcement (safety net for EmailJS credit savings)
-  // Premium users: max 5 invites/day. Pro users: unlimited.
-  try {
-    const workspaceSnap = await db.collection('workspaces').doc(data.workspaceId).get();
-    const workspaceData = workspaceSnap.data() || {};
-    const inviterId = data.invitedBy;
-    if (inviterId) {
-      const inviterSnap = await db.collection('users').doc(inviterId).get();
-      const inviterTier = inviterSnap.data()?.tier || 'free';
+        if (inviterTier === 'premium') {
+          const today = new Date().toISOString().split('T')[0];
+          const storedDate = workspaceData.dailyInviteDate || '';
+          let dailyCount = workspaceData.dailyInviteCount || 0;
 
-      if (inviterTier === 'premium') {
-        const today = new Date().toISOString().split('T')[0];
-        const storedDate = workspaceData.dailyInviteDate || '';
-        let dailyCount = workspaceData.dailyInviteCount || 0;
-
-        if (storedDate !== today) {
-          // Reset for new day — allow this invite
-          await db.collection('workspaces').doc(data.workspaceId).set({
-            dailyInviteCount: 1,
-            dailyInviteDate: today,
-          }, { merge: true });
-        } else if (dailyCount >= 5) {
-          console.log(`[Invitation] Daily invite limit exceeded for premium user ${inviterId} on workspace ${data.workspaceId}. Deleting invite ${inviteId}.`);
-          // Delete the invite doc to prevent orphan records
-          await snapshot.ref.delete();
-          return;
-        } else {
-          await db.collection('workspaces').doc(data.workspaceId).update({
-            dailyInviteCount: FieldValue.increment(1),
-          });
+          if (storedDate !== today) {
+            await db.collection('workspaces').doc(data.workspaceId).set({
+              dailyInviteCount: 1,
+              dailyInviteDate: today,
+            }, { merge: true });
+          } else if (dailyCount >= 5) {
+            console.log(`[Invitation] Daily invite limit exceeded for premium user ${inviterId} on workspace ${data.workspaceId}. Deleting invite ${inviteId}.`);
+            await snapshot.ref.delete();
+            return;
+          } else {
+            await db.collection('workspaces').doc(data.workspaceId).update({
+              dailyInviteCount: FieldValue.increment(1),
+            });
+          }
         }
       }
+    } catch (quotaErr) {
+      console.error('[Invitation] Quota check error (non-blocking):', quotaErr.message);
     }
-  } catch (quotaErr) {
-    // Non-critical: if quota check fails, allow the email to proceed
-    console.error('[Invitation] Quota check error (non-blocking):', quotaErr.message);
-  }
 
-  // Smart Name Extraction from Email
-  const emailPrefix = data.email.split('@')[0];
-  const toName = emailPrefix
-    .split(/[\._]/)
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).replace(/[0-9]/g, ''))
-    .join(' ')
-    .trim() || "there";
+    // Smart name extraction  e.g. "ram.kumar@gmail.com" -> "Ram Kumar"
+    const emailPrefix = (data.email || '').split('@')[0];
+    const toName = emailPrefix
+      .split(/[\._]/)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).replace(/[0-9]/g, ''))
+      .join(' ')
+      .trim() || "there";
 
-  const inviterName = data.invitedByName || "A team member";
-  const workspaceName = data.workspaceName || "Shared Workspace";
-  const inviteLink = `https://app.advancedmoneytracker.com/invite?id=${inviteId}`;
+    const inviterName = data.invitedByName || "A team member";
+    const workspaceName = data.workspaceName || "Shared Workspace";
+    const role = data.role || "member";
+    const roleDisplay = role.charAt(0).toUpperCase() + role.slice(1);
+    const inviteLink = `https://app.advancedmoneytracker.com/invite?id=${inviteId}`;
+    const subject = `${inviterName} invited you to join ${workspaceName}`;
 
-  const templateParams = {
-    to_email: data.email,
-    to_name: toName,
-    from_name: inviterName,
-    workspace_name: workspaceName,
-    role: data.role || "member",
-    invite_link: inviteLink,
-    invite_link_html: `<a href="${inviteLink}" style="display:inline-block;padding:12px 24px;background:#3B82F6;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">Accept Invitation</a>`,
-    subject: `${inviterName} invited you to join ${workspaceName}`
-  };
+    const html = buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay, inviteLink });
 
-  try {
-    const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        service_id: serviceId,
-        template_id: templateId,
-        user_id: publicKey,
-        template_params: templateParams
-      })
-    });
-
-    if (response.ok) {
-      console.log(`[Invitation] Email sent successfully to ${data.email}`);
-    } else {
-      const errorText = await response.text();
-      console.error(`[Invitation] EmailJS error: ${response.status} - ${errorText}`);
+    const RESEND_API_KEY = resendApiKey.value();
+    if (!RESEND_API_KEY) {
+      console.error('[Invitation] RESEND_API_KEY is not set — cannot send email.');
+      return;
     }
-  } catch (error) {
-    console.error("[Invitation] Error sending email:", error);
+
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: 'Advanced Money Tracker <invites@advancedmoneytracker.com>',
+          to: [data.email],
+          reply_to: 'support@advancedmoneytracker.com',
+          subject,
+          html,
+        }),
+      });
+
+      if (response.ok) {
+        const result = await response.json().catch(() => ({}));
+        console.log(`[Invitation] Email sent to ${data.email} (Resend id: ${result.id || 'n/a'})`);
+        await snapshot.ref.update({ emailSent: true, emailProvider: 'resend' }).catch(() => {});
+      } else {
+        const errorText = await response.text();
+        console.error(`[Invitation] Resend error: ${response.status} - ${errorText}`);
+      }
+    } catch (error) {
+      console.error("[Invitation] Error sending email:", error);
+    }
   }
-});
+);
 
 /**
  * Server-side AI quota enforcement.
