@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ requires a splash icon. This one is filled with the same
+     brand-dark color as the splash background, so it is effectively invisible —
+     the native splash appears as a plain #0B0F19 screen with no logo. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/ic_launcher_background" />
+</shape>
