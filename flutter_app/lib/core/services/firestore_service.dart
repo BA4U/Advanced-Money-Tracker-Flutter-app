@@ -1,23 +1,81 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' as cf;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import '../constants/firebase_constants.dart';
+import '../../features/transactions/models/transaction.dart' as app;
+
 final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
 
 class FirestoreService {
   FirestoreService() {
     // Enable offline persistence
-    _db.settings = const Settings(
+    _db.settings = const cf.Settings(
       persistenceEnabled: true,
-      cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+      cacheSizeBytes: cf.Settings.CACHE_SIZE_UNLIMITED,
     );
   }
 
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final cf.FirebaseFirestore _db = cf.FirebaseFirestore.instance;
 
-  FirebaseFirestore get db => _db;
+  cf.FirebaseFirestore get db => _db;
+
+  // --- TRANSACTION HELPERS ---
+  Future<void> addTransaction(app.Transaction txn, String userId) async {
+    final batch = _db.batch();
+    
+    // Add transaction
+    final txRef = transactions.doc();
+    batch.set(txRef, txn.toMap());
+
+    // Update user balance
+    final userRef = userDoc(userId);
+    final amount = txn.type == 'income' ? txn.amount : -txn.amount;
+    batch.update(userRef, {
+      'totalBalance': cf.FieldValue.increment(amount),
+      'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+    });
+
+    await batch.commit();
+  }
+
+  Future<void> updateTransaction(app.Transaction oldTxn, app.Transaction newTxn, String userId) async {
+    final batch = _db.batch();
+    
+    // Update transaction
+    batch.update(transactions.doc(newTxn.id!), newTxn.toMap());
+
+    // Update balance: remove old amount and add new amount
+    final userRef = userDoc(userId);
+    final oldAmount = oldTxn.type == 'income' ? oldTxn.amount : -oldTxn.amount;
+    final newAmount = newTxn.type == 'income' ? newTxn.amount : -newTxn.amount;
+    final diff = newAmount - oldAmount;
+    
+    if (diff != 0) {
+      batch.update(userRef, {
+        'totalBalance': cf.FieldValue.increment(diff),
+      });
+    }
+
+    await batch.commit();
+  }
+
+  Future<void> deleteTransaction(app.Transaction txn, String userId) async {
+    final batch = _db.batch();
+    
+    // Delete transaction
+    batch.delete(transactions.doc(txn.id!));
+
+    // Update balance
+    final userRef = userDoc(userId);
+    final amount = txn.type == 'income' ? txn.amount : -txn.amount;
+    batch.update(userRef, {
+      'totalBalance': cf.FieldValue.increment(-amount),
+    });
+
+    await batch.commit();
+  }
 
   // --- FUTURE-PROOF USER SYNC ---
   Future<bool> syncUserProfile(auth_api.User user) async {
@@ -35,7 +93,10 @@ class FirestoreService {
         'smartAdvisor': false,     // Default for free
         'currency': 'INR',
         'language': 'en',
-        'createdAt': FieldValue.serverTimestamp(),
+        'totalBalance': 0.0,
+        'monthlyCycleStart': 1,
+        'showProjections': false,
+        'createdAt': cf.FieldValue.serverTimestamp(),
         'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
       };
 
@@ -53,6 +114,22 @@ class FirestoreService {
             updates[key] = value; // Found a new feature! Patch the old user.
           }
         });
+
+        // SPECIAL CASE: Calculate balance for old users who don't have totalBalance yet
+        if (!data.containsKey('totalBalance')) {
+          final txs = await transactions.where('userId', isEqualTo: user.uid).get();
+          double balance = 0;
+          for (var txDoc in txs.docs) {
+            final txData = txDoc.data() as Map<String, dynamic>;
+            final amt = (txData['amount'] as num?)?.toDouble() ?? 0.0;
+            if (txData['type'] == 'income') {
+              balance += amt;
+            } else {
+              balance -= amt;
+            }
+          }
+          updates['totalBalance'] = balance;
+        }
 
         if (updates.isNotEmpty) {
           await docRef.update(updates);
@@ -106,6 +183,40 @@ class FirestoreService {
     } catch (e) {
       debugPrint('[Cleanup] Error: $e');
     }
+  }
+
+  /// Ensures a personal workspace exists for the user.
+  /// Called eagerly during signup/login so the user always has a workspace.
+  Future<void> ensurePersonalWorkspace(String userId, String email, String? displayName) async {
+    final wsDoc = await workspaces.doc(userId).get();
+    if (wsDoc.exists) return;
+
+    String effectiveName = (displayName == null || displayName == 'User')
+        ? email.split('@')[0]
+        : displayName;
+    if (effectiveName.isNotEmpty) {
+      effectiveName = effectiveName[0].toUpperCase() + effectiveName.substring(1);
+    }
+
+    await workspaces.doc(userId).set({
+      'name': 'Personal Workspace',
+      'ownerId': userId,
+      'members': {
+        userId: {
+          'userId': userId,
+          'email': email,
+          'displayName': effectiveName,
+          'role': 'owner',
+          'joinedAt': DateTime.now().millisecondsSinceEpoch,
+          'status': 'accepted',
+        }
+      },
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    await userDoc(userId).set({
+      'workspaces': cf.FieldValue.arrayUnion([userId]),
+      'lastActiveWorkspace': userId,
+    }, cf.SetOptions(merge: true));
   }
 
   Future<void> deleteUserAccount(String uid) async {
@@ -214,67 +325,67 @@ class FirestoreService {
     if (hasNew) await batch.commit();
   }
 
-  DocumentReference<Map<String, dynamic>> userDoc(String uid) {
+  cf.DocumentReference<Map<String, dynamic>> userDoc(String uid) {
     return _db.collection(FirebaseConstants.usersCollection).doc(uid);
   }
 
   // Transactions
-  CollectionReference get transactions =>
+  cf.CollectionReference get transactions =>
       _db.collection(FirebaseConstants.transactionsCollection);
 
   // Simplified query to avoid index requirements
-  Query userTransactions(String userId) {
+  cf.Query userTransactions(String userId) {
     return transactions.where('userId', isEqualTo: userId);
   }
 
   // Category Types
-  CollectionReference get categoryTypes =>
+  cf.CollectionReference get categoryTypes =>
       _db.collection(FirebaseConstants.categoryTypesCollection);
 
-  Query userCategoryTypes(String userId) {
+  cf.Query userCategoryTypes(String userId) {
     return categoryTypes.where('userId', isEqualTo: userId);
   }
 
   // Goals
-  CollectionReference get goals =>
+  cf.CollectionReference get goals =>
       _db.collection(FirebaseConstants.goalsCollection);
 
-  Query userGoals(String userId) {
+  cf.Query userGoals(String userId) {
     return goals.where('userId', isEqualTo: userId);
   }
 
   // Loans
-  CollectionReference get loans =>
+  cf.CollectionReference get loans =>
       _db.collection(FirebaseConstants.loansCollection);
 
-  Query userLoans(String userId) {
+  cf.Query userLoans(String userId) {
     return loans.where('userId', isEqualTo: userId);
   }
 
   // Recurring
-  CollectionReference get recurring =>
+  cf.CollectionReference get recurring =>
       _db.collection(FirebaseConstants.recurringCollection);
 
-  Query userRecurring(String userId) {
+  cf.Query userRecurring(String userId) {
     return recurring.where('userId', isEqualTo: userId);
   }
 
   // Workspaces
-  CollectionReference get workspaces =>
+  cf.CollectionReference get workspaces =>
       _db.collection(FirebaseConstants.workspacesCollection);
 
   // Notifications
-  CollectionReference get notifications =>
+  cf.CollectionReference get notifications =>
       _db.collection(FirebaseConstants.notificationsCollection);
 
-  Query userNotifications(String userId) {
+  cf.Query userNotifications(String userId) {
     return notifications
         .where('userId', isEqualTo: userId)
         .orderBy('createdAt', descending: true);
   }
 
   // Logs
-  CollectionReference get logs => _db.collection('activity_logs');
+  cf.CollectionReference get logs => _db.collection('activity_logs');
 
   Future<void> recordLog({
     required String workspaceId,
@@ -314,7 +425,7 @@ class FirestoreService {
 
   // Generic helpers
   Future<void> setDoc(String collection, String id, Map<String, dynamic> data) {
-    return _db.collection(collection).doc(id).set(data, SetOptions(merge: true));
+    return _db.collection(collection).doc(id).set(data, cf.SetOptions(merge: true));
   }
 
   Future<void> deleteDoc(String collection, String id) {
@@ -334,7 +445,7 @@ class FirestoreService {
     batch.set(userDoc(uid), {
       'displayName': newName,
       'lastNameChangeAt': DateTime.now().millisecondsSinceEpoch,
-    }, SetOptions(merge: true));
+    }, cf.SetOptions(merge: true));
 
     // 2. Fetch user's workspaces and update member map
     final userSnapshot = await userDoc(uid).get();
@@ -385,7 +496,7 @@ class FirestoreService {
       updates['planExpiresAt'] = null;
     }
 
-    await userDoc(uid).set(updates, SetOptions(merge: true));
+    await userDoc(uid).set(updates, cf.SetOptions(merge: true));
   }
 
   // ── Backend-Driven Notification System ───────────────────────────────────
@@ -473,7 +584,7 @@ class FirestoreService {
       if (!doc.exists) {
         batch.set(rulesRef.doc(entry.key), {
           ...entry.value,
-          'updatedAt': FieldValue.serverTimestamp(),
+          'updatedAt': cf.FieldValue.serverTimestamp(),
         });
         hasWrites = true;
       }
@@ -509,8 +620,8 @@ class FirestoreService {
       final notified = List<String>.from(userData['notifiedMilestones'] ?? []);
 
       // Cache tx docs — multiple rules may need them
-      List<QueryDocumentSnapshot>? cachedTxDocs;
-      Future<List<QueryDocumentSnapshot>> getTxDocs() async {
+      List<cf.QueryDocumentSnapshot>? cachedTxDocs;
+      Future<List<cf.QueryDocumentSnapshot>> getTxDocs() async {
         cachedTxDocs ??= (await userTransactions(userId).get()).docs;
         return cachedTxDocs!;
       }
@@ -563,7 +674,7 @@ class FirestoreService {
             showNotification(title, body);
 
             if (dedupeKey.isNotEmpty) {
-              await userDoc(userId).update({'notifiedMilestones': FieldValue.arrayUnion([dedupeKey])});
+              await userDoc(userId).update({'notifiedMilestones': cf.FieldValue.arrayUnion([dedupeKey])});
               notified.add(dedupeKey);
             }
           }
@@ -581,7 +692,7 @@ class FirestoreService {
             showNotification(title, body);
 
             if (dedupeKey.isNotEmpty) {
-              await userDoc(userId).update({'notifiedMilestones': FieldValue.arrayUnion([dedupeKey])});
+              await userDoc(userId).update({'notifiedMilestones': cf.FieldValue.arrayUnion([dedupeKey])});
               notified.add(dedupeKey);
             }
           }
@@ -600,7 +711,7 @@ class FirestoreService {
             showNotification(title, body);
 
             if (dedupeKey.isNotEmpty) {
-              await userDoc(userId).update({'notifiedMilestones': FieldValue.arrayUnion([dedupeKey])});
+              await userDoc(userId).update({'notifiedMilestones': cf.FieldValue.arrayUnion([dedupeKey])});
               notified.add(dedupeKey);
             }
           }

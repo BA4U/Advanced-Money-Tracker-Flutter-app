@@ -1,9 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:firebase_performance/firebase_performance.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:adapty_flutter/adapty_flutter.dart';
 import '../../features/workspace_v2/services/fcm_service.dart';
 import '../services/background_task_service.dart';
 import '../services/local_notification_service.dart';
@@ -20,7 +16,6 @@ class MobileInitializer implements PlatformInitializer {
 
   @override
   void initAppState(WidgetRef ref) {
-    _initializeAdapty();
     ref.read(fcmServiceProvider).initialize();
     
     // Initialize Local Notifications using the Provider instance
@@ -33,45 +28,35 @@ class MobileInitializer implements PlatformInitializer {
         // Start pending_push listener — Firebase Functions write here to deliver
         // targeted push notifications without an app update.
         localNotif.startPendingPushListener(user.uid);
-      }
 
-      // Check master engagement switch (notification_rules/engagement_master)
-      final masterConfig = await firestore.getDoc('notification_rules', 'engagement_master');
-      final isActive = masterConfig?['isActive'] ?? true;
+        // Check master engagement switch (notification_rules/engagement_master)
+        // This is now inside user != null to satisfy security rules (isSignedIn())
+        try {
+          final masterConfig = await firestore.getDoc('notification_rules', 'engagement_master');
+          final isActive = masterConfig?['isActive'] ?? true;
 
-      if (isActive) {
-        if (user != null) {
-          // Fetch scheduled notification configs from notification_rules
-          final motivationConfig = await firestore.getDoc('notification_rules', 'daily_motivation');
+          if (isActive) {
+            // Fetch scheduled notification configs from notification_rules
+            final motivationConfig = await firestore.getDoc('notification_rules', 'daily_motivation');
 
-          localNotif.scheduleSmartEngagement(
-            user.displayName ?? 'there',
-            dailyActive: motivationConfig?['isActive'] ?? true,
-            dailyMessage: motivationConfig?['body'],
-          );
+            localNotif.scheduleSmartEngagement(
+              user.displayName ?? 'there',
+              dailyActive: motivationConfig?['isActive'] ?? true,
+              dailyMessage: motivationConfig?['body'],
+            );
+          } else {
+            debugPrint('[Notifications] Master switch OFF — cancelling scheduled notifications.');
+            localNotif.cancelNotification(2001); // Daily motivation
+            localNotif.cancelNotification(2002); // We miss you
+          }
+        } catch (e) {
+          debugPrint('[Notifications] Failed to fetch rules: $e');
         }
-      } else {
-        debugPrint('[Notifications] Master switch OFF — cancelling scheduled notifications.');
-        localNotif.cancelNotification(2001); // Daily motivation
-        localNotif.cancelNotification(2002); // We miss you
       }
     });
     
     // Initialize Background Tasks - This will now explicitly CANCEL any old tasks causing debug notifications.
     BackgroundTaskService.initialize();
-  }
-
-  Future<void> _initializeAdapty() async {
-    try {
-      final apiKey = dotenv.env['ADAPTY_API_KEY'];
-      if (apiKey != null) {
-        await Adapty().activate(
-          configuration: AdaptyConfiguration(apiKey: apiKey),
-        );
-      }
-    } catch (e) {
-      debugPrint('Adapty init failed: $e');
-    }
   }
 }
 

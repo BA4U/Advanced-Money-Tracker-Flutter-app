@@ -23,11 +23,11 @@ class SuggestionService {
     
     // Logic: If balance is high, suggest achieving sooner
     if (userBalance > 10000 && isPremium) {
-      return "AI Suggests: You have ₹${Formatters.compactCurrency(userBalance)} available. Consider a lump-sum boost to reach '$goalName' 4 months earlier!";
+      return "AI Suggests: You have ${Formatters.compactCurrency(userBalance)} available. Consider a lump-sum boost to reach '$goalName' 4 months earlier!";
     }
 
     if (isPremium) {
-      String template = templates['premium'] ?? "AI Suggests: Save ₹${Formatters.compactCurrency(monthlyRequired)} this month to avoid a ₹${Formatters.compactCurrency(impact)} hike next month. See what AI suggests for you.";
+      String template = templates['premium'] ?? "AI Suggests: Save ${Formatters.compactCurrency(monthlyRequired)} this month to avoid a ${Formatters.compactCurrency(impact)} hike next month. See what AI suggests for you.";
       return template.replaceAll('\${amount}', Formatters.compactCurrency(monthlyRequired)).replaceAll('\${impact}', Formatters.compactCurrency(impact));
     }
 
@@ -44,7 +44,7 @@ class SuggestionService {
     final isPremium = tier == 'premium' || tier == 'pro';
 
     if (isPremium) {
-      return templates['premium'] ?? "AI Suggests: Missing this payment adds ₹${Formatters.compactCurrency(impact)} in penalties. Pay now to keep your debt at ${Formatters.compactCurrency(projectedBalance - impact)} and protect your credit score. Tap to see more.";
+      return templates['premium'] ?? "AI Suggests: Missing this payment adds ${Formatters.compactCurrency(impact)} in penalties. Pay now to keep your debt at ${Formatters.compactCurrency(projectedBalance - impact)} and protect your credit score. Tap to see more.";
     }
 
     return templates['free'] ?? "Late payments lead to interest hikes and penalty fees. Tap to see how AI suggests to manage this debt.";

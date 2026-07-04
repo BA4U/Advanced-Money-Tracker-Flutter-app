@@ -33,6 +33,7 @@ interface SpeechRecognition extends EventTarget {
     lang: string;
     start: () => void;
     stop: () => void;
+    abort: () => void;
     onstart: ((this: SpeechRecognition, ev: Event) => void) | null;
     onend: ((this: SpeechRecognition, ev: Event) => void) | null;
     onerror: ((this: SpeechRecognition, ev: SpeechRecognitionErrorEvent) => void) | null;
@@ -106,32 +107,45 @@ export function SmartAiInput({ onComplete, currencySymbol }: SmartAiInputProps) 
         return () => clearInterval(interval);
     }, []);
 
-    // Setup Speech Recognition
+    // Keep a stable ref to the latest handleProcess so speech recognition
+    // callbacks never use stale closures.
+    const handleProcessRef = useRef(handleProcess);
+    handleProcessRef.current = handleProcess;
+
+    // Setup Speech Recognition — runs once.
     useEffect(() => {
-        if ('webkitSpeechRecognition' in window) {
-            const recognition = new window.webkitSpeechRecognition();
-            recognition.continuous = false;
-            recognition.interimResults = false;
-            recognition.lang = 'en-US';
+        if (!('webkitSpeechRecognition' in window)) return;
 
-            recognition.onstart = () => setIsListening(true);
-            recognition.onend = () => setIsListening(false);
-            recognition.onerror = (e: SpeechRecognitionErrorEvent) => {
-                console.error('Speech error:', e);
-                setIsListening(false);
-            };
-            recognition.onresult = (e: SpeechRecognitionEvent) => {
-                const text = e.results[0][0].transcript;
-                setInputValue(text);
-                // Show transcribed text for 2 seconds before processing
-                setTimeout(() => {
-                    handleProcess(text);
-                }, 2000);
-            };
+        const recognition = new window.webkitSpeechRecognition();
+        recognition.continuous = false;
+        recognition.interimResults = false;
+        recognition.lang = 'en-US';
 
-            recognitionRef.current = recognition;
-        }
-    }, [handleProcess]);
+        recognition.onstart = () => setIsListening(true);
+        recognition.onend = () => {
+            setIsListening(false);
+        };
+        recognition.onerror = (e: SpeechRecognitionErrorEvent) => {
+            console.error('Speech error:', e);
+            setIsListening(false);
+        };
+        recognition.onresult = (e: SpeechRecognitionEvent) => {
+            const text = e.results[0][0].transcript;
+            setInputValue(text);
+            setTimeout(() => {
+                handleProcessRef.current(text);
+            }, 2000);
+        };
+
+        recognitionRef.current = recognition;
+
+        return () => {
+            try { recognition.abort(); } catch (_) {}
+            if (recognitionRef.current === recognition) {
+                recognitionRef.current = null;
+            }
+        };
+    }, []); // empty deps — stable, runs once
 
     const toggleListening = () => {
         if (!recognitionRef.current) {

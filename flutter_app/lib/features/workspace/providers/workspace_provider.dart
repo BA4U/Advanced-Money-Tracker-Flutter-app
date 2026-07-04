@@ -49,14 +49,15 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   WorkspaceNotifier(this.ref) : super(WorkspaceState()) {
     _init();
     
-    // EDGE CASE FIX: We now listen to the UserSync provider.
-    // This ensures we ONLY load workspaces once the profile is confirmed in Firestore.
     ref.listen(userSyncProvider, (prev, next) {
-      if (next.valueOrNull == true) {
-        final user = ref.read(currentUserProvider);
-        if (user != null) {
-          _loadWorkspaces(user.uid, user.email ?? '');
-        }
+      final user = ref.read(currentUserProvider);
+      if (user == null) return;
+      // Try to load workspaces regardless of sync result.
+      // If syncUserProfile failed (false), the profile may already exist from a
+      // previous signup/login call (e.g. signup_screen calls syncUserProfile directly).
+      // We still need to ensure the user has a workspace.
+      if (next.valueOrNull == true || next.valueOrNull == false) {
+        _loadWorkspaces(user.uid, user.email ?? '');
       }
     });
   }
@@ -155,11 +156,20 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         }
       }
 
+      // SAFETY NET: If no workspaces were loaded at all, create personal workspace
+      if (loadedWorkspaces.isEmpty) {
+        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
+        final newWsDoc = await firestore.workspaces.doc(userId).get();
+        if (newWsDoc.exists) {
+          loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
+          seenIds.add(userId);
+        }
+      }
+
       String? activeId = userData['lastActiveWorkspace'] as String?;
       
-      // CRASH PROTECTION: Ensure activeId actually exists in our loaded list
       if (activeId == null || !seenIds.contains(activeId)) {
-        activeId = userId; // Fallback to personal
+        activeId = userId;
       }
 
       state = state.copyWith(
@@ -171,7 +181,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       // Refresh pending invites separately
       _loadPendingInvites(normalizedEmail);
     } catch (e) {
-      print('Error in _loadWorkspaces: $e');
+      debugPrint('Error in _loadWorkspaces: $e');
       state = state.copyWith(loading: false);
     }
   }
@@ -192,7 +202,13 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       
       state = state.copyWith(pendingInvites: pending);
     } catch (e) {
-      print('Error loading pending invites: $e');
+      final msg = e.toString();
+      if (msg.contains('index')) {
+        debugPrint('Missing Firestore composite index for workspace_invites (email, status). '
+            'Create it at: https://console.firebase.google.com/project/advanced-money-tracker/firestore/indexes');
+      } else {
+        debugPrint('Error loading pending invites: $e');
+      }
     }
   }
 
@@ -332,9 +348,19 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final members = wsData?['members'] as Map<String, dynamic>?;
     final memberName = members?[memberId]?['displayName'] ?? members?[memberId]?['email'] ?? 'Member';
 
-    await firestore.workspaces.doc(workspaceId).update({
+    final batch = firestore.db.batch();
+
+    // 1. Remove from workspace members
+    batch.update(firestore.workspaces.doc(workspaceId), {
       'members.$memberId': FieldValue.delete(),
     });
+    
+    // 2. Cleanup target user record (if exists)
+    batch.set(firestore.userDoc(memberId), {
+      'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
+    }, SetOptions(merge: true));
+
+    await batch.commit();
     
     final user = ref.read(currentUserProvider);
     if (user != null) {
@@ -359,9 +385,10 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final members = wsData?['members'] as Map<String, dynamic>?;
     final memberName = members?[memberId]?['displayName'] ?? members?[memberId]?['email'] ?? 'Member';
 
+    // We preserve permissions if they exist, but update the role.
+    // This allows granular permissions to survive a role transition (e.g. Admin -> Editor)
     await firestore.workspaces.doc(workspaceId).update({
       'members.$memberId.role': role,
-      'members.$memberId.permissions': FieldValue.delete(),
     });
     
     final user = ref.read(currentUserProvider);
@@ -468,15 +495,43 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final firestore = ref.read(firestoreServiceProvider);
     
     try {
-      // 1. Delete the workspace document
-      await firestore.workspaces.doc(workspaceId).delete();
-      
-      // 2. Remove workspace from user's workspaces array
-      await firestore.userDoc(user.uid).update({
-        'workspaces': FieldValue.arrayRemove([workspaceId]),
-      });
+      // 0. Get member info before deleting everything (to cleanup user docs later)
+      final wsDoc = await firestore.workspaces.doc(workspaceId).get();
+      final wsData = wsDoc.data() as Map<String, dynamic>?;
+      final members = wsData?['members'] as Map<String, dynamic>?;
 
-      // 3. EDGE CASE FIX: Clean up all pending invites for this workspace
+      // 1. Delete associated data FIRST (Security rules require workspace doc to exist to verify membership)
+      // Transactions
+      final txs = await firestore.transactions.where('workspaceId', isEqualTo: workspaceId).get();
+      for (var doc in txs.docs) {
+        await doc.reference.delete();
+      }
+
+      // Goals
+      final goals = await firestore.db.collection('goals').where('workspaceId', isEqualTo: workspaceId).get();
+      for (var doc in goals.docs) {
+        await doc.reference.delete();
+      }
+
+      // Loans
+      final loans = await firestore.db.collection('loans').where('workspaceId', isEqualTo: workspaceId).get();
+      for (var doc in loans.docs) {
+        await doc.reference.delete();
+      }
+
+      // Recurring Transactions
+      final recurring = await firestore.db.collection('recurring_transactions').where('workspaceId', isEqualTo: workspaceId).get();
+      for (var doc in recurring.docs) {
+        await doc.reference.delete();
+      }
+
+      // Categories (where userId is workspaceId)
+      final categories = await firestore.db.collection('categoryTypes').where('userId', isEqualTo: workspaceId).get();
+      for (var doc in categories.docs) {
+        await doc.reference.delete();
+      }
+
+      // 2. Clean up all pending invites for this workspace
       final invitesSnap = await firestore.db
           .collection('workspace_invites')
           .where('workspaceId', isEqualTo: workspaceId)
@@ -488,13 +543,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       }
       await inviteBatch.commit();
 
-      // 4. Delete associated data
-      final txs = await firestore.transactions.where('workspaceId', isEqualTo: workspaceId).get();
-      for (var doc in txs.docs) {
-        await doc.reference.delete();
-      }
-
-      // 4. Record log
+      // 3. Record log (Do this before deleting workspace doc)
       await firestore.recordLog(
         workspaceId: workspaceId,
         userId: user.uid,
@@ -504,9 +553,25 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         entityName: 'Workspace',
       );
 
+      // 4. Cleanup all members' user records (to prevent Ghost Workspaces)
+      if (members != null) {
+        final memberBatch = firestore.db.batch();
+        for (final mId in members.keys) {
+          memberBatch.set(firestore.userDoc(mId), {
+            'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
+            'workspaces': FieldValue.arrayRemove([workspaceId]),
+          }, SetOptions(merge: true));
+        }
+        await memberBatch.commit();
+      }
+
+      // 5. Delete the workspace document LAST
+      await firestore.workspaces.doc(workspaceId).delete();
+      
       await _loadWorkspaces(user.uid, user.email ?? '');
     } catch (e) {
-      print('Error deleting workspace: $e');
+      debugPrint('Error deleting workspace: $e');
+      rethrow;
     }
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' as cf;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -10,7 +11,7 @@ import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../transactions/models/transaction.dart';
+import '../../transactions/models/transaction.dart' as model;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -78,43 +79,48 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   if (syncStatus.valueOrNull != true) return ReportsData(
     totalIncome: 0, totalExpense: 0, transactions: [], 
     monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
-    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {}
+    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {},
+    categoryLabels: {},
   );
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final catTypes = ref.read(categoryTypesProvider).valueOrNull ?? [];
+  String _resolveCatKey(model.Transaction tx) {
+    if (tx.categoryId != null) return tx.categoryId!;
+    final match = catTypes.where((c) => c.name == tx.category).firstOrNull;
+    return match?.id ?? tx.category;
+  }
   final filter = ref.watch(reportsFilterProvider);
-  
-  final snapshot = await firestore.transactions
-      .where('userId', isEqualTo: activeWorkspaceId)
-      .get();
+  final currentTime = DateTime.now();
+  int startTimeMs = 0;
 
-  var transactions = snapshot.docs
-      .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-      .toList();
-  
-  final now = DateTime.now();
-
-  DateTime? startDate;
-  DateTime? endDate;
+  // OPTIMIZATION: Only fetch what's needed for the filter
   if (filter.timeRange == 'This Week') {
-    startDate = now.subtract(Duration(days: now.weekday % 7));
+    final startOfWeek = currentTime.subtract(Duration(days: currentTime.weekday - 1));
+    startTimeMs = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
   } else if (filter.timeRange == 'This Month') {
-    startDate = DateTime(now.year, now.month, 1);
+    startTimeMs = DateTime(currentTime.year, currentTime.month, 1).millisecondsSinceEpoch;
   } else if (filter.timeRange == 'This Year') {
-    startDate = DateTime(now.year, 1, 1);
+    startTimeMs = DateTime(currentTime.year, 1, 1).millisecondsSinceEpoch;
   } else if (filter.timeRange == 'Custom' && filter.customRange != null) {
-    startDate = filter.customRange!.start;
-    endDate = filter.customRange!.end.add(const Duration(days: 1)); 
+    startTimeMs = filter.customRange!.start.millisecondsSinceEpoch;
   }
 
-  if (startDate != null) {
-    final startMs = startDate.millisecondsSinceEpoch;
-    transactions = transactions.where((t) => t.date >= startMs).toList();
-    if (endDate != null) {
-      final endMs = endDate.millisecondsSinceEpoch;
-      transactions = transactions.where((t) => t.date < endMs).toList();
-    }
+  cf.Query query = firestore.transactions.where('userId', isEqualTo: activeWorkspaceId);
+  if (startTimeMs > 0) {
+    query = query.where('date', isGreaterThanOrEqualTo: startTimeMs);
+  }
+
+  final snapshot = await query.get();
+
+  var transactions = snapshot.docs
+      .map((doc) => model.Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+      .toList();
+  
+  if (filter.timeRange == 'Custom' && filter.customRange != null) {
+    final endMs = filter.customRange!.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
+    transactions = transactions.where((t) => t.date < endMs).toList();
   }
 
   if (filter.txType != 'All Transactions') {
@@ -144,7 +150,8 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     if (tx.type == 'expense') {
       monthlyData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
       monthlyCategoryMap.putIfAbsent(key, () => {});
-      monthlyCategoryMap[key]!.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+      final catKey = _resolveCatKey(tx);
+      monthlyCategoryMap[key]!.update(catKey, (v) => v + tx.amount, ifAbsent: () => tx.amount);
     } else {
       monthlyIncome.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
     }
@@ -152,7 +159,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
 
   final dailyData = <String, double>{};
   final dailyIncome = <String, double>{};
-  final dailyTxns = <String, List<Transaction>>{};
+  final dailyTxns = <String, List<model.Transaction>>{};
 
   for (final tx in transactions) {
     final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
@@ -166,8 +173,11 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   }
 
   final categoryData = <String, double>{};
+  final categoryLabels = <String, String>{};
   for (final tx in transactions.where((t) => t.type == 'expense')) {
-    categoryData.update(tx.category, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    final key = _resolveCatKey(tx);
+    categoryData.update(key, (v) => v + tx.amount, ifAbsent: () => tx.amount);
+    categoryLabels[key] = tx.category;
   }
 
   return ReportsData(
@@ -181,20 +191,22 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     dailyIncome: dailyIncome,
     monthlyCategoryMap: monthlyCategoryMap,
     dailyTxns: dailyTxns,
+    categoryLabels: categoryLabels,
   );
 });
 
 class ReportsData {
   final double totalIncome;
   final double totalExpense;
-  final List<Transaction> transactions;
+  final List<model.Transaction> transactions;
   final Map<String, double> monthlyData;
   final Map<String, double> monthlyIncome;
   final Map<String, double> categoryData;
   final Map<String, double> dailyData;
   final Map<String, double> dailyIncome;
   final Map<String, Map<String, double>> monthlyCategoryMap;
-  final Map<String, List<Transaction>> dailyTxns;
+  final Map<String, List<model.Transaction>> dailyTxns;
+  final Map<String, String> categoryLabels;
 
   ReportsData({
     required this.totalIncome,
@@ -207,6 +219,7 @@ class ReportsData {
     required this.dailyIncome,
     required this.monthlyCategoryMap,
     required this.dailyTxns,
+    required this.categoryLabels,
   });
 
   double get netSavings => totalIncome - totalExpense;
@@ -229,6 +242,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (user == null) return const LoadingWidget();
 
     final reportsAsync = ref.watch(reportsProvider(user.uid));
+    final data = reportsAsync.valueOrNull;
+    final isLoading = reportsAsync.isLoading && data == null;
     final perms = ref.watch(workspacePermissionsProvider);
     final filter = ref.watch(reportsFilterProvider);
     final categoriesAsync = ref.watch(categoryTypesProvider);
@@ -236,26 +251,38 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: SafeArea(
-        child: reportsAsync.when(
-          loading: () => const LoadingWidget(message: 'Analyzing your trends...'),
-          error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
-          data: (data) => Column(
-            children: [
-              _buildHeader(context, data, perms),
-              _buildFilterRow(filter, categoriesAsync),
-              const SizedBox(height: 16),
-              _buildViewToggle(),
-              Expanded(
-                child: _viewIndex == 0 
-                    ? _CalendarReport(data: data, initialDate: _calendarDate, onDateChanged: (d) => setState(() => _calendarDate = d))
-                    : _TrendReport(data: data),
-              ),
-            ],
-          ),
+        child: Column(
+          children: [
+            _buildHeader(context, data ?? _emptyData(), perms),
+            _buildFilterRow(filter, categoriesAsync),
+            const SizedBox(height: 16),
+            _buildViewToggle(),
+            Expanded(
+              child: data == null && !isLoading
+                  ? const Center(child: Text('Failed to load data'))
+                  : _viewIndex == 0
+                      ? _CalendarReport(data: data ?? _emptyData(), initialDate: _calendarDate, onDateChanged: (d) => setState(() => _calendarDate = d))
+                      : _TrendReport(data: data ?? _emptyData()),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  ReportsData _emptyData() => ReportsData(
+        totalIncome: 0,
+        totalExpense: 0,
+        transactions: [],
+        monthlyData: {},
+        monthlyIncome: {},
+        categoryData: {},
+        dailyData: {},
+        dailyIncome: {},
+        monthlyCategoryMap: {},
+        dailyTxns: {},
+        categoryLabels: {},
+      );
 
   Widget _buildHeader(BuildContext context, ReportsData data, perms) {
     return Padding(
@@ -523,7 +550,15 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text('Export Report', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-              IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(context), 
+                  icon: Icon(PhosphorIcons.x()),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -611,7 +646,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
             onPressed: () async {
               try {
                 final currentFilter = ref.read(reportsFilterProvider);
-                final List<Transaction> filtered = _filterTransactions();
+                final List<model.Transaction> exportFiltered = _filterTransactions();
                 final profileInfo = _includeProfile ? {
                   'name': user?.displayName ?? 'Anonymous',
                   'email': user?.email ?? 'N/A',
@@ -624,7 +659,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
 
                 if (_format == 'PDF') {
                   await exportService.generateTransactionsReport(
-                    filtered, 
+                    exportFiltered, 
                     reportTitle,
                     profileInfo: profileInfo,
                     categoryTypes: categoryTypes ?? [],
@@ -632,9 +667,9 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
                     loans: _includeLoans ? (loansAsync.valueOrNull ?? []) : null,
                   );
                 } else if (_format == 'Excel') {
-                  await exportService.exportToExcel(filtered);
+                  await exportService.exportToExcel(exportFiltered);
                 } else {
-                  await exportService.exportToCsv(filtered);
+                  await exportService.exportToCsv(exportFiltered);
                 }
                 if (mounted) Navigator.pop(context);
               } catch (e) {
@@ -712,7 +747,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
     );
   }
 
-  List<Transaction> _filterTransactions() {
+  List<model.Transaction> _filterTransactions() {
     final now = DateTime.now();
     DateTime threshold;
     DateTime? endThreshold;
@@ -781,6 +816,33 @@ class _TrendReport extends ConsumerStatefulWidget {
 
 class _TrendReportState extends ConsumerState<_TrendReport> {
   String _chartType = 'Line';
+
+  /// Resolve display name for a category key (id or legacy name).
+  String _catLabel(String key, List<CategoryType> types) {
+    final cat = types.where((t) => t.id == key).firstOrNull;
+    if (cat != null) return cat.name;
+    final label = widget.data.categoryLabels[key] ?? key;
+    // If no category type exists with this id or name, it was deleted
+    if (key != label &&
+        types.where((t) => t.name == label).isEmpty &&
+        types.where((t) => t.name == key).isEmpty) {
+      return '$label (Deleted)';
+    }
+    return label;
+  }
+
+  /// Resolve color for a category key (id or legacy name).
+  Color _catColor(String key, List<CategoryType> types) {
+    final cat = types.where((t) => t.id == key).firstOrNull;
+    if (cat != null) {
+      try { return Color(int.parse(cat.color.replaceAll('#', '0xFF'))); } catch (_) {}
+    }
+    final existing = types.where((t) => t.name == key).firstOrNull;
+    if (existing != null) {
+      try { return Color(int.parse(existing.color.replaceAll('#', '0xFF'))); } catch (_) {}
+    }
+    return AppColors.primaryColor;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -987,7 +1049,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
             final List<BarChartRodStackItem> stacks = [];
             
             catMap.forEach((cat, amt) {
-              final color = _getCatColor(cat, catTypes);
+              final color = _catColor(cat, catTypes);
               stacks.add(BarChartRodStackItem(currentY, currentY + amt, color));
               currentY += amt;
             });
@@ -1017,21 +1079,12 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
       children: activeCats.map((cat) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: _getCatColor(cat, catTypes), shape: BoxShape.circle)),
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: _catColor(cat, catTypes), shape: BoxShape.circle)),
           const SizedBox(width: 6),
-          Text(cat, style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600)),
+          Text(_catLabel(cat, catTypes), style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w600)),
         ],
       )).toList(),
     );
-  }
-
-  Color _getCatColor(String name, List<CategoryType> types) {
-    final type = types.firstWhere((t) => t.name == name, orElse: () => CategoryType(id: '', name: '', color: '#3B82F6', transactionType: 'expense'));
-    try {
-      return Color(int.parse(type.color.replaceAll('#', '0xFF')));
-    } catch (_) {
-      return AppColors.primaryColor;
-    }
   }
 
   String _getMonthName(String m) {
@@ -1053,7 +1106,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
     _showTxModal(DateFormat('MMMM yyyy').format(DateTime.parse('$monthKey-01')), txns);
   }
 
-  void _showTxModal(String title, List<Transaction> txns) {
+  void _showTxModal(String title, List<model.Transaction> txns) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1068,7 +1121,15 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                IconButton(onPressed: () => Navigator.pop(context), icon: Icon(PhosphorIcons.x())),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.pop(context), 
+                    icon: Icon(PhosphorIcons.x()),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -1201,7 +1262,7 @@ class _CalendarReport extends StatelessWidget {
     );
   }
 
-  void _showDayBreakdown(BuildContext context, DateTime day, List<Transaction> txns) {
+  void _showDayBreakdown(BuildContext context, DateTime day, List<model.Transaction> txns) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1279,7 +1340,7 @@ class _ChartPoint {
 }
 
 class _TransactionItem extends StatelessWidget {
-  final Transaction tx;
+  final model.Transaction tx;
   const _TransactionItem({required this.tx});
 
   @override

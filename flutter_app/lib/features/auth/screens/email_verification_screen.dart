@@ -73,7 +73,10 @@ class _EmailVerificationScreenState extends ConsumerState<EmailVerificationScree
             _message = '';
           });
           Future.delayed(const Duration(seconds: 2), () {
-            if (mounted) context.pushReplacement('/');
+            if (mounted) {
+              final redirect = GoRouterState.of(context).uri.queryParameters['redirect'];
+              context.pushReplacement(redirect ?? '/');
+            }
           });
         }
       }

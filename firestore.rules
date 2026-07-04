@@ -53,17 +53,15 @@ service cloud.firestore {
       allow create: if isSignedIn();
     }
 
-    // --- Notifications — user can read/update/delete own, create any ---
-    // The app displays real-time notification badges via notificationsStreamProvider.
-    match /notifications/{notificationId} {
-      allow read, update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
-      allow create: if isSignedIn();
-    }
-
     // --- Users Collection ---
     match /users/{userId} {
       allow read: if isSignedIn();
       allow write: if isOwner(userId);
+
+      // Legacy AI chat storage (kept so older/develop code keeps working)
+      match /ai_chats/{chatId} {
+        allow read, write, delete: if isOwner(userId);
+      }
 
       match /pending_push/{docId} {
         allow read, delete: if isOwner(userId);
@@ -157,6 +155,7 @@ service cloud.firestore {
 
     // --- Miscellaneous ---
     match /notification_rules/{doc} { allow read: if isSignedIn(); }
+    match /notification_configs/{doc} { allow read: if isSignedIn(); }
     match /subscription_tiers/{doc} { allow read: if isSignedIn(); allow write: if false; }
     match /payments/{id} { allow read: if isSignedIn() && resource.data.userId == request.auth.uid; allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
     match /user_feedback/{id} { allow create: if isSignedIn(); }

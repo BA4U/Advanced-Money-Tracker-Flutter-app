@@ -12,6 +12,28 @@ import '../../transactions/providers/category_provider.dart';
 import '../models/recurring_transaction.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+final _userCurrencyProvider = FutureProvider<String>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return 'INR';
+  final firestore = ref.read(firestoreServiceProvider);
+  final doc = await firestore.userDoc(user.uid).get();
+  return doc.data()?['currency'] as String? ?? 'INR';
+});
+
+IconData _currencyIcon(String code) {
+  switch (code.toUpperCase()) {
+    case 'INR': return PhosphorIcons.currencyInr();
+    case 'EUR': return PhosphorIcons.currencyEur();
+    case 'GBP': return PhosphorIcons.currencyGbp();
+    case 'JPY':
+    case 'CNY': return PhosphorIcons.currencyJpy();
+    case 'KRW': return PhosphorIcons.currencyKrw();
+    case 'RUB': return PhosphorIcons.currencyRub();
+    case 'BTC': return PhosphorIcons.currencyBtc();
+    default: return PhosphorIcons.currencyDollar();
+  }
+}
+
 class RecurringModal extends ConsumerStatefulWidget {
   final RecurringTransaction? item;
   const RecurringModal({super.key, this.item});
@@ -169,6 +191,8 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
             _category = scheduledCategories.first;
           }
 
+          final currencyAsync = ref.watch(_userCurrencyProvider);
+
           return SingleChildScrollView(
             child: Form(
               key: _formKey,
@@ -179,11 +203,19 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                      IconButton(
-                        icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                        onPressed: () => Navigator.pop(context),
+                      Expanded(
+                        child: Text(widget.item == null ? 'Add Recurring' : 'Edit Recurring',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.textMain),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
+                          onPressed: () => Navigator.pop(context),
+                        ),
                       ),
                     ],
                   ),
@@ -215,7 +247,12 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     decoration: InputDecoration(
                       labelText: 'Amount',
                       counterText: "",
-                      prefixIcon: Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                      isDense: true,
+                      prefixIcon: currencyAsync.when(
+                        data: (c) => Icon(_currencyIcon(c), color: AppColors.primaryColor),
+                        loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                        error: (_, __) => Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                      ),
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) return 'Required';
@@ -226,20 +263,24 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _frequency,
-                    items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase()))).toList(),
+                    isExpanded: true,
+                    items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase(), overflow: TextOverflow.ellipsis))).toList(),
                     onChanged: (v) => setState(() => _frequency = v!),
                     decoration: InputDecoration(
                       labelText: 'Frequency',
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
                     ),
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _category,
-                    items: scheduledCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                    isExpanded: true,
+                    items: scheduledCategories.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
                     onChanged: (v) => setState(() => _category = v!),
                     decoration: InputDecoration(
                       labelText: 'Category',
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
                     ),
                   ),
@@ -250,6 +291,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     decoration: InputDecoration(
                       labelText: 'Description',
                       counterText: "",
+                      isDense: true,
                       prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
                     ),
                   ),
@@ -258,8 +300,8 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     onTap: () async {
                       final date = await showDatePicker(
                         context: context,
-                        initialDate: _startDate,
-                        firstDate: DateTime.now(),
+                        initialDate: _startDate.isBefore(DateTime.now()) ? DateTime.now() : _startDate,
+                        firstDate: DateTime(2020),
                         lastDate: DateTime(2100),
                       );
                       if (date != null) setState(() => _startDate = date);

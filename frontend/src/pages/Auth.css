@@ -21,10 +21,13 @@
 }
 
 .auth-logo img {
-    width: 64px;
-    height: 64px;
+    width: 80px;
+    height: 80px;
     object-fit: contain;
-    filter: drop-shadow(0 0 15px rgba(99, 102, 241, 0.4));
+    background: #0B0F19;
+    border-radius: 20px;
+    padding: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .auth-title {
@@ -124,6 +127,61 @@
 .auth-footer a {
     color: var(--color-primary);
     font-weight: 600;
+}
+
+.forgot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-sm);
+    margin-top: -0.5rem;
+}
+
+.forgot-link {
+    background: none;
+    border: none;
+    color: var(--color-primary);
+    font-size: 0.8rem;
+    cursor: pointer;
+    padding: 0;
+    font-family: inherit;
+}
+
+.forgot-link:hover {
+    text-decoration: underline;
+}
+
+.reset-success {
+    font-size: 0.75rem;
+    color: #10B981;
+}
+
+.terms-checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    line-height: 1.5;
+    cursor: pointer;
+}
+
+.terms-checkbox input[type="checkbox"] {
+    margin-top: 2px;
+    accent-color: var(--color-primary);
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.terms-checkbox a {
+    color: var(--color-primary);
+    text-decoration: none;
+}
+
+.terms-checkbox a:hover {
+    text-decoration: underline;
 }
 
 @media (max-width: 480px) {
