@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 class PlatformPaymentImpl {
@@ -64,7 +65,7 @@ class PlatformPaymentImpl {
 
       _razorpay.open(options);
     } catch (e) {
-      print('Razorpay Error: $e');
+      debugPrint('Razorpay Error: $e');
       onPaymentError?.call('Could not start payment. Please try again.');
       _pendingTierId = null;
     }

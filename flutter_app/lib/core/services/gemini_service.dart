@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'secure_storage_service.dart';
@@ -180,6 +183,214 @@ class GeminiService {
     } catch (_) {}
   }
 
+  String _hashPrompt(String prompt) {
+    final bytes = utf8.encode(prompt);
+    return sha256.convert(bytes).toString();
+  }
+
+  Future<String?> _checkResponseCache(String promptHash) async {
+    try {
+      final doc = await _db.collection('ai_response_cache').doc(promptHash).get();
+      if (!doc.exists) return null;
+      final data = doc.data()!;
+      final cachedAt = (data['cachedAt'] as Timestamp).toDate();
+      if (DateTime.now().difference(cachedAt).inHours > 24) {
+        await _db.collection('ai_response_cache').doc(promptHash).delete();
+        return null;
+      }
+      return data['response'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _saveResponseCache(String promptHash, String response) async {
+    try {
+      await _db.collection('ai_response_cache').doc(promptHash).set({
+        'response': response,
+        'cachedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  /// Stream variant of [_callWithRotation] that yields text chunks.
+  Stream<String> _callWithRotationStream(
+    Stream<String> Function(GenerativeModel model) task,
+    String userId, {
+    required String modelName,
+    GenerationConfig? generationConfig,
+    bool countUsage = true,
+  }) async* {
+    try {
+      final config = await getConfig();
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final userData = userDoc.data() ?? {};
+      final String tier = userData['tier'] ?? 'free';
+
+      final secureStorage = SecureStorageService();
+      final String? userProvidedKey = await secureStorage.read('gemini_api_key');
+      final trimmedKey = userProvidedKey?.trim();
+
+      if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
+        final model = GenerativeModel(model: modelName, apiKey: trimmedKey, generationConfig: generationConfig);
+        yield* task(model);
+        return;
+      }
+
+      final int dailyLimit = userData['aiDailyLimit'] ??
+          (tier == 'premium' ? config.premiumDailyLimit : config.freeDailyLimit);
+      final String today = DateTime.now().toIso8601String().split('T')[0];
+      final String lastUsageDate = userData['lastAiUsageDate'] ?? '';
+      int currentUsage = userData['aiUsageCount'] ?? 0;
+
+      if (lastUsageDate != today) currentUsage = 0;
+
+      if (countUsage && currentUsage >= dailyLimit) {
+        throw Exception('Daily AI limit reached ($dailyLimit requests). Upgrade to PRO to use your own API key for unlimited access!');
+      }
+
+      final configDoc = await _db.collection('system_config').doc('ai_keys').get();
+      final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
+
+      if (globalKeys.isEmpty) {
+        yield 'I\'m your AI Coach. Since this is a preview, here\'s a general tip: Try to save at least 20% of your income and track every small expense!';
+        return;
+      }
+
+      int startIndex = Random().nextInt(globalKeys.length);
+      for (int i = 0; i < globalKeys.length; i++) {
+        int currentIndex = (startIndex + i) % globalKeys.length;
+        int retryCount = 0;
+        const maxRetries = 2;
+
+        while (retryCount <= maxRetries) {
+          try {
+            final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
+            final stream = task(model);
+
+            final buffer = StringBuffer();
+            await for (final chunk in stream) {
+              buffer.write(chunk);
+              yield chunk;
+            }
+
+            if (countUsage) {
+              await _db.collection('users').doc(userId).update({
+                'aiUsageCount': currentUsage + 1,
+                'lastAiUsageDate': today,
+              });
+            }
+
+            unawaited(_logAiUsage(
+              userId: userId,
+              model: modelName,
+              callType: countUsage ? 'chat' : 'insight',
+              latencyMs: 0,
+              success: true,
+            ));
+
+            return;
+          } catch (e) {
+            final msg = e.toString();
+            if (msg.contains('503') || msg.contains('500')) {
+              retryCount++;
+              if (retryCount <= maxRetries) {
+                await Future.delayed(Duration(milliseconds: 500 * retryCount));
+                continue;
+              }
+            }
+            if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
+            rethrow;
+          }
+        }
+      }
+      yield 'All internal AI channels are busy right now. Please try again in a few minutes.';
+    } catch (e) {
+      yield "I'm having trouble processing your request right now. Please try again in a moment.";
+    }
+  }
+
+  /// Streaming version of [getFinancialAdvice] — yields text chunks as they arrive.
+  Stream<String> getFinancialAdviceStream(
+    String userId,
+    String query,
+    String context, {
+    List<Map<String, String>> history = const [],
+    String languageCode = 'en',
+  }) async* {
+    try {
+      final config = await getConfig();
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final currency = userDoc.data()?['currency'] ?? 'INR';
+
+      final historyText = history.isEmpty
+          ? ''
+          : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
+
+      final defaultTemplate = '''
+You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
+
+User's financial snapshot:
+{snapshot}
+
+{history}
+User Query: "{query}"
+User Currency: {currency}
+User App Language: {language}
+
+Guidelines:
+1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
+ 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
+3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
+4. If the user asks for suggestions, give 3 actionable points.
+5. Be encouraging but professionally accurate. Keep answers concise.
+${config.extraCoachInstructions}
+
+Format responses using clean Markdown.
+''';
+
+      final template = config.coachPromptTemplate.trim().isNotEmpty
+          ? config.coachPromptTemplate
+          : defaultTemplate;
+
+      final prompt = renderPromptTemplate(template, {
+        'snapshot': context,
+        'history': historyText,
+        'query': query,
+        'currency': currency,
+        'language': languageCode,
+      });
+
+      // Check cache for first-turn (no-history) queries
+      if (history.isEmpty) {
+        final hash = _hashPrompt(prompt);
+        final cached = await _checkResponseCache(hash);
+        if (cached != null) {
+          yield cached;
+          return;
+        }
+      }
+
+      final buffer = StringBuffer();
+      await for (final chunk in _callWithRotationStream(
+        (model) => model.generateContentStream([Content.text(prompt)]).map((r) => r.text ?? ''),
+        userId,
+        modelName: config.coachModel,
+      )) {
+        buffer.write(chunk);
+        yield chunk;
+      }
+
+      final fullText = buffer.toString();
+      if (history.isEmpty && fullText.isNotEmpty) {
+        final hash = _hashPrompt(prompt);
+        unawaited(_saveResponseCache(hash, fullText));
+      }
+    } catch (e) {
+      yield "I'm having trouble processing your request right now. Please try again in a moment.";
+    }
+  }
+
   Future<T> _callWithRotation<T>(
     Future<T> Function(GenerativeModel model) task,
     String userId, {
@@ -350,7 +561,7 @@ User App Language: {language}
 
 Guidelines:
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
-2. Respond in the user's app language ({language}).
+ 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
 5. Be encouraging but professionally accurate. Keep answers concise.
@@ -371,9 +582,22 @@ Format responses using clean Markdown.
         'language': languageCode,
       });
 
+      // Check response cache (24h TTL) for identical prompts
+      if (history.isEmpty) {
+        final hash = _hashPrompt(prompt);
+        final cached = await _checkResponseCache(hash);
+        if (cached != null) return cached;
+      }
+
       return await _callWithRotation(modelName: config.coachModel, (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
-        return response.text ?? 'Error';
+        final text = response.text ?? 'Error';
+        // Cache non-error responses
+        if (history.isEmpty && text != 'Error') {
+          final hash = _hashPrompt(prompt);
+          unawaited(_saveResponseCache(hash, text));
+        }
+        return text;
       }, userId);
     } on _MockAIException {
       String response = "I'm your AI Coach. I see you're asking about: \"$query\". \n\nSince this is a preview or credits are low, here's a general tip: Always try to save at least 20% of your income and track every small expense!";

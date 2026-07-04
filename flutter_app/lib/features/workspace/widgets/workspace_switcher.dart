@@ -6,6 +6,7 @@ import '../../../core/services/auth_service.dart';
 import '../providers/workspace_provider.dart';
 import '../models/workspace.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
@@ -23,6 +24,24 @@ IconData _getWorkspaceIcon(String iconName) {
     case 'bank': return PhosphorIcons.bank();
     case 'graduationCap': return PhosphorIcons.graduationCap();
     default: return PhosphorIcons.buildings();
+  }
+}
+
+String _getUserRoleName(Workspace ws, String? userId) {
+  if (ws.isPersonal || ws.ownerId == userId) return 'Owner';
+  final member = ws.members[userId];
+  if (member == null) return 'Viewer';
+  final r = member.role;
+  return r[0].toUpperCase() + r.substring(1);
+}
+
+Color _roleColor(String role) {
+  switch (role.toLowerCase()) {
+    case 'owner': return const Color(0xFFFFD700);
+    case 'admin': return AppColors.primaryColor;
+    case 'editor': return AppColors.success;
+    case 'viewer': return AppColors.textMuted;
+    default: return AppColors.textMuted;
   }
 }
 
@@ -79,6 +98,8 @@ class WorkspaceSwitcher extends ConsumerWidget {
 
     final isPersonal = activeWorkspace.id == user?.uid;
     final wsIcon = activeWorkspace.icon ?? (isPersonal ? 'user' : 'buildings');
+    final userRole = _getUserRoleName(activeWorkspace, user?.uid);
+    final roleColor = _roleColor(userRole);
 
     return InkWell(
       onTap: () => _showWorkspaceMenu(context, ref),
@@ -98,11 +119,23 @@ class WorkspaceSwitcher extends ConsumerWidget {
               child: Icon(_getWorkspaceIcon(wsIcon), size: 14, color: AppColors.primaryColor),
             ),
             const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                activeWorkspace.name,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
-                overflow: TextOverflow.ellipsis,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    activeWorkspace.name,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.textMain),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    userRole,
+                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: roleColor, letterSpacing: 0.5),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: 8),
@@ -206,6 +239,9 @@ class WorkspaceMenu extends ConsumerWidget {
                 final isPersonal = ws.id == user?.uid;
                 final wsIcon = ws.icon ?? (isPersonal ? 'user' : 'buildings');
 
+                final wsRole = _getUserRoleName(ws, user?.uid);
+                final wsRoleColor = _roleColor(wsRole);
+
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
@@ -227,7 +263,17 @@ class WorkspaceMenu extends ConsumerWidget {
                       child: Icon(_getWorkspaceIcon(wsIcon), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
                     ),
                     title: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
-                    subtitle: Text('${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                    subtitle: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: wsRoleColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                          child: Text(wsRole, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: wsRoleColor, letterSpacing: 0.3)),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
+                      ],
+                    ),
                     trailing: isActive ? Icon(PhosphorIcons.checkCircle(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 24) : null,
                   ),
                 );
@@ -278,7 +324,18 @@ class WorkspaceMenu extends ConsumerWidget {
                       ),
                       const SizedBox(width: 4),
                       ElevatedButton(
-                        onPressed: () => ref.read(workspaceProvider.notifier).acceptInvitation(invite),
+                        onPressed: () async {
+                          try {
+                            await ref.read(acceptInviteProvider)(invite: invite);
+                            await ref.read(workspaceProvider.notifier).refresh();
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e))),
+                              );
+                            }
+                          }
+                        },
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
                         child: const Text('Join', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
                       ),

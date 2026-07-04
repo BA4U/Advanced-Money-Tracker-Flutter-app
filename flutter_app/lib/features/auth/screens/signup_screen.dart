@@ -26,6 +26,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _loading = false;
   bool _passwordVisible = false;
   bool _confirmVisible = false;
+  bool _termsAccepted = false;
+
+  /// Preserved redirect target after email verification
+  String? get _redirect => GoRouterState.of(context).uri.queryParameters['redirect'];
 
   @override
   void dispose() {
@@ -37,6 +41,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   Future<void> _signup() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_termsAccepted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please accept the Terms of Service and Privacy Policy'), backgroundColor: AppColors.danger),
+      );
+      return;
+    }
     setState(() => _loading = true);
     try {
       final result = await ref.read(authServiceProvider).signUpWithEmail(
@@ -46,10 +56,18 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+          user.uid,
+          user.email ?? _emailController.text.trim(),
+          user.displayName,
+        );
         await ref.read(authServiceProvider).sendVerificationEmail();
       }
       if (mounted) {
-        context.pushReplacement('/verify-email');
+        final redirect = _redirect;
+        context.pushReplacement(redirect != null && redirect.isNotEmpty
+            ? '/verify-email?redirect=${Uri.encodeComponent(redirect)}'
+            : '/verify-email');
       }
     } catch (e) {
       if (mounted) {
@@ -77,20 +95,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
+                    Image.asset(
+                      'assets/images/app_icon_source.png',
+                      height: 80,
+                      fit: BoxFit.contain,
                     ),
                     const SizedBox(height: 16),
                     const Text('Create Account',
                       style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                    const SizedBox(height: 8),
-                    const Text('Start your journey to financial freedom',
-                      style: TextStyle(color: AppColors.textMuted)),
                     const SizedBox(height: 48),
                     TextFormField(
                       controller: _emailController,
@@ -98,6 +110,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Email',
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.envelope()),
                       ),
                       keyboardType: TextInputType.emailAddress,
@@ -110,8 +123,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Password',
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           icon: Icon(_passwordVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
                           onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
                         ),
@@ -126,8 +142,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       decoration: InputDecoration(
                         labelText: 'Confirm Password',
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           icon: Icon(_confirmVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
                           onPressed: () => setState(() => _confirmVisible = !_confirmVisible),
                         ),
@@ -135,36 +154,58 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       obscureText: !_confirmVisible,
                       validator: (v) => Validators.confirmPassword(v, _passwordController.text),
                     ),
-                    const SizedBox(height: 12),
-                    Text.rich(
-                      TextSpan(
-                        text: 'By signing up, you agree to our ',
-                        style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.03),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withOpacity(0.05)),
+                      ),
+                      child: Row(
                         children: [
-                          TextSpan(
-                            text: 'Terms of Service',
-                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                          SizedBox(
+                            height: 24, width: 24,
+                            child: Checkbox(
+                              value: _termsAccepted,
+                              onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+                              activeColor: AppColors.primaryColor,
+                              side: const BorderSide(color: AppColors.textMuted),
+                            ),
                           ),
-                          const TextSpan(text: ' and '),
-                          TextSpan(
-                            text: 'Privacy Policy',
-                            style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                text: 'I agree to the ',
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                children: [
+                                  TextSpan(
+                                    text: 'Terms of Service',
+                                    style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                    recognizer: TapGestureRecognizer()
+                                      ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                                  ),
+                                  const TextSpan(text: ' and '),
+                                  TextSpan(
+                                    text: 'Privacy Policy',
+                                    style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                    recognizer: TapGestureRecognizer()
+                                      ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                          const TextSpan(text: '.'),
                         ],
                       ),
-                      textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: _loading ? null : _signup,
+                        onPressed: (_loading || !_termsAccepted) ? null : _signup,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primaryColor,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

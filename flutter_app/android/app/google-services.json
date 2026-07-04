@@ -14,6 +14,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "707018305287-1oqtmcq941llti9i3jr510n8kt7ur3vp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.advancedmoneytracker.advanced_money_tracker",
+            "certificate_hash": "2ba2327dc080aa04f66a98657634c7aa81d45a2b"
+          }
+        },
+        {
+          "client_id": "707018305287-6h11udbtgndc2t17t40jr9chlbcqfgu1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.advancedmoneytracker.advanced_money_tracker",
+            "certificate_hash": "dca9116c1dc6aa56f0e110bc098e8aabbb35b14c"
+          }
+        },
+        {
           "client_id": "707018305287-lr3plgu85urehdtt9kpmgm4c7vd9g3m3.apps.googleusercontent.com",
           "client_type": 3
         }

@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/connectivity_service.dart';
-import '../../../core/constants/firebase_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../../core/utils/validators.dart';
 
 /// Official multi-color Google "G" mark (standard sign-in branding).
 const String kGoogleLogoSvg = '''
@@ -35,6 +36,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   bool _loading = false;
   bool _obscurePassword = true;
+  bool _termsAccepted = false;
 
   @override
   void dispose() {
@@ -61,10 +63,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     setState(() => _loading = true);
     try {
-      await ref.read(authServiceProvider).signInWithEmail(
+      final result = await ref.read(authServiceProvider).signInWithEmail(
         _emailController.text.trim(),
         _passwordController.text,
       );
+      final user = result.user;
+      if (user != null) {
+        await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+          user.uid,
+          user.email ?? _emailController.text.trim(),
+          user.displayName,
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -83,6 +94,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
+        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+          user.uid,
+          user.email ?? '',
+          user.displayName,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -123,13 +139,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryColor,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(PhosphorIcons.coin(), color: Colors.white, size: 32),
+                    Image.asset(
+                      'assets/images/app_icon_source.png',
+                      height: 80,
+                      fit: BoxFit.contain,
                     ),
                     const SizedBox(height: 16),
                     const Text('Advanced Money Tracker',
@@ -144,23 +157,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       decoration: InputDecoration(
                         labelText: context.l10n.email,
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.envelope()),
                       ),
                       keyboardType: TextInputType.emailAddress,
-                      validator: (v) {
-                        if (v == null || v.isEmpty) return 'Email is required';
-                        return null;
-                      },
+                      validator: Validators.email,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordController,
-                      maxLength: 32,
+                      maxLength: 128,
                       decoration: InputDecoration(
                         labelText: context.l10n.password,
                         counterText: "",
+                        isDense: true,
                         prefixIcon: Icon(PhosphorIcons.lock()),
                         suffixIcon: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
                           icon: Icon(_obscurePassword ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),
@@ -171,12 +185,78 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 24),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () {
+                          final email = _emailController.text.trim();
+                          if (email.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Enter your email first'), backgroundColor: AppColors.danger),
+                            );
+                            return;
+                          }
+                          ref.read(authServiceProvider).sendPasswordResetEmail(email);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Password reset email sent'), backgroundColor: AppColors.success),
+                          );
+                        },
+                        child: const Text('Forgot Password?',
+                          style: TextStyle(color: AppColors.primaryColor, fontSize: 13)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.03),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withOpacity(0.05)),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            height: 24, width: 24,
+                            child: Checkbox(
+                              value: _termsAccepted,
+                              onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+                              activeColor: AppColors.primaryColor,
+                              side: const BorderSide(color: AppColors.textMuted),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                text: 'I agree to the ',
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                children: [
+                                  TextSpan(
+                                    text: 'Terms of Service',
+                                    style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                    recognizer: TapGestureRecognizer()
+                                      ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                                  ),
+                                  const TextSpan(text: ' and '),
+                                  TextSpan(
+                                    text: 'Privacy Policy',
+                                    style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                    recognizer: TapGestureRecognizer()
+                                      ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
                       height: 56,
                       child: ElevatedButton(
-                        onPressed: _loading ? null : _login,
+                        onPressed: _loading ? null : (!_termsAccepted ? null : _login),
                         child: _loading
                             ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : Text(context.l10n.login),
@@ -187,7 +267,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       width: double.infinity,
                       height: 56,
                       child: OutlinedButton(
-                        onPressed: _loading ? null : _googleLogin,
+                        onPressed: _loading ? null : (!_termsAccepted ? null : _googleLogin),
                         style: OutlinedButton.styleFrom(
                           backgroundColor: Colors.white,
                           side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
@@ -215,7 +295,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
                     TextButton(
-                      onPressed: () => context.push('/signup'),
+                      onPressed: () {
+                        final redirect = GoRouterState.of(context).uri.queryParameters['redirect'] ?? '';
+                        context.push('/signup?redirect=${Uri.encodeComponent(redirect)}');
+                      },
                       child: Text(context.l10n.noAccountSignUp,
                         style: const TextStyle(color: AppColors.primaryColor)),
                     ),

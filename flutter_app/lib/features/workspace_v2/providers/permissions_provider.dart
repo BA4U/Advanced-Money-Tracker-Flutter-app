@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../../core/services/auth_service.dart';
+import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 
 /// The role string of the current user in the active workspace.
@@ -44,9 +46,9 @@ final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
 });
 
 /// The [WorkspaceLimits] for the current user's subscription plan.
-/// Defaults to [WorkspaceLimits.free] for Phase A; premium hook is ready.
 final workspaceLimitsProvider = Provider<WorkspaceLimits>((ref) {
-  return WorkspaceLimits.free;
+  final tier = ref.watch(userSubscriptionProvider);
+  return WorkspaceLimits.fromPlan(tier?.id ?? 'free');
 });
 
 /// Number of members in the currently active workspace.
@@ -81,7 +83,7 @@ final canInviteMoreProvider = Provider<bool>((ref) {
     final perms = ref.watch(workspacePermissionsProvider);
     return perms.inviteMembers;
   } catch (e) {
-    print('Error in canInviteMoreProvider: $e');
+    debugPrint('Error in canInviteMoreProvider: $e');
     return false;
   }
 });

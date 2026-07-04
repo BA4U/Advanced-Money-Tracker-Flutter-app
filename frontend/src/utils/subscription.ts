@@ -39,21 +39,25 @@ export function getSubscriptionFromProfile(profile: UserProfile | null | undefin
 
 export function isPremiumActive(profile: UserProfile | null | undefined): boolean {
     const subscription = getSubscriptionFromProfile(profile);
-    return PREMIUM_PLANS.has(subscription.plan) && ACTIVE_STATUSES.has(subscription.status);
+    const subActive = PREMIUM_PLANS.has(subscription.plan) && ACTIVE_STATUSES.has(subscription.status);
+    const tierPaid = profile?.tier === 'premium' || profile?.tier === 'pro';
+    return subActive || tierPaid;
 }
 
 export function getPlanEntitlements(profile: UserProfile | null | undefined): PlanEntitlements {
     const subscription = getSubscriptionFromProfile(profile);
-    const premium = PREMIUM_PLANS.has(subscription.plan) && ACTIVE_STATUSES.has(subscription.status);
+    const subActive = PREMIUM_PLANS.has(subscription.plan) && ACTIVE_STATUSES.has(subscription.status);
+    const tierPaid = profile?.tier === 'premium' || profile?.tier === 'pro';
+    const isPaid = subActive || tierPaid;
 
     return {
-        plan: premium ? subscription.plan : 'free',
+        plan: subActive ? subscription.plan : 'free',
         status: subscription.status,
-        isPremium: premium,
-        canUseAiCoach: premium,
-        maxWorkspaceMembers: premium ? 5 : 1,
-        hasAdvancedInsights: premium,
-        hasPrioritySupport: premium,
+        isPremium: isPaid,
+        canUseAiCoach: isPaid,
+        maxWorkspaceMembers: isPaid ? 50 : 1,
+        hasAdvancedInsights: isPaid,
+        hasPrioritySupport: isPaid,
     };
 }
 

@@ -63,7 +63,7 @@
 .compact-header .goals-title p {
     color: var(--color-gold);
     margin-top: 0.35rem;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     font-weight: 500;
 }
 
@@ -583,4 +583,16 @@
         justify-content: flex-start;
         padding: 0 var(--spacing-sm) 8px;
     }
+}
+
+.ai-disclaimer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 16px 4px;
+    color: var(--text-muted, #9CA3AF);
+    font-size: 11px;
+    font-weight: 400;
+    opacity: 0.6;
 }

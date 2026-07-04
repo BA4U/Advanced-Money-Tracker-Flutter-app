@@ -149,11 +149,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: state.tiers.where((t) {
-                          if (currentTier?.id == 'pro') return t.id == 'pro';
-                          if (currentTier?.id == 'premium') return t.id != 'free';
-                          return true;
-                        }).map((tier) => Expanded(
+                        children: state.tiers.map((tier) => Expanded(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: _PricingCard(
@@ -167,11 +163,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                       )
                     else
                       Column(
-                        children: state.tiers.where((t) {
-                          if (currentTier?.id == 'pro') return t.id == 'pro';
-                          if (currentTier?.id == 'premium') return t.id != 'free';
-                          return true;
-                        }).map((tier) => Padding(
+                        children: state.tiers.map((tier) => Padding(
                           padding: const EdgeInsets.only(bottom: 24),
                           child: _PricingCard(
                             tier: tier, 
@@ -462,7 +454,7 @@ class _PricingCardState extends State<_PricingCard> {
                     elevation: 0,
                   ),
                   child: Text(
-                    widget.isCurrent ? 'Current Plan' : 'Get Started',
+                    widget.isCurrent ? 'Active Plan' : 'Get Started',
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
                   ),
                 ),
