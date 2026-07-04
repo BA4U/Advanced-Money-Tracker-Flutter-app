@@ -313,8 +313,16 @@ class WorkspaceMenu extends ConsumerWidget {
                     children: [
                       TextButton(
                         onPressed: () async {
-                          await ref.read(declineInviteProvider)(invite: invite);
-                          await ref.read(workspaceProvider.notifier).refresh();
+                          try {
+                            await ref.read(declineInviteProvider)(invite: invite);
+                            await ref.read(workspaceProvider.notifier).refresh();
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e))),
+                              );
+                            }
+                          }
                         },
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.textMuted,
