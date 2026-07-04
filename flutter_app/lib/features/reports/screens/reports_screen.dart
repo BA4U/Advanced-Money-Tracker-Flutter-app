@@ -75,7 +75,7 @@ final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
 final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return ReportsData(
+  if (syncStatus.valueOrNull != true) return ReportsData(
     totalIncome: 0, totalExpense: 0, transactions: [], 
     monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
     dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {}
@@ -502,8 +502,8 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    final categoryTypes = ref.watch(categoryTypesProvider).value;
-    final capability = ref.watch(capabilityProvider).value;
+    final categoryTypes = ref.watch(categoryTypesProvider).valueOrNull;
+    final capability = ref.watch(capabilityProvider).valueOrNull;
     final isPro = capability?.canAccess(Feature.dataExport) ?? false;
 
     final goalsAsync = ref.watch(goalsStreamProvider(user?.uid ?? ''));
@@ -628,8 +628,8 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
                     reportTitle,
                     profileInfo: profileInfo,
                     categoryTypes: categoryTypes ?? [],
-                    goals: _includeGoals ? (goalsAsync.value ?? []) : null,
-                    loans: _includeLoans ? (loansAsync.value ?? []) : null,
+                    goals: _includeGoals ? (goalsAsync.valueOrNull ?? []) : null,
+                    loans: _includeLoans ? (loansAsync.valueOrNull ?? []) : null,
                   );
                 } else if (_format == 'Excel') {
                   await exportService.exportToExcel(filtered);
@@ -638,9 +638,10 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
                 }
                 if (mounted) Navigator.pop(context);
               } catch (e) {
+                debugPrint('Export error: $e');
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Export failed: ${e.toString()}'), backgroundColor: AppColors.danger),
+                    const SnackBar(content: Text('Export failed. Please try again.'), backgroundColor: AppColors.danger),
                   );
                 }
               }
@@ -783,7 +784,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
 
   @override
   Widget build(BuildContext context) {
-    final categoryTypes = ref.watch(categoryTypesProvider).value ?? [];
+    final categoryTypes = ref.watch(categoryTypesProvider).valueOrNull ?? [];
 
     return ListView(
       padding: const EdgeInsets.all(24),

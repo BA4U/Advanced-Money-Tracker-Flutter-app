@@ -29,7 +29,7 @@ final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).transactions
       .where('userId', isEqualTo: workspaceId)
@@ -42,7 +42,7 @@ final transactionsStreamProvider = StreamProvider.family<List<Transaction>, Stri
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).userGoals(workspaceId)
       .snapshots()
@@ -54,7 +54,7 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, work
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).userDoc(userId)
       .snapshots()
@@ -81,7 +81,7 @@ final netBalanceProvider = Provider.family<double, String>((ref, userId) {
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   return ref.read(firestoreServiceProvider).recurring
       .where('userId', isEqualTo: workspaceId)
@@ -109,10 +109,10 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
 
   // For other streams, we are more lenient. If they error, we show empty lists
   // instead of crashing the whole dashboard.
-  final transactions = txAsync.value ?? [];
-  final goals = goalsAsync.value ?? [];
-  final userData = userAsync.value ?? {};
-  final recurring = recAsync.value ?? [];
+  final transactions = txAsync.valueOrNull ?? [];
+  final goals = goalsAsync.valueOrNull ?? [];
+  final userData = userAsync.valueOrNull ?? {};
+  final recurring = recAsync.valueOrNull ?? [];
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
@@ -209,18 +209,25 @@ class DashboardData {
   });
 }
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  final _smartInputKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
     return dataAsync.maybeWhen(
-      data: (data) => _DashboardView(data: data),
+      data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
       error: (e, stack) => Scaffold(
         backgroundColor: AppColors.bgDeep,
         body: Center(
@@ -259,20 +266,21 @@ class DashboardScreen extends ConsumerWidget {
         balance: 0,
         projectedBalance: 0,
         categoryBreakdown: {},
-      )),
+      ), smartInputKey: _smartInputKey),
     );
   }
 }
 
 class _DashboardView extends ConsumerWidget {
   final DashboardData data;
-  const _DashboardView({required this.data});
+  final GlobalKey smartInputKey;
+  const _DashboardView({required this.data, required this.smartInputKey});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWeb = MediaQuery.of(context).size.width > 900;
     final categoriesAsync = ref.watch(categoryTypesProvider);
-    final categories = categoriesAsync.value ?? [];
+    final categories = categoriesAsync.valueOrNull ?? [];
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -331,7 +339,7 @@ class _DashboardView extends ConsumerWidget {
                           children: [
                             _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                             const SizedBox(height: 12),
-                            SmartAiInput(currency: data.currency),
+                            Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
                             const SizedBox(height: 32),
                             _RecentActivitySection(data: data),
                           ],
@@ -359,7 +367,7 @@ class _DashboardView extends ConsumerWidget {
                     children: [
                       _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
-                      SmartAiInput(currency: data.currency),
+                      Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
                       const SizedBox(height: 32),
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),

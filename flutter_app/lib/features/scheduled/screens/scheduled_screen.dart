@@ -18,7 +18,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;

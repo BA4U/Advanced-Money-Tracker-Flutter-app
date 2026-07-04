@@ -2,50 +2,69 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper function to check if the user is authenticated
+    // Helper functions
     function isSignedIn() {
       return request.auth != null;
     }
 
-    // Helper to check if user owns the document (by UID)
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Helper to check workspace membership
-    function isWorkspaceMember(workspaceId) {
-      return isSignedIn() &&
-        (exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) ||
-         get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid);
+    // Secure membership check (guards against missing workspace / null members)
+    function isMember(workspaceId) {
+      let p = /databases/$(database)/documents/workspaces/$(workspaceId);
+      return isSignedIn() && exists(p) && (
+        get(p).data.ownerId == request.auth.uid ||
+        (get(p).data.members != null && get(p).data.members[request.auth.uid] != null)
+      );
     }
 
-    // --- System Config — read-only for any signed-in user ---
-    // AI keys and remote config are intentionally client-readable (acknowledged trade-off).
-    // Write access is admin-only via Firebase console / Admin SDK.
+    // Role-based Admin check (Owners and Admins)
+    function isWSAdmin(workspaceId) {
+      let p = /databases/$(database)/documents/workspaces/$(workspaceId);
+      return isSignedIn() && exists(p) && (
+        get(p).data.ownerId == request.auth.uid ||
+        (get(p).data.members != null && get(p).data.members[request.auth.uid] != null &&
+         get(p).data.members[request.auth.uid].role == 'admin')
+      );
+    }
+
+    // Role-based Editor check (Owner, Admin, or Editor)
+    function isWSEditor(workspaceId) {
+      let p = /databases/$(database)/documents/workspaces/$(workspaceId);
+      return isSignedIn() && exists(p) && (
+        get(p).data.ownerId == request.auth.uid ||
+        (get(p).data.members != null && get(p).data.members[request.auth.uid] != null &&
+         (get(p).data.members[request.auth.uid].role == 'admin' ||
+          get(p).data.members[request.auth.uid].role == 'editor'))
+      );
+    }
+
+    // --- System Config ---
     match /system_config/{docId} {
       allow read: if isSignedIn();
       allow write: if false;
     }
 
-    // --- Notification Rules — read-only for signed-in users ---
-    // Edit titles, bodies, triggers in Firebase console; app picks them up live.
-    // Write blocked on client — use Firebase console or Admin SDK only.
-    match /notification_rules/{ruleId} {
-      allow read: if isSignedIn();
-      allow write: if false;
+    // --- Notifications ---
+    match /notifications/{notificationId} {
+      allow read, update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
+      allow create: if isSignedIn();
+    }
+
+    // --- Notifications — user can read/update/delete own, create any ---
+    // The app displays real-time notification badges via notificationsStreamProvider.
+    match /notifications/{notificationId} {
+      allow read, update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
+      allow create: if isSignedIn();
     }
 
     // --- Users Collection ---
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isSignedIn();
+      allow write: if isOwner(userId);
 
-      // AI Coach chat history — 30-day rolling window, owner-only
-      match /ai_chats/{chatId} {
-        allow read, write, delete: if isOwner(userId);
-      }
-
-      // Pending push — Firebase Functions (Admin SDK) write here to deliver
-      // targeted notifications. Client can read and delete own docs, never write.
       match /pending_push/{docId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if false;
@@ -54,114 +73,96 @@ service cloud.firestore {
 
     // --- Workspaces Collection ---
     match /workspaces/{workspaceId} {
-      allow read: if isWorkspaceMember(workspaceId);
-      allow create: if isSignedIn();
-      allow update, delete: if isSignedIn() &&
-        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+      allow read: if isMember(workspaceId);
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
 
-      // Workspace Members sub-collection
-      match /members/{memberId} {
-        allow read: if isWorkspaceMember(workspaceId);
-        allow write: if isSignedIn() &&
-          get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+      match /ai_chats/{chatId} {
+        allow read, write, delete: if isMember(workspaceId);
       }
-    }
 
-    // --- Transactions Collection ---
-    match /transactions/{transactionId} {
-      allow read, write: if isSignedIn() && (
-        isOwner(resource.data.userId) ||
-        isWorkspaceMember(resource.data.workspaceId) ||
-        (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))
+      allow update: if isSignedIn() && (
+        isWSAdmin(workspaceId) ||
+        // Any member may update only the running-balance / insight fields (needed when adding transactions)
+        (isMember(workspaceId) &&
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['aiInsight', 'totalBalance', 'lastTransactionAt'])) ||
+        // Secure join: a user adds only their own entry via a valid pending invite
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+         request.resource.data.members[request.auth.uid] != null &&
+         (resource.data.members == null || resource.data.members[request.auth.uid] == null) &&
+         exists(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)) &&
+         get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.status == 'pending' &&
+         get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.email.lower() == request.auth.token.email.lower()
+        ) ||
+        // Leave: an existing member removes only their own entry
+        (resource.data.members != null &&
+         resource.data.members[request.auth.uid] != null &&
+         request.resource.data.members[request.auth.uid] == null)
       );
+
+      allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
 
-    // --- CategoryTypes Collection ---
-    match /categoryTypes/{categoryId} {
-      allow read: if isSignedIn(); // Categories are often shared or global defaults
-      allow write: if isSignedIn() && (
-        isOwner(request.resource.data.userId) ||
-        isWorkspaceMember(request.resource.data.userId) // In this app, userId field often holds workspaceId for categories
-      );
+    // --- Data Collections (workspace-aware, keyed on workspaceId) ---
+    match /transactions/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
+    }
+    match /goals/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
+    }
+    match /loans/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
+    }
+    match /recurring_transactions/{id} {
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
+    }
+    match /categoryTypes/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
     }
 
-    // --- Activity Logs (Immutable) ---
+    // --- Activity Logs ---
     match /activity_logs/{logId} {
-      allow read: if isSignedIn() && (
-        isOwner(resource.data.userId) ||
-        isWorkspaceMember(resource.data.workspaceId)
-      );
+      allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
       allow create: if isSignedIn();
       allow update, delete: if false;
     }
 
-    // --- Goals, Loans, Scheduled Transactions ---
-    // General pattern for owner or workspace member access
-    match /goals/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
-    match /loans/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
-    match /recurring_transactions/{id} { allow read, write: if isSignedIn() && (isOwner(resource.data.userId) || isWorkspaceMember(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWorkspaceMember(request.resource.data.workspaceId)))); }
-
     // --- Invites ---
     match /workspace_invites/{inviteId} {
-      allow read: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
-      allow create: if isSignedIn() && isWorkspaceMember(request.resource.data.workspaceId);
-      allow delete: if isSignedIn() && (request.auth.token.email == resource.data.email || isWorkspaceMember(resource.data.workspaceId));
+      allow read: if isSignedIn() && (
+        request.auth.token.email.lower() == resource.data.email.lower() ||
+        isWSAdmin(resource.data.workspaceId)
+      );
+      allow create: if isSignedIn() && isWSAdmin(request.resource.data.workspaceId);
+      allow update: if isSignedIn() && (
+        isWSAdmin(resource.data.workspaceId) ||
+        (request.auth.token.email.lower() == resource.data.email.lower() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedBy']))
+      );
+      allow delete: if isSignedIn() && (
+        request.auth.token.email.lower() == resource.data.email.lower() ||
+        isWSAdmin(resource.data.workspaceId)
+      );
     }
 
-    // --- Global Config & Data ---
-
-    // System settings, AI keys, payment config
-    match /system_config/{doc} {
-      allow read: if isSignedIn();
-    }
-
-    // Marketing & Notification rules
-    match /notification_configs/{doc} {
-      allow read: if isSignedIn();
-    }
-
-    // Subscription plans
-    match /subscription_tiers/{doc} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn(); // Temporary for seeding
-    }
-
-    // Individual payment records
-    match /payments/{id} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-    }
-
-    // --- Feedback & Reports ---
-
-    // User feedback submitted from Settings
-    match /user_feedback/{id} {
-      allow create: if isSignedIn();
-      allow read: if false; // Admin-only via Firebase Console
-    }
-
-    // User-submitted error reports from AI Coach
-    match /user_reports/{id} {
-      allow create: if isSignedIn();
-      allow read: if false; // Admin-only via Firebase Console
-    }
-
-    // Silent error logs from AI failures
-    match /error_logs/{id} {
-      allow create: if isSignedIn();
-      allow read: if false; // Admin-only via Firebase Console
-    }
-
-    // AI usage tracking
-    match /ai_usage_logs/{id} {
-      allow create: if isSignedIn();
-      allow read: if false; // Admin-only via Firebase Console
-    }
-
-    // AI feedback (thumbs up/down with optional comments)
-    match /ai_feedback/{id} {
-      allow create: if isSignedIn();
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-    }
+    // --- Miscellaneous ---
+    match /notification_rules/{doc} { allow read: if isSignedIn(); }
+    match /subscription_tiers/{doc} { allow read: if isSignedIn(); allow write: if false; }
+    match /payments/{id} { allow read: if isSignedIn() && resource.data.userId == request.auth.uid; allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
+    match /user_feedback/{id} { allow create: if isSignedIn(); }
+    match /user_reports/{id} { allow create: if isSignedIn(); }
+    match /error_logs/{id} { allow create: if isSignedIn(); }
+    match /ai_usage_logs/{id} { allow create: if isSignedIn(); }
+    match /ai_feedback/{id} { allow create: if isSignedIn(); allow read: if isSignedIn() && resource.data.userId == request.auth.uid; }
   }
 }
