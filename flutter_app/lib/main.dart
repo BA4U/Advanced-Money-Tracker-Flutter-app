@@ -91,8 +91,9 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    // Splash screen duration: 1000ms (Grow and Fade Out effect)
-    Future.delayed(const Duration(milliseconds: 1000), () {
+    // Minimum splash time — aligned just after the progress bar finishes
+    // filling (~1300ms) so the bar visibly completes, then the app loads.
+    Future.delayed(const Duration(milliseconds: 1450), () {
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 

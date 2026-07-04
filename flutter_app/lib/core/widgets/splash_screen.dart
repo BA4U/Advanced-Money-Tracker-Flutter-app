@@ -13,28 +13,38 @@ class _SplashScreenState extends State<SplashScreen>
   late final Animation<double> _fade;
   late final Animation<double> _scale;
   late final Animation<Offset> _slide;
+  late final Animation<double> _progress;
 
   @override
   void initState() {
     super.initState();
-    // A single, calm entrance: fade + gentle rise + subtle scale-up.
-    // It plays ONCE and holds — no fade-out (the exit is the transition
-    // into the app itself, handled by the router).
+    // Fill the progress bar over ~1.3s. The app transitions to content when
+    // auth is ready AND the minimum splash time (main.dart) has elapsed, which
+    // is aligned to be just after this — so the bar completes, then the app loads.
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 1300),
     );
+    // Logo + tagline: one calm entrance in the first ~45% of the timeline.
     _fade = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 0.85, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
     );
     _scale = Tween<double>(begin: 0.97, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
+      ),
     );
     _slide = Tween<Offset>(begin: const Offset(0, 0.05), end: Offset.zero)
         .animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
+      ),
     );
+    // Progress bar: fills smoothly across the whole timeline (0 -> 1).
+    _progress = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
     _controller.forward();
   }
 
@@ -63,10 +73,10 @@ class _SplashScreenState extends State<SplashScreen>
                     children: [
                       Image.asset(
                         'assets/images/logo_square.png',
-                        width: 200,
+                        width: 150,
                         fit: BoxFit.contain,
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
                       Text(
                         'Take control of your finances',
                         style: TextStyle(
@@ -82,26 +92,43 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
           ),
-          // Slim, calm loading hint near the bottom.
+          // Determinate progress bar + brand name at the bottom.
           Positioned(
-            bottom: 56,
+            bottom: 54,
             left: 0,
             right: 0,
-            child: Center(
-              child: FadeTransition(
-                opacity: _fade,
-                child: SizedBox(
-                  width: 120,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: const LinearProgressIndicator(
-                      minHeight: 3,
-                      backgroundColor: Color(0x14FFFFFF),
-                      valueColor:
-                          AlwaysStoppedAnimation<Color>(Color(0xFF0088DD)),
+            child: FadeTransition(
+              opacity: _fade,
+              child: Column(
+                children: [
+                  SizedBox(
+                    width: 150,
+                    child: AnimatedBuilder(
+                      animation: _progress,
+                      builder: (context, _) => ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: _progress.value,
+                          minHeight: 4,
+                          backgroundColor: const Color(0x14FFFFFF),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFF0088DD),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Advanced Money Tracker',
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.5),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
