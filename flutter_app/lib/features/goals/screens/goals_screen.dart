@@ -23,7 +23,7 @@ final goalSortProvider = StateProvider<GoalSort>((ref) => GoalSort.date);
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, userId) {
   // EDGE CASE FIX: Wait for user sync
   final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.value != true) return const Stream.empty();
+  if (syncStatus.valueOrNull != true) return const Stream.empty();
 
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
@@ -38,11 +38,18 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, user
   });
 });
 
-class GoalsScreen extends ConsumerWidget {
+class GoalsScreen extends ConsumerStatefulWidget {
   const GoalsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GoalsScreen> createState() => _GoalsScreenState();
+}
+
+class _GoalsScreenState extends ConsumerState<GoalsScreen> {
+  final _createGoalKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const LoadingWidget();
 
@@ -116,6 +123,7 @@ class GoalsScreen extends ConsumerWidget {
     );
   }
 
+
   /// Two-column layout that lets each card keep its natural height,
   /// avoiding the dead space caused by fixed aspect-ratio grid cells.
   Widget _buildWebGoalGrid(BuildContext context, List<Goal> goals, dynamic perms) {
@@ -143,6 +151,7 @@ class GoalsScreen extends ConsumerWidget {
   Widget _buildAddGoalButton(BuildContext context, bool isWeb) {
     return Center(
       child: Container(
+        key: _createGoalKey,
         width: double.infinity,
         constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
         child: ElevatedButton.icon(

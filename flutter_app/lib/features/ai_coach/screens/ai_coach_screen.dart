@@ -143,9 +143,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         });
         _scrollToBottom();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Chat history load error: $e');
+    }
 
-    // Clean up messages older than 30 days in the background
     _cleanupOldMessages(user.uid, cutoff);
   }
 
@@ -162,12 +163,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         'timestamp': FieldValue.serverTimestamp(),
       });
       return docRef.id;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Message save error: $e');
       return null;
     }
   }
 
-  /// Batch-deletes messages older than 30 days (max 50 per run, non-blocking).
   void _cleanupOldMessages(String userId, DateTime cutoff) async {
     try {
       final old = await FirebaseFirestore.instance
@@ -184,7 +185,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         batch.delete(doc.reference);
       }
       await batch.commit();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Chat cleanup error: $e');
+    }
   }
 
   void _initTts() async {
@@ -419,7 +422,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       if (mounted) {
         _showFeedbackCommentSheet(messageId, positive);
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Feedback save error: $e');
+    }
   }
 
   Future<void> _showFeedbackCommentSheet(String messageId, bool positive) async {
@@ -596,7 +601,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Report send error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

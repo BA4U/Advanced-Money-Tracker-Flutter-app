@@ -47,7 +47,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     
     // OFFLINE CHECK
-    final isOffline = ref.read(isOfflineProvider).value ?? false;
+    final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
     if (isOffline) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

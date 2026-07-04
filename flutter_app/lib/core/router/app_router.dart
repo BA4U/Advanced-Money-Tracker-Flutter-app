@@ -28,8 +28,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/',
     observers: [analytics.observer],
     redirect: (context, state) {
-      final isLoggedIn = authState.value != null;
-      final user = authState.value;
+      final isLoggedIn = authState.valueOrNull != null;
+      final user = authState.valueOrNull;
       final isAuthRoute = state.matchedLocation == '/login' ||
           state.matchedLocation == '/signup' ||
           state.matchedLocation == '/verify-email';

@@ -107,7 +107,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       if (user == null) return;
 
       final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-      final categories = ref.read(categoryTypesProvider).value ?? [];
+      final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
 
       final parsed = _parseLocally(text, categories);
       
@@ -165,7 +165,8 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
           if (mounted) setState(() => _showConfirmation = false);
         });
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('SmartInput save error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not save. Please try again.'), backgroundColor: AppColors.danger),
