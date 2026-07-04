@@ -7,7 +7,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../workspace/models/workspace.dart';
 import '../models/permissions.dart';
-import '../services/email_service.dart';
 import '../services/fcm_sender.dart';
 import '../../premium/providers/premium_provider.dart';
 
@@ -157,7 +156,6 @@ final sendInviteV2Provider = Provider.autoDispose<
     });
 
     try {
-      final displayRole = role[0].toUpperCase() + role.substring(1);
       await _notifyInvitee(
         firestore: firestore,
         targetEmail: normalizedEmail,
@@ -166,7 +164,6 @@ final sendInviteV2Provider = Provider.autoDispose<
             user.displayName ?? user.email?.split('@').first ?? 'User',
         workspaceId: workspaceId,
         inviteId: docRef.id,
-        role: displayRole,
       );
     } catch (e) {
       // Email/notification failure is non-critical — the cloud function
@@ -194,26 +191,12 @@ Future<void> _notifyInvitee({
   required String invitedByName,
   required String workspaceId,
   required String inviteId,
-  required String role,
 }) async {
-  // Step 1: Send email
-  await EmailService.sendInviteEmail(
-    toEmail: targetEmail,
-    inviterName: invitedByName,
-    workspaceName: workspaceName,
-    role: role,
-    inviteId: inviteId,
-    workspaceId: workspaceId,
-  );
+  // Email is sent server-side by the onInviteCreated Cloud Function (via Resend).
+  // The client never handles email credentials. Here we only create the in-app
+  // notification + FCM push for users who already have an account.
 
-  // Mark email as sent so the cloud function doesn't send a duplicate
-  unawaited(firestore.db
-      .collection(FirebaseConstants.workspaceInvitesCollection)
-      .doc(inviteId)
-      .update({'emailSent': true})
-      .catchError((_) {}));
-
-  // Step 2: Look up registered user for in-app notification + FCM push
+  // Look up registered user for in-app notification + FCM push
   // (non-critical — failures here won't rollback the invite)
   try {
     final userQuery = await firestore.db
