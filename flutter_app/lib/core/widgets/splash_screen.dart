@@ -7,39 +7,34 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _opacityAnimation;
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+  late final Animation<Offset> _slide;
 
   @override
   void initState() {
     super.initState();
-    // Total duration for the grow and fade effect - increased to 1000ms
+    // A single, calm entrance: fade + gentle rise + subtle scale-up.
+    // It plays ONCE and holds — no fade-out (the exit is the transition
+    // into the app itself, handled by the router).
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1000),
+      duration: const Duration(milliseconds: 700),
     );
-
-    _scaleAnimation = Tween<double>(begin: 0.95, end: 1.1).animate(
+    _fade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.85, curve: Curves.easeOut),
+    );
+    _scale = Tween<double>(begin: 0.97, end: 1.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
-
-    _opacityAnimation = TweenSequence([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeIn)),
-        weight: 40,
-      ),
-      TweenSequenceItem(
-        tween: ConstantTween<double>(1.0),
-        weight: 20,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
-        weight: 40,
-      ),
-    ]).animate(_controller);
-
+    _slide = Tween<Offset>(begin: const Offset(0, 0.05), end: Offset.zero)
+        .animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
     _controller.forward();
   }
 
@@ -55,44 +50,56 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       backgroundColor: const Color(0xFF0B0F19),
       body: Stack(
         children: [
+          // Centered brand lockup (logo already contains the wordmark).
           Center(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                return Opacity(
-                  opacity: _opacityAnimation.value,
-                  child: Transform.scale(
-                    scale: _scaleAnimation.value,
-                    child: child,
+            child: FadeTransition(
+              opacity: _fade,
+              child: SlideTransition(
+                position: _slide,
+                child: ScaleTransition(
+                  scale: _scale,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Image.asset(
+                        'assets/images/logo_square.png',
+                        width: 200,
+                        fit: BoxFit.contain,
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Take control of your finances',
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.55),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
                   ),
-                );
-              },
-              child: const Text(
-                'Advanced Money Tracker',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24, // Reduced font size as requested
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.5,
                 ),
               ),
             ),
           ),
+          // Slim, calm loading hint near the bottom.
           Positioned(
-            bottom: 60,
+            bottom: 56,
             left: 0,
             right: 0,
-            child: FadeTransition(
-              opacity: _opacityAnimation,
-              child: Center(
-                child: Text(
-                  'Made by Anuj', // Corrected casing as requested
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.6),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2.0,
+            child: Center(
+              child: FadeTransition(
+                opacity: _fade,
+                child: SizedBox(
+                  width: 120,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: const LinearProgressIndicator(
+                      minHeight: 3,
+                      backgroundColor: Color(0x14FFFFFF),
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(Color(0xFF0088DD)),
+                    ),
                   ),
                 ),
               ),
