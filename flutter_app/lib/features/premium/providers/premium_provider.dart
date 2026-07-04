@@ -72,19 +72,12 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       if (doc.exists) {
         state = state.copyWith(razorpayKeyId: doc.data()?['razorpay_key_id']);
       } else {
-        // Fallback or initialization
-        final fallbackKey = 'rzp_test_placeholder'; // Replace with yours or leave empty
-        await FirebaseFirestore.instance
-            .collection('system_config')
-            .doc('payments')
-            .set({
-              'razorpay_key_id': fallbackKey,
-              'updatedAt': FieldValue.serverTimestamp(),
-            });
-        state = state.copyWith(razorpayKeyId: fallbackKey);
+        // No payment config found — payments will be blocked until the
+        // document is created with a valid razorpay_key_id.
+        state = state.copyWith(razorpayKeyId: null);
       }
     } catch (e) {
-      print('Error fetching payment config: $e');
+      debugPrint('Error fetching payment config: $e');
     }
   }
 
@@ -191,7 +184,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         state = state.copyWith(currentUserTier: tier);
       }
     } catch (e) {
-      print('Error loading user subscription: $e');
+      debugPrint('Error loading user subscription: $e');
     }
   }
 

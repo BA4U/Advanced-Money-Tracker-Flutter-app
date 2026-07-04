@@ -30,6 +30,7 @@ export function Transactions() {
     const [showModal, setShowModal] = useState(false);
     const [editingTxn, setEditingTxn] = useState<Transaction | null>(null);
     const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all');
+    const [filterCategory, setFilterCategory] = useState('all');
     const [sortBy, setSortBy] = useState<'date' | 'amount' | 'description'>('date');
     const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
     const [modalType, setModalType] = useState<'income' | 'expense' | undefined>(undefined);
@@ -130,8 +131,11 @@ export function Transactions() {
 
 
 
+    const usedCategories = [...new Set(transactions.map(t => t.category).filter(Boolean))].sort();
+
     const sortedTransactions = [...transactions]
         .filter(txn => filterType === 'all' || txn.type === filterType)
+        .filter(txn => filterCategory === 'all' || txn.category === filterCategory)
         .sort((a, b) => {
             let comparison = 0;
             if (sortBy === 'date') {
@@ -197,7 +201,7 @@ export function Transactions() {
         <div className="transactions-page">
             <div className="page-header">
                 <div>
-                    <p className="page-subtitle">{t('transactions.subtitle', { defaultValue: 'Manage your income and expenses' })}</p>
+                    <p className="page-subtitle">{t('transactions.subtitle', { defaultValue: 'Your income & expenses' })}</p>
                 </div>
                 <Button variant="primary" onClick={handleAdd} disabled={!isEditor}>
                     <Plus size={18} /> {t('transactions.addTransaction', { defaultValue: 'Add Transaction' })}
@@ -226,7 +230,7 @@ export function Transactions() {
                 </div>
             </div>
 
-            <div className="filter-bar-enhanced">
+                <div className="filter-bar-enhanced">
                 <div className="transactions-filters">
                     <Button
                         variant={filterType === 'all' ? 'primary' : 'ghost'}
@@ -249,6 +253,18 @@ export function Transactions() {
                     >
                         {t('dashboard.expenses')}
                     </Button>
+                    <span className="filter-separator" />
+                    <select
+                        className="category-filter-select"
+                        value={filterCategory}
+                        onChange={(e) => setFilterCategory(e.target.value)}
+                        aria-label="Filter by category"
+                    >
+                        <option value="all">All Categories</option>
+                        {usedCategories.map(cat => (
+                            <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                    </select>
                 </div>
 
                 <div className="sort-controls">

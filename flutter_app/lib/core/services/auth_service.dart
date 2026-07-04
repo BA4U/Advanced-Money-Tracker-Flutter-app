@@ -134,7 +134,7 @@ class AuthService {
     } catch (e) {
       // If Firestore cleanup fails after Auth is already deleted,
       // we log it, but the user is already successfully signed out/deleted.
-      print('Firestore cleanup failed after auth deletion: $e');
+      debugPrint('Firestore cleanup failed after auth deletion: $e');
     }
 
     // 3. Force sign out locally just to clear any cached tokens

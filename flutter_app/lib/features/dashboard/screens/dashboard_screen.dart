@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
+import 'dart:async';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/cache_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/error_handler.dart';
-import '../../../core/widgets/loading_widget.dart';
+import '../../../core/widgets/shimmer_widget.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
 import '../../goals/models/goal.dart';
@@ -18,77 +21,149 @@ import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../widgets/ai_insight_card.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 
 // Time range state
-enum TimeRange { week, month, all }
+enum TimeRange { week, month, all, custom }
 final timeRangeProvider = StateProvider<TimeRange>((ref) => TimeRange.month);
+final customDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
+
+// --- Cache helpers for dashboard streams ---
+
+Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  final cacheKey = 'dash_tx_$workspaceId';
+  try {
+    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      final txs = cached.map((j) {
+        final map = Map<String, dynamic>.from(j as Map);
+        final id = map.remove('id') as String? ?? '';
+        return Transaction.fromMap(map, id);
+      }).toList();
+      txs.sort((a, b) => b.date.compareTo(a.date));
+      yield txs;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (tx): $e');
+  }
+
+  final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+  await for (final snap in firestore.transactions
+      .where('userId', isEqualTo: workspaceId)
+      .where('date', isGreaterThanOrEqualTo: ninetyDaysAgo)
+      .snapshots()) {
+    final txs = snap.docs
+        .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    unawaited(cache.putJson(cacheKey, cacheList));
+    yield txs;
+  }
+}
+
+Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  final cacheKey = 'dash_goals_$workspaceId';
+  try {
+    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      final goals = cached.map((j) {
+        final map = Map<String, dynamic>.from(j as Map);
+        final id = map.remove('id') as String? ?? '';
+        return Goal.fromMap(map, id);
+      }).toList();
+      yield goals;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (goals): $e');
+  }
+
+  await for (final snap in firestore.userGoals(workspaceId).snapshots()) {
+    final goals = snap.docs
+        .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    unawaited(cache.putJson(cacheKey, cacheList));
+    yield goals;
+  }
+}
+
+Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheService cache, String userId) async* {
+  final cacheKey = 'dash_profile_$userId';
+  try {
+    final cached = cache.getJson<Map<String, dynamic>>(cacheKey);
+    if (cached != null) {
+      yield cached;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (profile): $e');
+  }
+
+  await for (final doc in firestore.userDoc(userId).snapshots()) {
+    final data = doc.data() ?? {};
+    unawaited(cache.putJson(cacheKey, data));
+    yield data;
+  }
+}
+
+Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+  final cacheKey = 'dash_rec_$workspaceId';
+  try {
+    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      final items = cached.map((j) {
+        final map = Map<String, dynamic>.from(j as Map);
+        final id = map.remove('id') as String? ?? '';
+        return RecurringTransaction.fromMap(map, id);
+      }).toList();
+      yield items;
+    }
+  } catch (e) {
+    debugPrint('Cache read error (rec): $e');
+  }
+
+  await for (final snap in firestore.recurring
+      .where('userId', isEqualTo: workspaceId)
+      .snapshots()) {
+    final items = snap.docs
+        .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    unawaited(cache.putJson(cacheKey, cacheList));
+    yield items;
+  }
+}
 
 // Streams for each component
 final transactionsStreamProvider = StreamProvider.family<List<Transaction>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
-  return ref.read(firestoreServiceProvider).transactions
-      .where('userId', isEqualTo: workspaceId)
-      .snapshots()
-      .map((snap) => snap.docs
-          .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .toList());
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedTransactions(firestore, cache, workspaceId);
 });
 
 final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
-  return ref.read(firestoreServiceProvider).userGoals(workspaceId)
-      .snapshots()
-      .map((snap) => snap.docs
-          .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .toList());
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedGoals(firestore, cache, workspaceId);
 });
 
 final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
-  return ref.read(firestoreServiceProvider).userDoc(userId)
-      .snapshots()
-      .map((doc) => doc.data() ?? {});
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedProfile(firestore, cache, userId);
 });
 
 final netBalanceProvider = Provider.family<double, String>((ref, userId) {
-  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
-  final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
-  
-  if (!txAsync.hasValue) return 0.0;
-  
-  double total = 0;
-  for (final tx in txAsync.value!) {
-    if (tx.type == 'income') {
-      total += tx.amount;
-    } else {
-      total -= tx.amount;
-    }
-  }
-  return total;
+  final userAsync = ref.watch(userProfileStreamProvider(userId));
+  return (userAsync.valueOrNull?['totalBalance'] as num?)?.toDouble() ?? 0.0;
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
-  return ref.read(firestoreServiceProvider).recurring
-      .where('userId', isEqualTo: workspaceId)
-      .snapshots()
-      .map((snap) => snap.docs
-          .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
-          .toList());
+  final firestore = ref.read(firestoreServiceProvider);
+  final cache = ref.read(cacheServiceProvider);
+  return _cachedRecurring(firestore, cache, workspaceId);
 });
 
 // Combined Provider for Real-time Dashboard
@@ -116,20 +191,36 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
 
   final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
+  final totalBalance = (userData['totalBalance'] as num?)?.toDouble() ?? 0.0;
+  final showProjections = userData['showProjections'] as bool? ?? false;
   
   final now = DateTime.now();
   int startTimestamp = 0;
+  int endTimestamp = DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999).millisecondsSinceEpoch;
   
   if (range == TimeRange.week) {
     final startOfWeek = now.subtract(Duration(days: now.weekday - 1));
     startTimestamp = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
   } else if (range == TimeRange.month) {
-    startTimestamp = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+    final userStartDay = userData['monthlyCycleStart'] as int? ?? 1;
+    DateTime cycleStart;
+
+    if (now.day >= userStartDay) {
+      cycleStart = DateTime(now.year, now.month, userStartDay);
+    } else {
+      cycleStart = DateTime(now.year, now.month - 1, userStartDay);
+    }
+    startTimestamp = cycleStart.millisecondsSinceEpoch;
+  } else if (range == TimeRange.custom) {
+    final customRange = ref.watch(customDateRangeProvider);
+    if (customRange != null) {
+      startTimestamp = customRange.start.millisecondsSinceEpoch;
+      endTimestamp = customRange.end.add(const Duration(hours: 23, minutes: 59, seconds: 59)).millisecondsSinceEpoch;
+    }
   }
   
   double totalIncome = 0;
   double totalExpense = 0;
-  double totalBalance = 0;
   Map<String, double> categoryBreakdown = {};
 
   final sortedTx = [...transactions];
@@ -140,13 +231,16 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   }
 
   for (final tx in sortedTx) {
-    if (tx.type == 'income') {
-      totalBalance += tx.amount;
+    bool inRange = false;
+    if (range == TimeRange.all) {
+      inRange = true;
+    } else if (range == TimeRange.custom) {
+      inRange = tx.date >= startTimestamp && tx.date <= endTimestamp;
     } else {
-      totalBalance -= tx.amount;
+      inRange = tx.date >= startTimestamp;
     }
 
-    if (range == TimeRange.all || tx.date >= startTimestamp) {
+    if (inRange) {
       if (tx.type == 'income') {
         totalIncome += tx.amount;
       } else {
@@ -160,10 +254,10 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
 
   // --- PROJECTION LOGIC ---
   double projectedBalance = totalBalance;
-  final endOfMonth = DateTime(now.year, now.month + 1, 0, 23, 59, 59).millisecondsSinceEpoch;
+  final projectionEnd = range == TimeRange.custom ? endTimestamp : DateTime(now.year, now.month + 1, 0, 23, 59, 59).millisecondsSinceEpoch;
   
   for (final rec in recurring) {
-    if (rec.active && rec.nextDueDate > now.millisecondsSinceEpoch && rec.nextDueDate <= endOfMonth) {
+    if (rec.active && rec.nextDueDate > now.millisecondsSinceEpoch && rec.nextDueDate <= projectionEnd) {
       if (rec.type == 'income') {
         projectedBalance += rec.amount;
       } else {
@@ -182,6 +276,7 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     balance: totalBalance,
     projectedBalance: projectedBalance,
     categoryBreakdown: categoryBreakdown,
+    showProjections: showProjections,
   ));
 });
 
@@ -195,6 +290,7 @@ class DashboardData {
   final double balance;
   final double projectedBalance;
   final Map<String, double> categoryBreakdown;
+  final bool showProjections;
 
   DashboardData({
     required this.name,
@@ -206,6 +302,7 @@ class DashboardData {
     required this.balance,
     required this.projectedBalance,
     required this.categoryBreakdown,
+    required this.showProjections,
   });
 }
 
@@ -222,11 +319,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
-    return dataAsync.maybeWhen(
+    return dataAsync.when(
       data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
       error: (e, stack) => Scaffold(
         backgroundColor: AppColors.bgDeep,
@@ -256,17 +353,94 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
         ),
       ),
-      orElse: () => _DashboardView(data: DashboardData(
-        name: user.displayName ?? 'User',
-        totalIncome: 0,
-        totalExpense: 0,
-        transactions: [],
-        goals: [],
-        currency: 'INR',
-        balance: 0,
-        projectedBalance: 0,
-        categoryBreakdown: {},
-      ), smartInputKey: _smartInputKey),
+      loading: () => _DashboardSkeleton(),
+    );
+  }
+}
+
+class _DashboardSkeleton extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final isWeb = MediaQuery.of(context).size.width > 900;
+
+    return Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 1200),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Greeting skeleton
+                ShimmerBox(width: 220, height: 20, borderRadius: 6),
+                const SizedBox(height: 24),
+                // Balance card skeleton
+                ShimmerBox(height: isWeb ? 140 : 200, borderRadius: 24),
+                const SizedBox(height: 24),
+                if (isWeb) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ShimmerBox(height: 56, borderRadius: 16),
+                            const SizedBox(height: 32),
+                            ShimmerBox(width: 140, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ...List.generate(3, (_) => Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: ShimmerBox(height: 72, borderRadius: 20),
+                            )),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 32),
+                      Expanded(
+                        flex: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ShimmerBox(width: 160, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ShimmerBox(height: 240, borderRadius: 20),
+                            const SizedBox(height: 32),
+                            ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                            const SizedBox(height: 12),
+                            ShimmerBox(height: 100, borderRadius: 20),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  ShimmerBox(width: 140, height: 16, borderRadius: 6),
+                  const SizedBox(height: 12),
+                  ShimmerBox(height: 240, borderRadius: 20),
+                  const SizedBox(height: 32),
+                  ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                  const SizedBox(height: 12),
+                  ...List.generate(3, (_) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: ShimmerBox(height: 72, borderRadius: 20),
+                  )),
+                  const SizedBox(height: 32),
+                  ShimmerBox(width: 120, height: 16, borderRadius: 6),
+                  const SizedBox(height: 12),
+                  ShimmerBox(height: 100, borderRadius: 20),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -276,11 +450,24 @@ class _DashboardView extends ConsumerWidget {
   final GlobalKey smartInputKey;
   const _DashboardView({required this.data, required this.smartInputKey});
 
+  String _getGreeting(BuildContext context) {
+    final hour = DateTime.now().hour;
+    if (hour >= 5 && hour < 12) return 'Good morning';
+    if (hour >= 12 && hour < 17) return 'Good afternoon';
+    if (hour >= 17 && hour < 21) return 'Good evening';
+    return 'Good night';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWeb = MediaQuery.of(context).size.width > 900;
     final categoriesAsync = ref.watch(categoryTypesProvider);
     final categories = categoriesAsync.valueOrNull ?? [];
+    final perms = ref.watch(workspacePermissionsProvider);
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final canCreate = workspace == null || RbacHelper.canCreateTransactions(perms);
+    final range = ref.watch(timeRangeProvider);
+    final customRange = ref.watch(customDateRangeProvider);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -298,18 +485,33 @@ class _DashboardView extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TextSpan(
-                            text: '${context.l10n.hello}, ',
-                            style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                          RichText(
+                            text: TextSpan(
+                              style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
+                              children: [
+                                TextSpan(
+                                  text: '${_getGreeting(context)}, ',
+                                  style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                                ),
+                                TextSpan(
+                                  text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
+                                ),
+                              ],
+                            ),
                           ),
-                          TextSpan(
-                            text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                            style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
-                          ),
+                          if (range == TimeRange.custom && customRange != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '${DateFormat('MMM dd').format(customRange.start)} - ${DateFormat('MMM dd, yyyy').format(customRange.end)}',
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -323,7 +525,8 @@ class _DashboardView extends ConsumerWidget {
                   projected: data.projectedBalance,
                   currency: data.currency,
                   income: data.totalIncome,
-                  expense: data.totalExpense
+                  expense: data.totalExpense,
+                  showProjections: data.showProjections,
                 ),
                 const AiInsightCard(),
                 const SizedBox(height: 24),
@@ -337,10 +540,12 @@ class _DashboardView extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
-                            const SizedBox(height: 12),
-                            Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
-                            const SizedBox(height: 32),
+                            if (canCreate) ...[
+                              _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
+                              const SizedBox(height: 12),
+                              Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
+                              const SizedBox(height: 32),
+                            ],
                             _RecentActivitySection(data: data),
                           ],
                         ),
@@ -365,10 +570,12 @@ class _DashboardView extends ConsumerWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
-                      const SizedBox(height: 12),
-                      Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
-                      const SizedBox(height: 32),
+                      if (canCreate) ...[
+                        _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
+                        const SizedBox(height: 12),
+                        Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
+                        const SizedBox(height: 32),
+                      ],
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
@@ -404,7 +611,32 @@ class _TimeRangeSelector extends ConsumerWidget {
         children: TimeRange.values.map((r) {
           final isSelected = range == r;
           return GestureDetector(
-            onTap: () => ref.read(timeRangeProvider.notifier).state = r,
+            onTap: () async {
+              if (r == TimeRange.custom) {
+                final picked = await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                  builder: (context, child) => Theme(
+                    data: Theme.of(context).copyWith(
+                      colorScheme: ColorScheme.dark(
+                        primary: AppColors.primaryColor,
+                        onPrimary: Colors.white,
+                        surface: AppColors.surface,
+                        onSurface: Colors.white,
+                      ),
+                    ),
+                    child: child!,
+                  ),
+                );
+                if (picked != null) {
+                  ref.read(customDateRangeProvider.notifier).state = picked;
+                  ref.read(timeRangeProvider.notifier).state = TimeRange.custom;
+                }
+              } else {
+                ref.read(timeRangeProvider.notifier).state = r;
+              }
+            },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
@@ -412,7 +644,7 @@ class _TimeRangeSelector extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                r == TimeRange.week ? context.l10n.weekly : r == TimeRange.month ? context.l10n.monthly : context.l10n.allTime,
+                _getRangeLabel(context, r),
                 style: TextStyle(
                   color: isSelected ? Colors.white : AppColors.textMuted,
                   fontSize: 12,
@@ -425,14 +657,24 @@ class _TimeRangeSelector extends ConsumerWidget {
       ),
     );
   }
+
+  String _getRangeLabel(BuildContext context, TimeRange r) {
+    switch (r) {
+      case TimeRange.week: return context.l10n.weekly;
+      case TimeRange.month: return context.l10n.monthly;
+      case TimeRange.all: return context.l10n.allTime;
+      case TimeRange.custom: return 'Custom';
+    }
+  }
 }
 
-class _RecentActivitySection extends StatelessWidget {
+class _RecentActivitySection extends ConsumerWidget {
   final DashboardData data;
   const _RecentActivitySection({required this.data});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final perms = ref.watch(workspacePermissionsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -444,12 +686,12 @@ class _RecentActivitySection extends StatelessWidget {
           ...data.transactions.take(5).map((tx) => _TransactionItem(
             tx: tx,
             currency: data.currency,
-            onTap: () => showModalBottomSheet(
+            onTap: RbacHelper.canEditTransactions(perms) ? () => showModalBottomSheet(
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
               builder: (context) => TransactionModal(transaction: tx),
-            ),
+            ) : null,
           )),
       ],
     );
@@ -495,7 +737,13 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textMain, letterSpacing: -0.3)),
+        Expanded(
+          child: Text(title, 
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textMain, letterSpacing: -0.3),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         if (onAction != null && actionLabel.isNotEmpty)
           TextButton(
             onPressed: onAction,
@@ -539,6 +787,7 @@ class _TotalBalanceCard extends ConsumerWidget {
   final String currency;
   final double income;
   final double expense;
+  final bool showProjections;
 
   const _TotalBalanceCard({
     required this.balance,
@@ -546,6 +795,7 @@ class _TotalBalanceCard extends ConsumerWidget {
     required this.currency,
     required this.income,
     required this.expense,
+    required this.showProjections,
   });
 
   @override
@@ -566,7 +816,32 @@ class _TotalBalanceCard extends ConsumerWidget {
             if (!isWeb)
               _TimeRangeDropdown(
                 current: range,
-                onChanged: (val) => ref.read(timeRangeProvider.notifier).state = val,
+                onChanged: (val) async {
+                  if (val == TimeRange.custom) {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                      builder: (context, child) => Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: ColorScheme.dark(
+                            primary: AppColors.primaryColor,
+                            onPrimary: Colors.white,
+                            surface: AppColors.surface,
+                            onSurface: Colors.white,
+                          ),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      ref.read(customDateRangeProvider.notifier).state = picked;
+                      ref.read(timeRangeProvider.notifier).state = TimeRange.custom;
+                    }
+                  } else {
+                    ref.read(timeRangeProvider.notifier).state = val;
+                  }
+                },
               ),
           ],
         ),
@@ -577,7 +852,7 @@ class _TotalBalanceCard extends ConsumerWidget {
               style: TextStyle(color: Colors.white, fontSize: isWeb ? 52 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5, height: 1.05)),
         ),
 
-        if (diff.abs() > 0.01) ...[
+        if (showProjections && diff.abs() > 0.01) ...[
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -585,32 +860,33 @@ class _TotalBalanceCard extends ConsumerWidget {
               color: Colors.white.withOpacity(0.05),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIcons.calendarCheck(), color: AppColors.primaryColor, size: 14),
+                  const SizedBox(width: 8),
+                  Text(
                     '${context.l10n.estEndOfMonth}: ${Formatters.compactCurrency(projected, currencyCode: currency)}',
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.6),
                       fontSize: 11,
                       fontWeight: FontWeight.w600
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
-                  style: TextStyle(
-                    color: diff > 0 ? AppColors.success : AppColors.danger,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900
+                  const SizedBox(width: 6),
+                  Text(
+                    '(${diff > 0 ? '+' : ''}${Formatters.compactCurrency(diff)})',
+                    style: TextStyle(
+                      color: diff > 0 ? AppColors.success : AppColors.danger,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -681,6 +957,7 @@ class _TotalBalanceCard extends ConsumerWidget {
       case TimeRange.week: return context.l10n.weekly;
       case TimeRange.month: return context.l10n.monthly;
       case TimeRange.all: return context.l10n.total;
+      case TimeRange.custom: return 'Custom';
     }
   }
 }
@@ -719,6 +996,7 @@ class _TimeRangeDropdown extends StatelessWidget {
         _buildItem(TimeRange.week, context.l10n.weekly),
         _buildItem(TimeRange.month, context.l10n.monthly),
         _buildItem(TimeRange.all, context.l10n.allTime),
+        _buildItem(TimeRange.custom, 'Custom'),
       ],
     );
   }
@@ -726,7 +1004,8 @@ class _TimeRangeDropdown extends StatelessWidget {
   String _getLabel(BuildContext context, TimeRange range) {
     if (range == TimeRange.week) return context.l10n.weekly;
     if (range == TimeRange.month) return context.l10n.monthly;
-    return context.l10n.allTime;
+    if (range == TimeRange.all) return context.l10n.allTime;
+    return 'Custom';
   }
 
   PopupMenuItem<TimeRange> _buildItem(TimeRange value, String label) {

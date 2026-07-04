@@ -126,7 +126,7 @@ export function Budget() {
         <div className="budget-page">
             <div className="page-header">
                 <div>
-                    <p className="page-subtitle">Track your spending by category</p>
+                    <p className="page-subtitle">Spending by category</p>
                 </div>
                 {isEditor && (
                     <Button variant="primary" onClick={handleAdd}>

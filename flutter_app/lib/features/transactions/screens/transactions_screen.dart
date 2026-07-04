@@ -13,28 +13,25 @@ import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/transaction.dart';
-import '../models/category_type.dart';
 import '../widgets/transaction_modal.dart';
-import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../../core/utils/l10n_ext.dart';
 
-final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
+final transactionsLimitProvider = StateProvider<int>((ref) => 20);
 
+final transactionsProvider = StreamProvider.family<List<Transaction>, String>((ref, userId) {
   final firestore = ref.read(firestoreServiceProvider);
   final cache = ref.read(cacheServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final limit = ref.watch(transactionsLimitProvider);
 
-  return _transactionsWithCache(firestore, cache, activeWorkspaceId);
+  return _transactionsWithCache(firestore, cache, activeWorkspaceId, limit);
 });
 
-Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, CacheService cache, String workspaceId) async* {
+Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, CacheService cache, String workspaceId, int limit) async* {
   // Load from cache first for instant display
   final cachedJson = cache.getJson<List<dynamic>>('tx_$workspaceId');
   if (cachedJson != null && cachedJson.isNotEmpty) {
@@ -43,18 +40,20 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
       final id = map.remove('id') as String? ?? '';
       return Transaction.fromMap(map, id);
     }).toList();
+    // Sort in case cache isn't sorted
     txs.sort((a, b) => b.date.compareTo(a.date));
-    yield txs;
+    yield txs.take(limit).toList();
   }
 
-  // Then listen to Firestore for live data
+  // Then listen to Firestore for live data with limit
   await for (final snapshot in firestore.transactions
       .where('userId', isEqualTo: workspaceId)
+      .orderBy('date', descending: true)
+      .limit(limit)
       .snapshots()) {
     final txs = snapshot.docs
         .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
         .toList();
-    txs.sort((a, b) => b.date.compareTo(a.date));
 
     // Cache for next launch
     final cacheList = snapshot.docs.map((doc) => <String, dynamic>{
@@ -68,10 +67,6 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
 }
 
 final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return 'INR';
-
   final firestore = ref.read(firestoreServiceProvider);
   final doc = await firestore.userDoc(userId).get();
   if (doc.exists) {
@@ -93,23 +88,22 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   String _timeRangeFilter = 'all';
   DateTimeRange? _customDateRange;
   int _displayedPages = 1;
-  static const int _pageSize = 10;
+  static const int _pageSize = 20;
 
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
-    if (user == null) return const LoadingWidget();
+    if (user == null) return const SizedBox.shrink();
 
     final txAsync = ref.watch(transactionsProvider(user.uid));
+    final limit = ref.watch(transactionsLimitProvider);
     final currencyAsync = ref.watch(userCurrencyProvider(user.uid));
-    final categoriesAsync = ref.watch(categoryTypesProvider);
     final perms = ref.watch(workspacePermissionsProvider);
     final isWeb = MediaQuery.of(context).size.width > 900;
 
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
-      body: txAsync.when(
-        loading: () => const LoadingWidget(message: 'Loading your transactions...'),
+      body: txAsync.maybeWhen(
         error: (e, _) => Center(child: Text(ErrorHandler.userFriendlyError(e), style: const TextStyle(color: AppColors.danger))),
         data: (transactions) {
           var filtered = transactions;
@@ -155,6 +149,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
           final currency = currencyAsync.valueOrNull ?? 'INR';
 
+          // Build category list from actual transactions (only categories with data)
+          final usedCategories = transactions.map((t) => t.category).toSet().toList()..sort();
+
           // Grouping transactions by date
           final Map<String, List<Transaction>> groupedTransactions = {};
           final sortedDates = <String>[];
@@ -179,28 +176,32 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   Text(context.l10n.transactionsSubtitle,
                     style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 16),
-                  _buildFilterRow(categoriesAsync.valueOrNull ?? []),
+                  _buildFilterRow(usedCategories),
                   const SizedBox(height: 24),
                   Expanded(
                     child: filtered.isEmpty
                         ? EmptyState(message: context.l10n.noTransactionsFound)
                         : ListView.builder(
                             padding: const EdgeInsets.only(bottom: 100),
-                            itemCount: sortedDates.length > _pageSize * _displayedPages
-                                ? _pageSize * _displayedPages + 1
+                            itemCount: filtered.length >= limit
+                                ? sortedDates.length + 1
                                 : sortedDates.length,
                             itemBuilder: (context, dateIndex) {
-                              // Render "Load More" at the end if there are more pages
-                              if (dateIndex == _pageSize * _displayedPages &&
-                                  sortedDates.length > _pageSize * _displayedPages) {
+                              // Render "Load More" at the end if we hit the limit
+                              if (dateIndex == sortedDates.length) {
                                 return Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  padding: const EdgeInsets.symmetric(vertical: 24),
                                   child: Center(
-                                    child: TextButton.icon(
-                                      onPressed: () => setState(() => _displayedPages++),
-                                      icon: Icon(PhosphorIcons.caretDown(), size: 18, color: AppColors.primaryColor),
-                                      label: const Text('Load More',
-                                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                                    child: OutlinedButton.icon(
+                                      onPressed: () => ref.read(transactionsLimitProvider.notifier).state += 20,
+                                      icon: Icon(PhosphorIcons.caretDown(), size: 18),
+                                      label: const Text('Load Older Transactions',
+                                        style: TextStyle(fontWeight: FontWeight.bold)),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                        side: BorderSide(color: AppColors.primaryColor.withOpacity(0.5)),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                      ),
                                     ),
                                   ),
                                 );
@@ -234,6 +235,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ),
           );
         },
+        orElse: () => const SizedBox.shrink(),
       ),
     );
   }
@@ -247,9 +249,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     );
   }
 
-  Widget _buildFilterRow(List<CategoryType> categories) {
-    final uniqueCategories = categories.map((c) => c.name).toSet().toList();
-    uniqueCategories.sort();
+  Widget _buildFilterRow(List<String> categoryNames) {
     final l10n = context.l10n;
 
     return SingleChildScrollView(
@@ -266,7 +266,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               DropdownMenuItem(value: 'expense', child: Text(l10n.expensesFilter)),
               DropdownMenuItem(value: 'income', child: Text(l10n.income)),
             ],
-            onChanged: (val) => setState(() { _typeFilter = val!; _displayedPages = 1; }),
+            onChanged: (val) => setState(() { 
+              _typeFilter = val!; 
+              ref.read(transactionsLimitProvider.notifier).state = 20;
+            }),
           ),
           const SizedBox(width: 8),
 
@@ -276,9 +279,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             icon: PhosphorIcons.tag(),
             items: [
               DropdownMenuItem(value: 'all', child: Text(l10n.allCategories)),
-              ...uniqueCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))),
+              ...categoryNames.map((c) => DropdownMenuItem(value: c, child: Text(c))),
             ],
-            onChanged: (val) => setState(() { _categoryFilter = val!; _displayedPages = 1; }),
+            onChanged: (val) => setState(() { 
+              _categoryFilter = val!; 
+              ref.read(transactionsLimitProvider.notifier).state = 20;
+            }),
           ),
           const SizedBox(width: 8),
 
@@ -297,10 +303,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               if (val == 'custom') {
                 await _pickDateRange();
                 if (_customDateRange != null) {
-                  setState(() { _timeRangeFilter = 'custom'; _displayedPages = 1; });
+                  setState(() { 
+                    _timeRangeFilter = 'custom'; 
+                    ref.read(transactionsLimitProvider.notifier).state = 20;
+                  });
                 }
               } else {
-                setState(() { _timeRangeFilter = val!; _displayedPages = 1; });
+                setState(() { 
+                  _timeRangeFilter = val!; 
+                  ref.read(transactionsLimitProvider.notifier).state = 20;
+                });
               }
             },
           ),
