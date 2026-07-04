@@ -1,9 +1,14 @@
 const { onCall, HttpsError, onRequest } = require("firebase-functions/v2/https");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { defineSecret } = require("firebase-functions/params");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
+
+// Resend API key — stored securely as a Firebase secret (never in code or the app).
+// Set it with:  firebase functions:secrets:set RESEND_API_KEY
+const resendApiKey = defineSecret("RESEND_API_KEY");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -113,67 +118,123 @@ exports.razorpayWebhook = onRequest(async (req, res) => {
   res.status(200).send('ok');
 });
 
+/** Escape user-provided text before embedding it in the email HTML. */
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+/** Build the branded HTML invite email. Design lives in code (version-controlled). */
+function buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay, inviteLink }) {
+  const safeToName = escapeHtml(toName);
+  const safeInviter = escapeHtml(inviterName);
+  const safeWorkspace = escapeHtml(workspaceName);
+  const safeRole = escapeHtml(roleDisplay);
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:32px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
+        <tr><td style="background:#3B82F6;padding:28px 32px;text-align:center;">
+          <div style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-0.3px;">Advanced Money Tracker</div>
+        </td></tr>
+        <tr><td style="padding:36px 32px 8px;">
+          <div style="font-size:22px;font-weight:800;color:#0f172a;text-align:center;margin-bottom:8px;">You're invited! 🎉</div>
+          <p style="font-size:15px;line-height:1.6;color:#475569;text-align:center;margin:0 0 24px;">
+            Hi ${safeToName},<br>
+            <strong style="color:#0f172a;">${safeInviter}</strong> has invited you to join the workspace
+            <strong style="color:#0f172a;">&quot;${safeWorkspace}&quot;</strong> as
+            <strong style="color:#3B82F6;">${safeRole}</strong>.
+          </p>
+          <div style="text-align:center;margin:0 0 28px;">
+            <a href="${inviteLink}" style="display:inline-block;padding:14px 32px;background:#3B82F6;color:#ffffff;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px;">Accept Invitation</a>
+          </div>
+          <p style="font-size:12px;line-height:1.6;color:#94a3b8;text-align:center;margin:0;">
+            Or paste this link into your browser:<br>
+            <a href="${inviteLink}" style="color:#3B82F6;word-break:break-all;">${inviteLink}</a>
+          </p>
+        </td></tr>
+        <tr><td style="padding:20px 32px 32px;border-top:1px solid #eef2f6;">
+          <p style="font-size:11px;line-height:1.5;color:#b0b8c1;text-align:center;margin:0;">
+            If you weren't expecting this invitation, you can safely ignore this email.<br>
+            &copy; Advanced Money Tracker
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
 /**
- * Automatically send invitation email when a new invite document is created
+ * Automatically send invitation email via Resend when a new invite document
+ * is created. Sending is server-only — the Resend API key never touches the app.
  */
-exports.onInviteCreated = onDocumentCreated("workspace_invites/{inviteId}", async (event) => {
-  const snapshot = event.data;
-  if (!snapshot) return;
+exports.onInviteCreated = onDocumentCreated(
+  { document: "workspace_invites/{inviteId}", secrets: [resendApiKey] },
+  async (event) => {
+    const snapshot = event.data;
+    if (!snapshot) return;
 
-  const data = snapshot.data();
-  const inviteId = event.params.inviteId;
+    const data = snapshot.data();
+    const inviteId = event.params.inviteId;
 
-  // 1. Smart Name Extraction from Email
-  // e.g., "ram.kumar@gmail.com" -> "Ram Kumar"
-  const emailPrefix = data.email.split('@')[0];
-  const toName = emailPrefix
-    .split(/[\._]/) // Split by dot or underscore
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).replace(/[0-9]/g, '')) // Capitalize and remove numbers
-    .join(' ')
-    .trim() || "there";
+    // Smart name extraction  e.g. "ram.kumar@gmail.com" -> "Ram Kumar"
+    const emailPrefix = (data.email || '').split('@')[0];
+    const toName = emailPrefix
+      .split(/[\._]/)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1).replace(/[0-9]/g, ''))
+      .join(' ')
+      .trim() || "there";
 
-  const inviterName = data.invitedByName || "A team member";
-  const workspaceName = data.workspaceName || "Shared Workspace";
-  const inviteLink = `https://app.advancedmoneytracker.com/invite?id=${inviteId}`;
+    const inviterName = data.invitedByName || "A team member";
+    const workspaceName = data.workspaceName || "Shared Workspace";
+    const role = data.role || "member";
+    const roleDisplay = role.charAt(0).toUpperCase() + role.slice(1);
+    const inviteLink = `https://app.advancedmoneytracker.com/invite?id=${inviteId}`;
+    const subject = `${inviterName} invited you to join ${workspaceName}`;
 
-  const templateParams = {
-    to_email: data.email,
-    to_name: toName,
-    from_name: inviterName,
-    workspace_name: workspaceName,
-    role: data.role || "member",
-    invite_link: inviteLink,
-    invite_link_html: `<a href="${inviteLink}" style="display:inline-block;padding:12px 24px;background:#3B82F6;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">Accept Invitation</a>`,
-    subject: `${inviterName} invited you to join ${workspaceName}`
-  };
+    const html = buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay, inviteLink });
 
-  try {
-    // EmailJS API credentials (extracted from your .env)
-    const serviceId = 'service_l7av2ld';
-    const templateId = 'template_fgs0qbv';
-    const publicKey = 'X4rLpsRs2cxqfnAu-';
-
-    const response = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        service_id: serviceId,
-        template_id: templateId,
-        user_id: publicKey,
-        template_params: templateParams
-      })
-    });
-
-    if (response.ok) {
-      console.log(`[Invitation] Email sent successfully to ${data.email}`);
-    } else {
-      const errorText = await response.text();
-      console.error(`[Invitation] EmailJS error: ${response.status} - ${errorText}`);
+    const RESEND_API_KEY = resendApiKey.value();
+    if (!RESEND_API_KEY) {
+      console.error('[Invitation] RESEND_API_KEY is not set — cannot send email.');
+      return;
     }
-  } catch (error) {
-    console.error("[Invitation] Error sending email:", error);
+
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: 'Advanced Money Tracker <invites@advancedmoneytracker.com>',
+          to: [data.email],
+          reply_to: 'support@advancedmoneytracker.com',
+          subject,
+          html,
+        }),
+      });
+
+      if (response.ok) {
+        const result = await response.json().catch(() => ({}));
+        console.log(`[Invitation] Email sent to ${data.email} (Resend id: ${result.id || 'n/a'})`);
+        await snapshot.ref.update({ emailSent: true, emailProvider: 'resend' }).catch(() => {});
+      } else {
+        const errorText = await response.text();
+        console.error(`[Invitation] Resend error: ${response.status} - ${errorText}`);
+      }
+    } catch (error) {
+      console.error("[Invitation] Error sending email:", error);
+    }
   }
-});
+);
 
 /**
  * Intelligent Key Rotation + Auto-Initialization
