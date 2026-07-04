@@ -106,7 +106,7 @@ export function EmailVerification() {
                         <CheckCircle size={48} />
                     </div>
                     <h2 className="auth-title">Email Verified!</h2>
-                    <p className="verify-text">Your email has been verified successfully. Redirecting you to the app...</p>
+                    <p className="verify-text">Email verified! Redirecting to the app...</p>
                 </Card>
             </div>
         );
@@ -120,8 +120,8 @@ export function EmailVerification() {
                 </div>
                 <h2 className="auth-title">Verify Your Email</h2>
                 <p className="verify-text">
-                    We sent a verification email to <strong>{user?.email}</strong>.
-                    Please click the link in the email to activate your account.
+                    Verification email sent to <strong>{user?.email}</strong>.
+                    Click the link to activate your account.
                 </p>
 
                 {message && (

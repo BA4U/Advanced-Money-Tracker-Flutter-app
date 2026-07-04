@@ -10,7 +10,8 @@ import {
     where,
     onSnapshot,
     type Unsubscribe,
-    setDoc
+    setDoc,
+    arrayUnion,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { Transaction, Category, CategoryTypeConfig, CategoryTypeLabel, UserProfile, RecurringTransaction, Loan } from '../types';
@@ -32,6 +33,7 @@ export function getCurrencySymbol(currencyCode: string): string {
 
 export async function createUserProfile(userId: string, email: string, displayName?: string) {
     const userRef = doc(db, USERS_COLLECTION, userId);
+    const effectiveName = (displayName || email.split('@')[0] || 'User').charAt(0).toUpperCase() + (displayName || email.split('@')[0] || 'User').slice(1);
     const userProfile: UserProfile = {
         uid: userId,
         email,
@@ -47,6 +49,32 @@ export async function createUserProfile(userId: string, email: string, displayNa
         createdAt: Date.now()
     };
     await setDoc(userRef, userProfile);
+
+    // Eagerly create personal workspace so user never ends up without one
+    const wsRef = doc(db, 'workspaces', userId);
+    const wsDoc = await getDoc(wsRef);
+    if (!wsDoc.exists()) {
+        await setDoc(wsRef, {
+            name: 'Personal Workspace',
+            ownerId: userId,
+            members: {
+                [userId]: {
+                    userId,
+                    email,
+                    displayName: effectiveName,
+                    role: 'owner',
+                    joinedAt: Date.now(),
+                    status: 'accepted',
+                }
+            },
+            createdAt: Date.now(),
+        });
+        await setDoc(userRef, {
+            workspaces: arrayUnion(userId),
+            lastActiveWorkspace: userId,
+        }, { merge: true });
+    }
+
     return userProfile;
 }
 

@@ -12,6 +12,7 @@ const resendApiKey = defineSecret("RESEND_API_KEY");
 
 admin.initializeApp();
 const db = admin.firestore();
+const FieldValue = admin.firestore.FieldValue;
 
 /**
  * createRazorpayOrder — Called by Flutter BEFORE opening checkout.
@@ -173,6 +174,7 @@ function buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay,
 /**
  * Automatically send invitation email via Resend when a new invite document
  * is created. Sending is server-only — the Resend API key never touches the app.
+ * Also enforces a server-side daily invite quota for Premium inviters.
  */
 exports.onInviteCreated = onDocumentCreated(
   { document: "workspace_invites/{inviteId}", secrets: [resendApiKey] },
@@ -182,6 +184,46 @@ exports.onInviteCreated = onDocumentCreated(
 
     const data = snapshot.data();
     const inviteId = event.params.inviteId;
+
+    // Idempotency: skip if an email was already sent for this invite
+    if (data.emailSent === true) {
+      console.log(`[Invitation] Email already sent for ${data.email}, skipping.`);
+      return;
+    }
+
+    // Server-side daily invite limit (Premium: max 5/day, Pro: unlimited)
+    try {
+      const workspaceSnap = await db.collection('workspaces').doc(data.workspaceId).get();
+      const workspaceData = workspaceSnap.data() || {};
+      const inviterId = data.invitedBy;
+      if (inviterId) {
+        const inviterSnap = await db.collection('users').doc(inviterId).get();
+        const inviterTier = inviterSnap.data()?.tier || 'free';
+
+        if (inviterTier === 'premium') {
+          const today = new Date().toISOString().split('T')[0];
+          const storedDate = workspaceData.dailyInviteDate || '';
+          let dailyCount = workspaceData.dailyInviteCount || 0;
+
+          if (storedDate !== today) {
+            await db.collection('workspaces').doc(data.workspaceId).set({
+              dailyInviteCount: 1,
+              dailyInviteDate: today,
+            }, { merge: true });
+          } else if (dailyCount >= 5) {
+            console.log(`[Invitation] Daily invite limit exceeded for premium user ${inviterId} on workspace ${data.workspaceId}. Deleting invite ${inviteId}.`);
+            await snapshot.ref.delete();
+            return;
+          } else {
+            await db.collection('workspaces').doc(data.workspaceId).update({
+              dailyInviteCount: FieldValue.increment(1),
+            });
+          }
+        }
+      }
+    } catch (quotaErr) {
+      console.error('[Invitation] Quota check error (non-blocking):', quotaErr.message);
+    }
 
     // Smart name extraction  e.g. "ram.kumar@gmail.com" -> "Ram Kumar"
     const emailPrefix = (data.email || '').split('@')[0];
@@ -237,6 +279,46 @@ exports.onInviteCreated = onDocumentCreated(
 );
 
 /**
+ * Server-side AI quota enforcement.
+ * Reads user's tier and daily usage, rejects if limit exceeded,
+ * and atomically increments the counter on success.
+ */
+async function checkAiQuota(userId) {
+  const userRef = db.collection('users').doc(userId);
+  const userDoc = await userRef.get();
+  if (!userDoc.exists) {
+    throw new HttpsError("not-found", "User profile not found.");
+  }
+
+  const data = userDoc.data() || {};
+  const tier = data.tier || 'free';
+  const dailyLimit = data.aiDailyLimit ?? (tier === 'pro' ? 999 : tier === 'premium' ? 50 : 5);
+  const today = new Date().toISOString().split('T')[0];
+  const lastDate = data.lastAiUsageDate || '';
+  let currentUsage = data.aiUsageCount || 0;
+
+  if (lastDate !== today) currentUsage = 0;
+
+  // Pro users with a custom API key are exempt from server-side quota
+  if (tier === 'pro') {
+    const secureKey = data.geminiApiKey || '';
+    if (secureKey.trim()) return; // PRO with own key = unlimited
+  }
+
+  if (currentUsage >= dailyLimit) {
+    const planName = tier === 'pro' ? 'Pro' : tier === 'premium' ? 'Savvy' : 'Free';
+    throw new HttpsError("permission-denied",
+      `Daily AI limit reached (${dailyLimit}/${dailyLimit}). Upgrade to ${tier === 'free' ? 'Savvy or Pro' : 'Pro'} for higher limits.`);
+  }
+
+  // Atomically increment usage counter
+  await userRef.set({
+    aiUsageCount: FieldValue.increment(1),
+    lastAiUsageDate: today,
+  }, { merge: true });
+}
+
+/**
  * Intelligent Key Rotation + Auto-Initialization
  */
 async function callGeminiWithRotation(executeTask) {
@@ -282,6 +364,7 @@ async function callGeminiWithRotation(executeTask) {
 
 exports.getFinancialAdvice = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
   const { message, context, language, currencySymbol } = request.data;
   const lang = language === 'hi' ? 'Hindi' : 'English';
 
@@ -294,6 +377,7 @@ exports.getFinancialAdvice = onCall({ region: "us-central1" }, async (request) =
 
 exports.parseTransaction = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
   return await callGeminiWithRotation(async (model) => {
     const prompt = `Parse input: "${request.data.transcript}". JSON ONLY: {amount:number, category:string, type:string, note:string, date:string, isRecurring:boolean}`;
     const result = await model.generateContent(prompt);
@@ -304,6 +388,7 @@ exports.parseTransaction = onCall({ region: "us-central1" }, async (request) => 
 
 exports.scanReceipt = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
   return await callGeminiWithRotation(async (model) => {
     const prompt = `Scan receipt image. JSON ONLY: {amount:number, category:string, date:string, note:string}`;
     const result = await model.generateContent([prompt, request.data.image]);
@@ -453,3 +538,280 @@ async function sendFCMNotification(userId, notification) {
     console.error("[FCM] Error sending messages:", error);
   }
 }
+
+/**
+ * BROADCAST — Send a notification to every user of the app.
+ * 
+ * Uses TWO delivery mechanisms:
+ *   1. pending_push (Firestore) — reliable, works for all users even without FCM tokens.
+ *      The app listens to users/{uid}/pending_push and shows local notifications.
+ *   2. FCM (push notification) — for background delivery when app is closed.
+ *      Stale/invalid FCM tokens are cleaned up automatically.
+ */
+async function sendToAllUsers(title, body, data) {
+  const usersSnapshot = await db.collection('users').get();
+  let fcmSent = 0, fcmFailed = 0, fcmReached = 0, cleaned = 0;
+  let pushDelivered = 0;
+
+  for (const userDoc of usersSnapshot.docs) {
+    const userData = userDoc.data() || {};
+    const userId = userDoc.id;
+
+    // Method 1: Write to pending_push (Firestore-based, most reliable)
+    // The app's pending_push listener picks this up and shows a local notification.
+    try {
+      await userDoc.ref.collection('pending_push').add({
+        title,
+        body,
+        payload: JSON.stringify(data || { type: 'broadcast' }),
+        data: data || { type: 'broadcast' },
+        expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)), // 7 days
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      pushDelivered++;
+    } catch (err) {
+      console.error(`[Broadcast] pending_push error for user ${userId}:`, err.message);
+    }
+
+    // Method 2: FCM (push notification for background delivery)
+    const tokens = userData.fcmTokens || [];
+    if (tokens.length === 0) continue;
+    fcmReached++;
+
+    try {
+      const response = await admin.messaging().sendEachForMulticast({
+        notification: { title, body },
+        data: data || {},
+        tokens,
+      });
+
+      fcmSent += response.successCount;
+      fcmFailed += response.failureCount;
+
+      // Clean up invalid tokens
+      const invalidTokens = [];
+      for (let i = 0; i < (response.responses || []).length; i++) {
+        const resp = response.responses[i];
+        const errCode = resp.error?.code;
+        if (errCode === 'messaging/invalid-registration-token' ||
+            errCode === 'messaging/registration-token-not-registered' ||
+            errCode === 'messaging/unregistered') {
+          invalidTokens.push(tokens[i]);
+          cleaned++;
+        }
+      }
+
+      if (invalidTokens.length > 0) {
+        await userDoc.ref.update({
+          fcmTokens: admin.firestore.FieldValue.arrayRemove(...invalidTokens)
+        });
+        console.log(`[Broadcast] Cleaned ${invalidTokens.length} stale FCM tokens for user ${userId}`);
+      }
+    } catch (err) {
+      fcmFailed += tokens.length;
+      console.error(`[Broadcast] FCM error for user ${userId}:`, err.message);
+    }
+  }
+
+  return {
+    totalUsers: usersSnapshot.docs.length,
+    pushDelivered,
+    fcmReached,
+    fcmSent,
+    fcmFailed,
+    cleaned
+  };
+}
+
+/**
+ * Callable version — requires Firebase Auth.
+ * Call from Firebase CLI:
+ *   firebase functions:call sendBroadcast --data '{"title":"...","body":"..."}'
+ */
+exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { title, body, data } = request.data;
+  if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
+
+  const result = await sendToAllUsers(title, body, data);
+  console.log(`[Broadcast] Complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push sent, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+  return { success: true, ...result };
+});
+
+/**
+ * HTTP version — can be triggered via GET (query params) or POST (JSON body).
+ *   GET:  https://us-central1-advanced-money-tracker.cloudfunctions.net/sendBroadcastHttp?title=...&body=...
+ *   POST: curl -X POST -H "Content-Type: application/json" -d '{"title":"...","body":"..."}' <URL>
+ *
+ * Protect with a secret: firebase functions:config:set broadcast.secret="your-secret"
+ * Then add ?secret=your-secret or {"secret":"your-secret",...} to requests.
+ */
+exports.sendBroadcastHttp = onRequest(async (req, res) => {
+  const expectedSecret = process.env.BROADCAST_SECRET;
+  const providedSecret = req.query.secret || req.body?.secret;
+  if (expectedSecret && providedSecret !== expectedSecret) {
+    return res.status(403).send('Forbidden: invalid secret');
+  }
+
+  const title = req.body?.title || req.query.title || 'Update from Anush';
+  const body = req.body?.body || req.query.body || 'Thank you for using Advanced Money Tracker!';
+  const data = req.body?.data || (req.query.data ? JSON.parse(req.query.data) : { type: 'broadcast' });
+
+  const result = await sendToAllUsers(title, body, data);
+  res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+});
+
+// ─────────────────────────────────────────────
+// SLACK NOTIFICATIONS (Feedback, Errors, etc.)
+// ─────────────────────────────────────────────
+// Set up:
+//   1. Create a Slack workspace (free) at https://slack.com
+//   2. Go to https://api.slack.com/apps -> Create New App -> From scratch
+//   3. Enable "Incoming Webhooks" and create a webhook URL for your channel
+//   4. Deploy: firebase functions:config:set slack.webhook="https://hooks.slack.com/services/..."
+//   5. Deploy: firebase deploy --only functions
+// ─────────────────────────────────────────────
+
+async function sendSlackMessage(message) {
+  const webhookUrl = process.env.SLACK_WEBHOOK;
+  if (!webhookUrl) {
+    console.log('[Slack] No webhook URL configured — skipping notification');
+    return;
+  }
+  try {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+    });
+    if (!res.ok) {
+      console.error(`[Slack] Failed to send: ${res.status} ${await res.text()}`);
+    }
+  } catch (err) {
+    console.error('[Slack] Error sending notification:', err.message);
+  }
+}
+
+function formatTimestamp(ts) {
+  const d = ts?.toDate ? ts.toDate() : (ts ? new Date(ts) : new Date());
+  return d.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/**
+ * Notify on new user feedback
+ */
+exports.onFeedbackCreated = onDocumentCreated('user_feedback/{docId}', async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  // Resolve user info
+  let userInfo = 'Anonymous';
+  if (data.userId) {
+    try {
+      const userDoc = await db.collection('users').doc(data.userId).get();
+      if (userDoc.exists) {
+        const u = userDoc.data();
+        userInfo = u.displayName || u.email || u.username || data.userId;
+      }
+    } catch (_) {}
+  }
+
+  await sendSlackMessage({
+    text: `📝 *New Feedback Submitted*`,
+    attachments: [{
+      color: '#F59E0B',
+      fields: [
+        { title: 'From', value: userInfo, short: true },
+        { title: 'User ID', value: data.userId || 'N/A', short: true },
+        { title: 'Feedback', value: data.feedback || data.text || data.message || '(no text)', short: false },
+        { title: 'Submitted At', value: formatTimestamp(data.createdAt || data.timestamp), short: true },
+      ],
+      footer: 'Advanced Money Tracker',
+      ts: Math.floor(Date.now() / 1000),
+    }]
+  });
+});
+
+/**
+ * Notify on new error log
+ */
+exports.onErrorLogCreated = onDocumentCreated('error_logs/{docId}', async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  let userInfo = 'Anonymous';
+  if (data.userId) {
+    try {
+      const userDoc = await db.collection('users').doc(data.userId).get();
+      if (userDoc.exists) {
+        const u = userDoc.data();
+        userInfo = u.displayName || u.email || u.username || data.userId;
+      }
+    } catch (_) {}
+  }
+
+  const errorMsg = (data.message || data.error || data.errorMessage || '(no message)').substring(0, 500);
+  const stack = (data.stack || data.stackTrace || '').substring(0, 800);
+
+  await sendSlackMessage({
+    text: `🚨 *Error Reported*`,
+    attachments: [{
+      color: '#EF4444',
+      fields: [
+        { title: 'User', value: userInfo, short: true },
+        { title: 'User ID', value: data.userId || 'N/A', short: true },
+        { title: 'Error', value: `\`\`\`${errorMsg}\`\`\``, short: false },
+        ...(stack ? [{ title: 'Stack Trace (truncated)', value: `\`\`\`${stack}\`\`\``, short: false }] : []),
+        { title: 'Context', value: data.context || data.source || data.page || 'N/A', short: true },
+        { title: 'Platform', value: data.platform || data.app || 'N/A', short: true },
+        { title: 'Timestamp', value: formatTimestamp(data.createdAt || data.timestamp), short: true },
+      ],
+      footer: 'Advanced Money Tracker',
+      ts: Math.floor(Date.now() / 1000),
+    }]
+  });
+});
+
+/**
+ * Notify on new AI Coach feedback (thumbs up/down with optional comment)
+ */
+exports.onAIFeedbackCreated = onDocumentCreated('ai_feedback/{docId}', async (event) => {
+  const data = event.data?.data();
+  if (!data) return;
+
+  let userInfo = 'Anonymous';
+  if (data.userId) {
+    try {
+      const userDoc = await db.collection('users').doc(data.userId).get();
+      if (userDoc.exists) {
+        const u = userDoc.data();
+        userInfo = u.displayName || u.email || u.username || data.userId;
+      }
+    } catch (_) {}
+  }
+
+  const sentiment = data.positive === true ? '👍 Positive' : data.positive === false ? '👎 Negative' : '❓ Unknown';
+  const comment = data.feedbackText || data.comment || data.feedback || '';
+
+  await sendSlackMessage({
+    text: `🤖 *AI Coach Feedback*`,
+    attachments: [{
+      color: data.positive === true ? '#10B981' : '#EF4444',
+      fields: [
+        { title: 'User', value: userInfo, short: true },
+        { title: 'Sentiment', value: sentiment, short: true },
+        { title: 'Model', value: data.model || 'N/A', short: true },
+        { title: 'Language', value: data.language || 'N/A', short: true },
+        ...(comment ? [{ title: 'Comment', value: comment, short: false }] : []),
+        { title: 'Timestamp', value: formatTimestamp(data.createdAt || data.timestamp), short: true },
+      ],
+      footer: 'Advanced Money Tracker | AI Coach',
+      ts: Math.floor(Date.now() / 1000),
+    }]
+  });
+});
+
+
+
+

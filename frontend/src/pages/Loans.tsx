@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import {
     Plus,
     CreditCard,
@@ -17,6 +18,7 @@ import {
     Landmark,
     MoreVertical
 } from 'lucide-react';
+import { LoanSmartAdvice } from '../components/LoanSmartAdvice';
 import { Card } from '../components/Card';
 import { NoData } from '../components/NoData';
 import { useAuth } from '../hooks/useAuth';
@@ -27,6 +29,8 @@ import { subscribeToRecurringTransactions } from '../services/automation';
 import { getFinancialAdvice } from '../services/gemini';
 import { LoanModal } from '../components/LoanModal';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { useToast } from '../contexts/ToastContext';
+import { getPlanEntitlements } from '../utils/subscription';
 import ReactMarkdown from 'react-markdown';
 import type { Loan, UserProfile, Transaction, Goal, RecurringTransaction } from '../types';
 import './Loans.css';
@@ -53,6 +57,8 @@ export function Loans() {
     const { t } = useTranslation();
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
+    const { showToast } = useToast();
+    const navigate = useNavigate();
     const [loans, setLoans] = useState<Loan[]>([]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [loading, setLoading] = useState(true);
@@ -73,15 +79,35 @@ export function Loans() {
 
         const workspaceId = activeWorkspace?.id || user.uid;
 
+        const loaded = { loans: false, txns: false, recurring: false, goals: false };
+        const allLoaded = () => {
+            if (loaded.loans && loaded.txns && loaded.recurring && loaded.goals) {
+                setLoading(false);
+            }
+        };
+
         const unsubLoans = subscribeToLoans(workspaceId, (data) => {
             setLoans(data);
-            setLoading(false);
+            loaded.loans = true;
+            allLoaded();
         });
 
-        const unsubTxns = subscribeToTransactions(workspaceId, setTransactions);
-        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, setRecurring);
-        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile); // User specific
-        const unsubGoals = subscribeToGoals(workspaceId, setGoals);
+        const unsubTxns = subscribeToTransactions(workspaceId, (data) => {
+            setTransactions(data);
+            loaded.txns = true;
+            allLoaded();
+        });
+        const unsubRecurring = subscribeToRecurringTransactions(workspaceId, (data) => {
+            setRecurring(data);
+            loaded.recurring = true;
+            allLoaded();
+        });
+        const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
+        const unsubGoals = subscribeToGoals(workspaceId, (data) => {
+            setGoals(data);
+            loaded.goals = true;
+            allLoaded();
+        });
 
         return () => {
             unsubLoans();
@@ -139,6 +165,13 @@ export function Loans() {
 
     const handleAiAnalyze = async () => {
         if (!user) return;
+
+        const entitlements = getPlanEntitlements(userProfile);
+        if (!entitlements.canUseAiCoach) {
+            showToast('AI Loan Analysis requires Savvy or Pro Max plan. Upgrade to unlock.', 'warning');
+            return;
+        }
+
         setAiLoading(true);
         setAiResponse(null);
         setShowAiModal(true);
@@ -272,6 +305,42 @@ export function Loans() {
                                         <span>{loan.interestRate}%</span>
                                     </div>
                                 </div>
+                                <div className="late-payment-risk">
+                                    {(() => {
+                                        const lateFee = loan.emiAmount * 0.02;
+                                        const penaltyInterest = loan.remainingAmount * 0.02;
+                                        const totalImpact = lateFee + penaltyInterest;
+                                        const isPremium = userProfile?.tier === 'premium' || userProfile?.tier === 'pro';
+                                        return (
+                                            <div
+                                                className="late-payment-risk-card"
+                                                onClick={() => {
+                                                    if (isPremium) {
+                                                        const context = `I have a loan of ${currencySymbol}${loan.remainingAmount.toLocaleString()} with EMI of ${currencySymbol}${loan.emiAmount.toLocaleString()}. Missing a payment would cost ${currencySymbol}${totalImpact.toLocaleString()} extra.`;
+                                                        const question = 'Analyze my loan and suggest the fastest repayment strategy.';
+                                                        navigate(`/ai-coach?context=${encodeURIComponent(context)}&question=${encodeURIComponent(question)}`);
+                                                    } else {
+                                                        navigate('/subscription');
+                                                    }
+                                                }}
+                                            >
+                                                <div className="late-payment-header">
+                                                    <div className="late-payment-title">
+                                                        <Info size={12} className="danger-icon" />
+                                                        <span>{t('loans.latePaymentTitle', { defaultValue: 'If you miss this payment:' })}</span>
+                                                    </div>
+                                                    <span className="late-payment-impact">{currencySymbol}{totalImpact.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                                                </div>
+                                                <div className="late-payment-suggestion">
+                                                    {isPremium
+                                                        ? t('loans.latePaymentSuggestionPremium', { defaultValue: 'Tap to get AI repayment strategy' })
+                                                        : t('loans.latePaymentSuggestionFree', { defaultValue: 'Upgrade to unlock AI analysis' })}
+                                                    <MoreVertical size={12} className="late-payment-arrow" />
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+                                </div>
                                 <div className="loan-actions-menu">
                                     <button className="loan-action-btn" onClick={() => handleEdit(loan)} title="Edit Loan">
                                         <MoreVertical size={18} />
@@ -285,6 +354,23 @@ export function Loans() {
                     })}
                 </div>
             )}
+
+            <LoanSmartAdvice
+                loans={loans}
+                transactions={transactions}
+                goals={goals}
+                currencySymbol={currencySymbol}
+                userProfile={userProfile}
+                onNavigateToCoach={(question) => {
+                    const context = loans.length > 0
+                        ? `I have ${loans.length} loan(s) with remaining ${loans.reduce((s, l) => s + l.remainingAmount, 0)} and total EMI of ${loans.reduce((s, l) => s + l.emiAmount, 0)}/month.`
+                        : 'I want to learn about managing loans effectively.';
+                    const finalQuestion = question || (loans.length > 0
+                        ? 'Analyze my loans and suggest the fastest repayment strategy.'
+                        : 'How should I manage loans wisely?');
+                    navigate(`/ai-coach?context=${encodeURIComponent(context)}&question=${encodeURIComponent(finalQuestion)}`);
+                }}
+            />
 
             <LoanModal
                 isOpen={isLoanModalOpen}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../workspace/models/notification_model.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/invite_provider.dart';
 import 'package:intl/intl.dart';
@@ -134,6 +135,7 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
                       setState(() => _isProcessing = true);
                       try {
                         await ref.read(acceptInviteProvider)(invite: invite);
+                        ref.read(workspaceProvider.notifier).refresh();
                         if (!note.read && note.id != null) {
                           ref.read(markNotificationAsReadProvider)(note.id!);
                         }

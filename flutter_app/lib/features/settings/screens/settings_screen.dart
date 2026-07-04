@@ -23,6 +23,7 @@ import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../activity_logs/screens/activity_logs_screen.dart';
 import '../../transactions/models/category_type.dart';
 import '../../transactions/providers/category_provider.dart';
@@ -48,6 +49,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
   
   String _currency = 'INR';
   String _language = 'en';
+  int _monthlyCycleStart = 1;
+  bool _showProjections = false;
   bool _budgetAlerts = true;
   bool _smartAdvisor = false;
   double _monthlySavingsGoal = 0;
@@ -81,6 +84,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         _apiKeyController.text = apiKey;
         _currency = data['currency'] as String? ?? 'INR';
         _language = data['language'] as String? ?? 'en';
+        _monthlyCycleStart = data['monthlyCycleStart'] as int? ?? 1;
+        _showProjections = data['showProjections'] as bool? ?? false;
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
         _smartAdvisor = data['smartAdvisor'] as bool? ?? false;
         _monthlySavingsGoal = (data['monthlySavingsGoal'] as num?)?.toDouble() ?? 0;
@@ -229,6 +234,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
       await firestore.userDoc(user.uid).set({
         'currency': _currency,
         'language': _language,
+        'monthlyCycleStart': _monthlyCycleStart,
+        'showProjections': _showProjections,
         'budgetAlerts': _budgetAlerts,
         'smartAdvisor': _smartAdvisor,
         'monthlySavingsGoal': _monthlySavingsGoal,
@@ -271,7 +278,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Manage your profile, preferences, and workspace.',
+        title: const Text('Profile, preferences & workspace',
           style: TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -313,6 +320,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
               _PreferencesTab(
                 currency: _currency,
                 language: _language,
+                monthlyCycleStart: _monthlyCycleStart,
+                showProjections: _showProjections,
                 budgetAlerts: _budgetAlerts,
                 smartAdvisor: _smartAdvisor,
                 apiKeyController: _apiKeyController,
@@ -321,6 +330,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
                   setState(() => _language = v!);
                   ref.read(localeProvider.notifier).setLocale(v!);
                 },
+                onMonthlyCycleStartChanged: (v) => setState(() => _monthlyCycleStart = v!),
+                onShowProjectionsChanged: (v) => setState(() => _showProjections = v),
                 onBudgetAlertsChanged: (v) => setState(() => _budgetAlerts = v),
                 onSmartAdvisorChanged: (v) => setState(() => _smartAdvisor = v),
                 onSave: _saveAllSettings,
@@ -959,11 +970,15 @@ class _ProfileTab extends ConsumerWidget {
 class _PreferencesTab extends ConsumerWidget {
   final String currency;
   final String language;
+  final int monthlyCycleStart;
+  final bool showProjections;
   final bool budgetAlerts;
   final bool smartAdvisor;
   final TextEditingController apiKeyController;
   final ValueChanged<String?> onCurrencyChanged;
   final ValueChanged<String?> onLanguageChanged;
+  final ValueChanged<int?> onMonthlyCycleStartChanged;
+  final ValueChanged<bool> onShowProjectionsChanged;
   final ValueChanged<bool> onBudgetAlertsChanged;
   final ValueChanged<bool> onSmartAdvisorChanged;
   final VoidCallback onSave;
@@ -972,11 +987,15 @@ class _PreferencesTab extends ConsumerWidget {
   const _PreferencesTab({
     required this.currency,
     required this.language,
+    required this.monthlyCycleStart,
+    required this.showProjections,
     required this.budgetAlerts,
     required this.smartAdvisor,
     required this.apiKeyController,
     required this.onCurrencyChanged,
     required this.onLanguageChanged,
+    required this.onMonthlyCycleStartChanged,
+    required this.onShowProjectionsChanged,
     required this.onBudgetAlertsChanged,
     required this.onSmartAdvisorChanged,
     required this.onSave,
@@ -1025,6 +1044,17 @@ class _PreferencesTab extends ConsumerWidget {
                       child: Text(AppConstants.languageNames[l] ?? l),
                     )).toList(),
                     onChanged: onLanguageChanged,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildDropdown<int>(
+                    label: 'Monthly Cycle Start Day',
+                    value: monthlyCycleStart,
+                    icon: PhosphorIcons.calendar(),
+                    items: List.generate(28, (i) => i + 1).map((d) => DropdownMenuItem(
+                      value: d,
+                      child: Text('Day $d of the month'),
+                    )).toList(),
+                    onChanged: onMonthlyCycleStartChanged,
                   ),
                   const SizedBox(height: 24),
                   const Text('Voice & Accessibility', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.primaryColor)),
@@ -1096,6 +1126,15 @@ class _PreferencesTab extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 24),
+                  SwitchListTile(
+                    title: const Text('Show End-of-Month Projections', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Display estimated balance based on recurring items on dashboard', style: TextStyle(fontSize: 11)),
+                    value: showProjections,
+                    onChanged: onShowProjectionsChanged,
+                    activeColor: AppColors.primaryColor,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(height: 12),
                   SwitchListTile(
                     title: const Text('Smart Budget Alerts', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
                     subtitle: const Text('Receive notifications when nearing budget limits', style: TextStyle(fontSize: 12)),
@@ -1265,6 +1304,44 @@ class _WorkspaceTab extends ConsumerStatefulWidget {
 
 class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   final Set<String> _expandedWsIds = {};
+
+  ImageProvider? _imageProviderFor(String? url) {
+    if (url == null || url.isEmpty || url.contains(r'${')) return null;
+    try {
+      if (url.startsWith('data')) {
+        return MemoryImage(base64Decode(url.split(',').last));
+      }
+      return NetworkImage(url);
+    } catch (_) {
+      return null;
+    }
+  }
+  final Map<String, String?> _memberPhotoUrls = {};
+
+  Future<void> _loadMemberPhotos(String workspaceId) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    try {
+      final doc = await firestore.db
+          .collection(FirebaseConstants.workspacesCollection)
+          .doc(workspaceId)
+          .get();
+      final members = doc.data()?['members'] as Map<String, dynamic>?;
+      if (members == null) return;
+      for (final memberId in members.keys) {
+        if (_memberPhotoUrls.containsKey(memberId)) continue;
+        try {
+          final userDoc = await firestore.db
+              .collection(FirebaseConstants.usersCollection)
+              .doc(memberId)
+              .get();
+          _memberPhotoUrls[memberId] = userDoc.data()?['photoURL'] as String?;
+        } catch (_) {
+          _memberPhotoUrls[memberId] = null;
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
   
   final List<Map<String, dynamic>> _workspaceIcons = [
     {'name': 'buildings', 'icon': PhosphorIcons.buildings()},
@@ -1294,6 +1371,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         _expandedWsIds.remove(id);
       } else {
         _expandedWsIds.add(id);
+        _loadMemberPhotos(id);
       }
     });
   }
@@ -1386,7 +1464,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final isOwner = ws.ownerId == userId;
     final currentMember = userId != null ? ws.members[userId] : null;
     final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
-    final isAdmin = isOwner || userRole == 'admin';
+    final perms = ref.watch(workspacePermissionsProvider);
+    final canManage = RbacHelper.canManageMembers(perms);
     final isExpanded = _expandedWsIds.contains(ws.id);
     
     return GestureDetector(
@@ -1412,13 +1491,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       GestureDetector(
-                        onTap: isAdmin ? () => _showIconPicker(ws) : null,
+                        onTap: canManage ? () => _showIconPicker(ws) : null,
                         child: Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: AppColors.primaryColor.withOpacity(0.1), 
                             borderRadius: BorderRadius.circular(16),
-                            border: isAdmin ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
+                            border: canManage ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
                           ),
                           child: Icon(_getWorkspaceIcon(ws.icon, isOwner), color: AppColors.primaryColor, size: 24),
                         ),
@@ -1432,13 +1511,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                               children: [
                                 Flexible(
                                   child: GestureDetector(
-                                    onTap: isAdmin ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
+                                    onTap: canManage ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
                                     child: Text(ws.name,
                                       style: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -0.5),
                                       maxLines: 1, overflow: TextOverflow.ellipsis),
                                   ),
                                 ),
-                                if (isAdmin && !isOwner) ...[
+                                if (canManage && !isOwner) ...[
                                   const SizedBox(width: 4),
                                   GestureDetector(
                                     onTap: () => _showRenameWorkspaceModal(context, ref, ws),
@@ -1472,7 +1551,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      if (isAdmin)
+                      if (canManage)
                         Expanded(child: _buildInviteButton(ws, isFree)),
                       const SizedBox(width: 12),
                       IconButton(
@@ -1514,8 +1593,23 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, isAdmin, userId, userRole)).toList(),
-                    _buildPendingInvites(ws.id ?? '', isAdmin),
+                    ...ws.members.entries.map((entry) => _buildMemberRow(ws, entry.key, entry.value, canManage, userId, userRole)).toList(),
+                    _buildPendingInvites(ws.id ?? '', canManage),
+                    if (isOwner && !ws.isPersonal) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Divider(height: 1, thickness: 0.5),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _confirmDeleteWorkspace(ws),
+                          icon: Icon(PhosphorIcons.trash(), size: 14),
+                          label: const Text('Delete Workspace', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                          style: TextButton.styleFrom(foregroundColor: AppColors.danger.withOpacity(0.7), padding: EdgeInsets.zero),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1526,13 +1620,14 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
   }
 
-  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool currentIsAdmin, String? currentUserId, String currentUserRole) {
+  Widget _buildMemberRow(Workspace ws, String memberId, WorkspaceMember member, bool canManage, String? currentUserId, String currentUserRole) {
     final isTargetOwner = memberId == ws.ownerId;
     final isSelf = memberId == currentUserId;
-    final canManageThisMember = currentIsAdmin && !isTargetOwner && !isSelf &&
+    final canManageThisMember = canManage && !isTargetOwner && !isSelf &&
         !(currentUserRole == 'admin' && member.role == 'admin');
 
     String initials = member.displayName?.isNotEmpty == true ? member.displayName![0].toUpperCase() : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
+    final photoUrl = _memberPhotoUrls[memberId];
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1541,7 +1636,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           CircleAvatar(
             radius: 20,
             backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-            child: Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
+            backgroundImage: photoUrl != null ? _imageProviderFor(photoUrl) : null,
+            child: photoUrl != null ? null : Text(initials, style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 14)),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -1575,11 +1671,24 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
               color: AppColors.surface,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               offset: const Offset(0, 30),
-              onSelected: (value) {
+              onSelected: (value) async {
                 if (value == 'remove') {
                   _removeMember(context, ref, ws.id!, memberId, member.displayName ?? member.email);
                 } else if (member.role != value) {
-                  ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                  try {
+                    await ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Role updated to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                      );
+                    }
+                  }
                 }
               },
               itemBuilder: (context) => [
@@ -1621,8 +1730,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
   }
 
-  Widget _buildPendingInvites(String workspaceId, bool isAdmin) {
-    if (!isAdmin) return const SizedBox.shrink();
+  Widget _buildPendingInvites(String workspaceId, bool canManage) {
+    if (!canManage) return const SizedBox.shrink();
     final sentInvitesAsync = ref.watch(workspaceSentInvitesProvider(workspaceId));
 
     return sentInvitesAsync.when(
@@ -1646,19 +1755,42 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   Icon(PhosphorIcons.envelope(), color: AppColors.warning, size: 16),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        Text(invite.role.toUpperCase(), style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
-                      ],
-                    ),
+                    child: Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  IconButton(
-                    icon: Icon(PhosphorIcons.x(), size: 16, color: AppColors.danger),
-                    onPressed: invite.id != null ? () => ref.read(cancelInviteProvider)(inviteId: invite.id!) : null,
-                    constraints: const BoxConstraints(),
-                    padding: EdgeInsets.zero,
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String>(
+                    color: AppColors.surface,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    offset: const Offset(0, 30),
+                    onSelected: (value) async {
+                      if (invite.id == null) return;
+                      if (value == 'cancel') {
+                        _cancelInvite(context, invite.id!);
+                        return;
+                      }
+                      try {
+                        await ref.read(changeInviteRoleProvider)(inviteId: invite.id!, role: value);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Role changed to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                          );
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
+                      _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
+                      _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                      const PopupMenuDivider(),
+                      _buildPopupItem('cancel', 'Cancel Invitation', PhosphorIcons.trash(), isDanger: true),
+                    ],
+                    child: _buildRoleBadge(invite.role, isManageable: true),
                   ),
                 ],
               ),
@@ -1667,6 +1799,43 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         );
       },
     );
+  }
+
+  Future<void> _cancelInvite(BuildContext context, String inviteId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Cancel Invitation', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.textMain, fontSize: 18)),
+        content: const Text('The invitee will no longer be able to join. Continue?', style: TextStyle(color: AppColors.textMuted)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Go Back', style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Cancel Invite', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(cancelInviteProvider)(inviteId: inviteId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invitation cancelled'), backgroundColor: AppColors.success),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+        );
+      }
+    }
   }
 
   Widget _buildCreateWorkspaceButton(bool isFree, int count) {
@@ -1771,7 +1940,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+      try {
+        await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Workspace deleted'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -1920,14 +2102,18 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     }
   }
 
-  PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon) {
+  PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon, {bool isDanger = false}) {
     return PopupMenuItem(
       value: value,
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.textMuted),
+          Icon(icon, size: 18, color: isDanger ? AppColors.danger : AppColors.textMuted),
           const SizedBox(width: 12),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.textMain)),
+          Text(label, style: TextStyle(
+            fontWeight: FontWeight.w600, 
+            fontSize: 13, 
+            color: isDanger ? AppColors.danger : AppColors.textMain,
+          )),
         ],
       ),
     );
@@ -1954,7 +2140,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           autofocus: true,
           maxLength: 30,
           keyboardType: TextInputType.name,
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s]'))],
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s&#\-_.,!@()]'))], // Expanded symbols
           style: const TextStyle(color: AppColors.textMain),
           decoration: InputDecoration(
             labelText: 'Workspace Name',
@@ -1998,7 +2184,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).removeMember(workspaceId, userId);
+      try {
+        await ref.read(workspaceProvider.notifier).removeMember(workspaceId, userId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Member removed'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 
@@ -2022,7 +2221,20 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     );
 
     if (confirmed == true) {
-      await ref.read(workspaceProvider.notifier).leaveWorkspace(workspaceId);
+      try {
+        await ref.read(workspaceProvider.notifier).leaveWorkspace(workspaceId);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Left workspace'), backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      }
     }
   }
 }
@@ -2074,7 +2286,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
-                  'Spends',
+                  'Expense',
                   PhosphorIcons.trendDown(PhosphorIconsStyle.bold),
                   AppColors.expense,
                   'expense',
@@ -2159,7 +2371,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: MediaQuery.of(context).size.width > 900 ? 2 : 1,
-                  mainAxisExtent: 70,
+                  mainAxisExtent: 80,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 0,
                 ),
@@ -2362,6 +2574,30 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'budgetLimit': budgetLimit,
                       };
 
+                      // Backfill: best-effort — rename should succeed even if backfill fails
+                      if (category != null && category.name != nameController.text.trim()) {
+                        try {
+                          final oldTxnSnap = await FirebaseFirestore.instance
+                              .collection('transactions')
+                              .where('category', isEqualTo: category.name)
+                              .where('userId', isEqualTo: workspaceId)
+                              .limit(500)
+                              .get();
+                          if (oldTxnSnap.docs.isNotEmpty) {
+                            final batch = FirebaseFirestore.instance.batch();
+                            for (final doc in oldTxnSnap.docs) {
+                              batch.update(doc.reference, {
+                                'category': nameController.text.trim(),
+                                'categoryId': category.id,
+                              });
+                            }
+                            await batch.commit();
+                          }
+                        } catch (e) {
+                          debugPrint('Category backfill failed (non-fatal): $e');
+                        }
+                      }
+
                       try {
                         if (category == null) {
                           data['createdAt'] = DateTime.now().millisecondsSinceEpoch;
@@ -2397,7 +2633,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
   }
 }
 
-class _CategoryTile extends StatelessWidget {
+class _CategoryTile extends ConsumerWidget {
   final CategoryType cat;
   final VoidCallback onTap;
   const _CategoryTile({required this.cat, required this.onTap});
@@ -2422,7 +2658,7 @@ class _CategoryTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     Color itemColor;
     try {
       itemColor = Color(int.parse(cat.color.replaceAll('#', '0xFF')));
@@ -2466,7 +2702,7 @@ class _CategoryTile extends StatelessWidget {
                 ),
                 IconButton(
                   icon: Icon(PhosphorIcons.trash(), size: 18, color: AppColors.danger.withOpacity(0.5)),
-                  onPressed: () => _confirmDelete(context),
+                  onPressed: () => _confirmDelete(context, ref),
                   constraints: const BoxConstraints(),
                   padding: EdgeInsets.zero,
                 ),
@@ -2478,7 +2714,51 @@ class _CategoryTile extends StatelessWidget {
     );
   }
 
-  void _confirmDelete(BuildContext context) async {
+  void _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final now = DateTime.now();
+    final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
+
+    final user = ref.read(currentUserProvider);
+    final activeWorkspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+
+    if (activeWorkspaceId == null) return;
+
+    // Check if any current-month transactions use this category
+    // Single where() to avoid needing a composite index
+    List<Map<String, dynamic>> allTxnData;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('transactions')
+          .where('userId', isEqualTo: activeWorkspaceId)
+          .get();
+      allTxnData = snap.docs.map((d) => d.data()).toList();
+    } catch (_) {
+      allTxnData = [];
+    }
+
+    final hasCurrentMonthTxn = allTxnData.any((data) {
+      final date = data['date'] as int? ?? 0;
+      return date >= monthStart &&
+          ((data['categoryId'] as String?) == cat.id ||
+           (data['category'] as String?) == cat.name);
+    });
+
+    if (hasCurrentMonthTxn) {
+      if (!context.mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('Category In Use', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+          content: Text('"${cat.name}" is being used this month. Reassign or delete those transactions before removing this category.', style: const TextStyle(color: AppColors.textMuted)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

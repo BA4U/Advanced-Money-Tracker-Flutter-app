@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../../core/services/auth_service.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
 import '../providers/invite_provider.dart';
@@ -27,6 +28,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
   final _emailController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _loading = false;
+  bool _permissionsCustomized = false;
   String _role = 'editor';
   late WorkspacePermissionsV2 _customPerms;
 
@@ -38,21 +40,38 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
 
   Future<void> _sendInvite() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final targetEmail = _emailController.text.trim().toLowerCase();
+    final user = ref.read(currentUserProvider);
+
+    if (targetEmail == user?.email?.toLowerCase()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You cannot invite yourself to your own workspace.'),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
     setState(() => _loading = true);
 
     try {
       await ref.read(sendInviteV2Provider)(
         workspaceId: widget.workspaceId,
         workspaceName: widget.workspaceName,
-        targetEmail: _emailController.text.trim(),
+        targetEmail: targetEmail,
         role: _role,
         permissions: _customPerms,
       );
 
       if (mounted) {
+        final msg = _permissionsCustomized
+            ? 'Invitation sent with custom permissions!'
+            : 'Invitation sent successfully!';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Invitation sent with custom permissions!'),
+          SnackBar(
+            content: Text(msg),
             backgroundColor: AppColors.success,
           ),
         );
@@ -60,9 +79,12 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       }
     } catch (e) {
       if (mounted) {
+        final message = e is Exception
+            ? e.toString().replaceFirst('Exception: ', '')
+            : ErrorHandler.userFriendlyError(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(ErrorHandler.userFriendlyError(e)),
+            content: Text(message),
             backgroundColor: AppColors.danger,
           ),
         );
@@ -175,7 +197,10 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
               const SizedBox(height: 16),
               PermissionsEditor(
                 initialPermissions: _customPerms,
-                onChanged: (p) => _customPerms = p,
+                onChanged: (p) {
+                  _customPerms = p;
+                  _permissionsCustomized = true;
+                },
                 enabled: isPro,
               ),
               const SizedBox(height: 24),

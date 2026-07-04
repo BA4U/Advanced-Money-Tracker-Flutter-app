@@ -27,9 +27,11 @@ allprojects {
 
 rootProject.buildDir = '../build'
 subprojects {
-    project.buildDir = "${rootProject.buildDir}/${project.name}"
-}
-subprojects {
+    def rootDir = rootProject.projectDir.absolutePath
+    def projectDir = project.projectDir.absolutePath
+    if (projectDir.substring(0, 1) == rootDir.substring(0, 1)) {
+        project.buildDir = "${rootProject.buildDir}/${project.name}"
+    }
     project.evaluationDependsOn(':app')
 }
 

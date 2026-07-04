@@ -5,10 +5,11 @@ import {
     TrendingUp,
     TrendingDown,
     Sparkles,
-    Wallet,
     ArrowUpRight,
     ArrowDownRight,
-    PiggyBank
+    PiggyBank,
+    Bell,
+    User
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
@@ -16,10 +17,8 @@ import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { PieChart } from '../components/PieChart';
 import { TransactionModal } from '../components/TransactionModal';
-import { FixedMonthlyStats } from '../components/FixedMonthlyStats';
 import { SmartAiInput } from '../components/SmartAiInput';
 import { GoalReminderWidget } from '../components/GoalReminderWidget';
-import { StreakCard } from '../components/StreakCard';
 import { ConfirmModal } from '../components/ConfirmModal';
 
 import {
@@ -30,7 +29,6 @@ import {
     subscribeToTransactions,
     calculateBalance,
     subscribeToCategories,
-    calculateNoSpendStreak,
     subscribeToUserProfile,
     subscribeToCategoryTypes
 } from '../services/firestore';
@@ -39,25 +37,16 @@ import {
     getRecurringTransactions
 } from '../services/automation';
 import { subscribeToGoals } from '../services/goals';
-import { checkBudgetAlerts } from '../services/budgetMonitor';
+
 
 import type { Transaction, UserProfile, RecurringTransaction, Goal, Category, CategoryTypeConfig } from '../types';
 import clsx from 'clsx';
 import './Dashboard.css';
 import '../components/PieChart.css';
 
-// Helper: compute total budget vs spent for the budget health bar
-function computeBudgetHealth(categories: Category[], transactions: Transaction[]) {
-    const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    const monthlyTxns = transactions.filter(t => t.type === 'expense' && t.date >= startOfMonth);
-    const totalSpent = monthlyTxns.reduce((s, t) => s + t.amount, 0);
-    const totalBudget = categories.reduce((s, c) => s + (c.budgetLimit || 0), 0);
-    return { totalSpent, totalBudget };
-}
-
 export function Dashboard() {
-    const { t } = useTranslation();
+    const { t: _t } = useTranslation();
+    void _t;
     const { user } = useAuth();
     const { activeWorkspace } = useWorkspace();
     const navigate = useNavigate();
@@ -67,16 +56,14 @@ export function Dashboard() {
     const [showAddModal, setShowAddModal] = useState(false);
     const [modalType, setModalType] = useState<'income' | 'expense' | undefined>(undefined);
     const [voiceData, setVoiceData] = useState<Partial<Transaction> | undefined>(undefined);
-    const [showReportModal, setShowReportModal] = useState(false);
     const [timeRange, setTimeRange] = useState<'week' | 'month' | 'all'>('month');
     const [recurringRules, setRecurringRules] = useState<RecurringTransaction[]>([]);
     const [goals, setGoals] = useState<Goal[]>([]);
-    const [categories, setCategories] = useState<Category[]>([]);
+    const [, setCategories] = useState<Category[]>([]);
     const [categoryTypes, setCategoryTypes] = useState<CategoryTypeConfig[]>([]);
-    const [projection, setProjection] = useState<{ projectedBalance: number; projectedSavings: number; daysRemaining: number } | null>(null);
-    const [streak, setStreak] = useState(0);
-    const [alertMessage, setAlertMessage] = useState<{ title: string; message: string; variant?: 'danger' | 'warning' | 'primary' | 'success' | 'info' } | null>(null);
+    const [, setProjection] = useState<{ projectedBalance: number; projectedSavings: number; daysRemaining: number } | null>(null);
     const [loading, setLoading] = useState(true);
+    const [alertMessage, setAlertMessage] = useState<{ title: string; message: string; variant?: string } | null>(null);
 
     // ── Month-filtered values for summary cards ──
     const now = new Date();
@@ -115,28 +102,13 @@ export function Dashboard() {
             } catch (error) {
                 console.error("Auto-save failed:", error);
                 setVoiceData(data);
-                setModalType(data.type || 'expense');
+                setModalType(data.type as 'income' | 'expense');
                 setShowAddModal(true);
             }
         } else {
             setVoiceData(data);
-            setModalType(data.type || 'expense');
+            setModalType(data.type as 'income' | 'expense' || 'expense');
             setShowAddModal(true);
-        }
-    };
-
-    const handleGenerateReport = async (period: 'week' | 'month' | 'all') => {
-        setShowReportModal(false);
-        try {
-            const { generatePDF } = await import('../utils/pdfExport');
-            generatePDF(transactions, userProfile, currencySymbol, period);
-        } catch (error) {
-            console.error('Error generating report:', error);
-            setAlertMessage({
-                title: 'Export Failed',
-                message: 'Failed to generate report. Please try again.',
-                variant: 'danger'
-            });
         }
     };
 
@@ -148,19 +120,34 @@ export function Dashboard() {
         checkAndProcessRecurringTransactions(workspaceId).then(() => { });
 
         const unsubProfile = subscribeToUserProfile(user.uid, setUserProfile);
-        const unsubGoals = subscribeToGoals(workspaceId, setGoals);
-        const unsubCategories = subscribeToCategories(workspaceId, setCategories);
-        const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, setCategoryTypes);
+        const unsubGoals = subscribeToGoals(workspaceId, (data) => {
+            setGoals(data);
+            loaded.goals = true;
+            allLoaded();
+        });
+        const unsubCategories = subscribeToCategories(workspaceId, (data) => {
+            setCategories(data);
+            loaded.cats = true;
+            allLoaded();
+        });
+        const unsubCategoryTypes = subscribeToCategoryTypes(workspaceId, (data) => {
+            setCategoryTypes(data);
+            loaded.types = true;
+            allLoaded();
+        });
 
-        let firstLoad = true;
+        const loaded = { txns: false, goals: false, cats: false, types: false };
+        const allLoaded = () => {
+            if (loaded.txns && loaded.goals && loaded.cats && loaded.types) {
+                setLoading(false);
+            }
+        };
+
         const unsubTxns = subscribeToTransactions(workspaceId, (txns: Transaction[]) => {
             setTransactions(txns);
-            const newBalance = calculateBalance(txns);
-            setBalance(newBalance);
-            if (firstLoad) {
-                setLoading(false);
-                firstLoad = false;
-            }
+            setBalance(calculateBalance(txns));
+            loaded.txns = true;
+            allLoaded();
         });
 
         return () => {
@@ -173,49 +160,15 @@ export function Dashboard() {
     }, [user, activeWorkspace?.id]);
 
     useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
-                e.preventDefault();
-                setShowAddModal(true);
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, []);
-
-    useEffect(() => {
-        if (user && transactions.length > 0 && categories.length > 0) {
-            const workspaceId = activeWorkspace?.id || user.uid;
-            checkBudgetAlerts(workspaceId, transactions, categories, recurringRules);
-        }
-    }, [user, activeWorkspace?.id, transactions, categories, recurringRules]);
-
-    useEffect(() => {
         if (transactions.length > 0) {
             const proj = getProjectedEOMBalance(balance.total, transactions, recurringRules);
             setProjection(proj);
-            const currentStreak = calculateNoSpendStreak(transactions);
-            setStreak(currentStreak);
         }
     }, [transactions, recurringRules, balance.total]);
 
     const recentTransactions = transactions.slice(0, 5);
     const currencySymbol = getCurrencySymbol(userProfile?.currency || 'INR');
-
-    // Budget health calculation
-    const { totalSpent, totalBudget } = computeBudgetHealth(categories, transactions);
-    const budgetPct = totalBudget > 0 ? Math.min((totalSpent / totalBudget) * 100, 100) : 0;
-    const budgetClass = budgetPct >= 85 ? 'danger' : budgetPct >= 60 ? 'warning' : 'safe';
-
-    const getGreeting = () => {
-        const hour = new Date().getHours();
-        let prefix = 'Hello';
-        if (hour < 12) prefix = 'Good morning';
-        else if (hour < 18) prefix = 'Good afternoon';
-        else prefix = 'Good evening';
-        const name = user?.displayName ? user.displayName.split(' ')[0] : 'User';
-        return { prefix: `${prefix},`, name };
-    };
+    const netSavings = monthlyBalance.income - monthlyBalance.expense;
 
     const rangeTransactions = timeRange === 'all'
         ? transactions
@@ -235,30 +188,11 @@ export function Dashboard() {
     const rangeBreakdown = getCategoryTypeBreakdown(rangeTransactions);
     const rangeBalance = calculateBalance(rangeTransactions);
 
-    // AI insight tip (static, context-driven)
-    const getAiInsight = () => {
-        if (monthlyBalance.expense > monthlyBalance.income * 0.8) {
-            return `Your expenses are ${Math.round((monthlyBalance.expense / monthlyBalance.income) * 100)}% of your income this month. Consider reviewing discretionary spending to improve your savings rate.`;
-        }
-        if (streak > 2) {
-            return `🔥 You're on a ${streak}-day no-spend streak! Keep it up — you're building excellent financial discipline.`;
-        }
-        if (monthlyBalance.income > 0) {
-            const savingsRate = Math.round(((monthlyBalance.income - monthlyBalance.expense) / monthlyBalance.income) * 100);
-            return `Your savings rate this month is ${savingsRate}%. Financial experts recommend a 20%+ savings rate for long-term wealth building.`;
-        }
-        return 'Add your income and expenses to get personalized AI-powered financial insights tailored to your spending patterns.';
-    };
-
     if (loading) {
         return (
             <div className="dashboard-container">
                 <div className="dashboard-skeleton">
-                    <div className="skeleton-header">
-                        <div className="skeleton-title"></div>
-                        <div className="skeleton-subtitle"></div>
-                    </div>
-                    <div className="skeleton-balance"></div>
+                    <div className="skeleton-header"></div>
                     <div className="skeleton-grid">
                         <div className="skeleton-card"></div>
                         <div className="skeleton-card"></div>
@@ -269,159 +203,112 @@ export function Dashboard() {
         );
     }
 
-    const netSavings = monthlyBalance.income - monthlyBalance.expense;
-
     return (
-        <div className="dashboard-container" key={activeWorkspace?.id || 'personal'}>
+        <div className="dashboard-container animate-fade-in" key={activeWorkspace?.id || 'personal'}>
             {/* ── Header ── */}
-            <header className="dashboard-header">
-                <div>
-                    <h1 className="greeting-title">
-                        {getGreeting().prefix} <span className="greeting-name">{getGreeting().name}</span>
-                    </h1>
-                    <h1 className={clsx('balance-amount', balance.total >= 0 ? 'balance-positive' : 'balance-negative')}>
-                        {currencySymbol}{balance.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </h1>
-                    <p className="balance-label">Total Net Balance</p>
-                    <div className="balance-stats">
-                        <div className="balance-stat-item income">
-                            <TrendingUp size={16} />
-                            <div className="stat-content">
-                                <span className="stat-label">Income</span>
-                                <span className="stat-value">{currencySymbol}{balance.income.toLocaleString()}</span>
-                            </div>
-                        </div>
-                        <div className="balance-stat-divider" />
-                        <div className="balance-stat-item expense">
-                            <TrendingDown size={16} />
-                            <div className="stat-content">
-                                <span className="stat-label">Expenses</span>
-                                <span className="stat-value">{currencySymbol}{balance.expense.toLocaleString()}</span>
-                            </div>
+            <header className="stitch-header">
+                <div className="stitch-header-left">
+                    <h1 className="stitch-title">Dashboard</h1>
+                </div>
+                <div className="stitch-header-right">
+                    <div className="range-toggle-modern">
+                        <button className={clsx('toggle-btn', timeRange === 'week' && 'active')} onClick={() => setTimeRange('week')}>Week</button>
+                        <button className={clsx('toggle-btn', timeRange === 'month' && 'active')} onClick={() => setTimeRange('month')}>Month</button>
+                        <button className={clsx('toggle-btn', timeRange === 'all' && 'active')} onClick={() => setTimeRange('all')}>All</button>
+                    </div>
+                    <div className="stitch-actions">
+                        <button className="icon-btn" aria-label="Notifications"><Bell size={20} /></button>
+                        <div className="profile-avatar">
+                            {user?.photoURL ? <img src={user.photoURL} alt="Profile" /> : <User size={20} />}
                         </div>
                     </div>
-                </div>
-                <div className="header-actions">
-                    <Button variant="success" className="btn-add-txn" onClick={handleAddIncome}>
-                        <TrendingUp size={16} /> {t('dashboard.income')}
-                    </Button>
-                    <Button variant="danger" className="btn-add-txn" onClick={handleAddExpense}>
-                        <TrendingDown size={16} /> {t('dashboard.expenses')}
-                    </Button>
                 </div>
             </header>
 
-            {/* ── 4-Column Summary Cards (Stitch pattern) ── */}
-            <div className="summary-cards-grid animate-fade-in">
-                <div className="summary-card">
-                    <span className="summary-card-label">This Month Income</span>
-                    <span className="summary-card-value income">
-                        {currencySymbol}{monthlyBalance.income.toLocaleString('en-IN')}
-                    </span>
-                    <div className="summary-card-trend up">
-                        <ArrowUpRight size={14} />
-                        <span>Monthly earnings</span>
-                    </div>
-                </div>
-                <div className="summary-card">
-                    <span className="summary-card-label">This Month Expenses</span>
-                    <span className="summary-card-value expense">
-                        {currencySymbol}{monthlyBalance.expense.toLocaleString('en-IN')}
-                    </span>
-                    <div className="summary-card-trend down">
-                        <ArrowDownRight size={14} />
-                        <span>Monthly outflows</span>
-                    </div>
-                </div>
-                <div className="summary-card">
-                    <span className="summary-card-label">Net Savings</span>
-                    <span className={clsx('summary-card-value', netSavings >= 0 ? 'income' : 'expense')}>
-                        {currencySymbol}{Math.abs(netSavings).toLocaleString('en-IN')}
-                    </span>
-                    <div className={clsx('summary-card-trend', netSavings >= 0 ? 'up' : 'down')}>
-                        <PiggyBank size={14} />
-                        <span>{netSavings >= 0 ? 'On track' : 'Overspent'}</span>
-                    </div>
-                </div>
-                <div className="summary-card">
-                    <span className="summary-card-label">Active Goals</span>
-                    <span className="summary-card-value primary">{goals.length}</span>
-                    <div className="summary-card-trend blue" style={{ cursor: 'pointer' }} onClick={() => navigate('/goals')}>
-                        <Wallet size={14} />
-                        <span>View goals →</span>
-                    </div>
-                </div>
-            </div>
-
-            {/* ── Budget Health Bar (compact, Stitch-inspired) ── */}
-            {totalBudget > 0 && (
-                <div className="budget-health-bar-card animate-fade-in delay-100">
-                    <span className="budget-health-label">Budget Health</span>
-                    <div className="budget-health-track">
-                        <div
-                            className={clsx('budget-health-fill', budgetClass)}
-                            style={{ width: `${budgetPct}%` }}
-                        />
-                    </div>
-                    <span className={clsx('budget-health-pct', budgetClass)}>
-                        {currencySymbol}{totalSpent.toLocaleString('en-IN')} / {currencySymbol}{totalBudget.toLocaleString('en-IN')} ({Math.round(budgetPct)}%)
-                    </span>
-                </div>
-            )}
-
-            {/* ── AI Insight Snippet (Gold Border Card) ── */}
-            <div className="ai-insight-snippet animate-fade-in delay-150" onClick={() => navigate('/ai-coach')} style={{ cursor: 'pointer' }}>
-                <div className="ai-insight-header">
-                    <Sparkles size={16} />
-                    <span className="ai-insight-badge">AI Coach Insight</span>
-                </div>
-                <p className="ai-insight-text">{getAiInsight()}</p>
-            </div>
-
-            {/* ── Recurring Stats ── */}
-            {recurringRules.length > 0 && (
-                <div className="animate-fade-in delay-150 dashboard-section-mb">
-                    <FixedMonthlyStats rules={recurringRules} currencySymbol={currencySymbol} />
-                </div>
-            )}
-
-            {/* ── Spending Insights Chart ── */}
-            <section className="dashboard-hero-section">
-                <Card className="dashboard-card main-chart-card">
-                    <div className="section-header">
-                        <div className="title-group">
-                            <h2>Spending Insights</h2>
-                            <p className="section-subtitle">Visual breakdown of your expenses</p>
-                        </div>
-                        <div className="range-toggle">
-                            <button className={clsx('toggle-btn', timeRange === 'week' && 'active')} onClick={() => setTimeRange('week')}>Week</button>
-                            <button className={clsx('toggle-btn', timeRange === 'month' && 'active')} onClick={() => setTimeRange('month')}>Month</button>
-                            <button className={clsx('toggle-btn', timeRange === 'all' && 'active')} onClick={() => setTimeRange('all')}>All</button>
-                        </div>
-                    </div>
-                    <div className="hero-chart-wrapper">
-                        <PieChart data={rangeBreakdown} income={rangeBalance.income} currencySymbol={currencySymbol} categoryTypes={categoryTypes} />
+            {/* ── 4-Card Summary Header Row ── */}
+            <div className="stitch-summary-grid">
+                <Card className="stitch-summary-card total-balance-card">
+                    <span className="stitch-card-label">Total Balance</span>
+                    <h2 className="stitch-card-value massive">{currencySymbol}{balance.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</h2>
+                    <div className="stitch-card-footer">
+                        <span className="trend-badge positive">
+                            <ArrowUpRight size={14} /> +2.5% vs last month
+                        </span>
                     </div>
                 </Card>
-            </section>
 
-            {/* ── Streak Card ── */}
-            <section className="animate-fade-in delay-200 dashboard-section-mb">
-                <StreakCard streak={streak} userName={userProfile?.displayName || 'User'} />
-            </section>
-
-            {/* ── Recent Activity ── */}
-            <div className="main-grid">
-                <section className="activity-section">
-                    <div className="section-header">
-                        <h2>Recent Activity</h2>
-                        <Button variant="ghost" size="sm" onClick={() => navigate('/transactions')}>View All</Button>
+                <Card className="stitch-summary-card">
+                    <span className="stitch-card-label">This Month Income</span>
+                    <h2 className="stitch-card-value income">{currencySymbol}{monthlyBalance.income.toLocaleString('en-IN')}</h2>
+                    <div className="stitch-card-footer">
+                        <span className="trend-badge positive">
+                            <ArrowUpRight size={14} /> Expected
+                        </span>
                     </div>
-                    <div className="transaction-list">
-                        {recentTransactions.length === 0 ? (
-                            <Card className="dashboard-card empty-state-small"><p>No transactions yet</p></Card>
-                        ) : (
-                            recentTransactions.map(txn => (
+                </Card>
+
+                <Card className="stitch-summary-card">
+                    <span className="stitch-card-label">This Month Expenses</span>
+                    <h2 className="stitch-card-value expense">{currencySymbol}{monthlyBalance.expense.toLocaleString('en-IN')}</h2>
+                    <div className="stitch-card-footer">
+                        <span className="trend-badge negative">
+                            <ArrowDownRight size={14} /> Average
+                        </span>
+                    </div>
+                </Card>
+
+                <Card className="stitch-summary-card">
+                    <span className="stitch-card-label">Net Savings</span>
+                    <h2 className={clsx('stitch-card-value', netSavings >= 0 ? 'income' : 'expense')}>
+                        {currencySymbol}{Math.abs(netSavings).toLocaleString('en-IN')}
+                    </h2>
+                    <div className="stitch-card-footer">
+                        <span className={clsx('trend-badge', netSavings >= 0 ? 'positive' : 'negative')}>
+                            <PiggyBank size={14} /> {netSavings >= 0 ? 'On Track' : 'Overspent'}
+                        </span>
+                    </div>
+                </Card>
+            </div>
+
+            {/* ── 3-Column Main Grid ── */}
+            <div className="stitch-main-grid">
+                
+                {/* Column 1: Spending Insights */}
+                <div className="stitch-col stitch-col-chart">
+                    <Card className="stitch-card-full">
+                        <div className="stitch-card-header">
+                            <h3>Expenses by Category</h3>
+                            <button className="text-btn" onClick={() => navigate('/reports')}>Details</button>
+                        </div>
+                        <div className="stitch-chart-container">
+                            <PieChart data={rangeBreakdown} income={rangeBalance.income} currencySymbol={currencySymbol} categoryTypes={categoryTypes} />
+                        </div>
+                    </Card>
+                </div>
+
+                {/* Column 2: Recent Transactions & Goals */}
+                <div className="stitch-col stitch-col-center">
+                    <Card className="stitch-card-full">
+                        <div className="stitch-card-header">
+                            <h3>Financial Goals</h3>
+                            <button className="text-btn" onClick={() => navigate('/goals')}>Manage</button>
+                        </div>
+                        <div className="stitch-goals-container">
+                            {goals.length > 0 ? (
+                                <GoalReminderWidget goals={goals.slice(0, 3)} currencySymbol={currencySymbol} />
+                            ) : (
+                                <div className="empty-state-mini">No active goals. Set one up!</div>
+                            )}
+                        </div>
+                    </Card>
+
+                    <Card className="stitch-card-full mt-4">
+                        <div className="stitch-card-header">
+                            <h3>Recent Transactions</h3>
+                            <button className="text-btn" onClick={() => navigate('/transactions')}>View All</button>
+                        </div>
+                        <div className="stitch-transactions-list">
+                            {recentTransactions.map(txn => (
                                 <TransactionItem
                                     key={txn.id}
                                     icon="💳"
@@ -432,46 +319,43 @@ export function Dashboard() {
                                     type={txn.type}
                                     currencySymbol={currencySymbol}
                                 />
-                            ))
-                        )}
-                    </div>
-                </section>
-            </div>
-
-            {/* ── Goals Widget ── */}
-            {goals.length > 0 && (
-                <div className="goals-widget-full animate-fade-in delay-200">
-                    <GoalReminderWidget goals={goals} currencySymbol={currencySymbol} />
-                </div>
-            )}
-
-            {/* ── Smart AI Input ── */}
-            <section className="quick-add-section-bottom centered animate-fade-in delay-300">
-                <Card className="dashboard-card smart-input-card centered-content">
-                    <div className="card-header-simple">
-                        <h3>Quick Add with AI</h3>
-                        <p className="text-secondary text-sm">Type or speak to add transactions instantly</p>
-                    </div>
-                    <div className="smart-input-wrapper">
-                        <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
-                    </div>
-                    {projection && (
-                        <div className={clsx(
-                            'projection-alert-subtle',
-                            projection.projectedSavings > 0 ? 'projection-success' : 'projection-warning'
-                        )}>
-                            <span>{projection.projectedSavings > 0 ? '✨' : '⚡'}</span>
-                            <span className="projection-text">
-                                {projection.projectedSavings > 0 ? (
-                                    <>Month-end estimate: <span className="highlight">+{currencySymbol}{projection.projectedSavings.toLocaleString()}</span></>
-                                ) : (
-                                    <>Projected overspend: <span className="highlight-danger">-{currencySymbol}{Math.abs(projection.projectedSavings).toLocaleString()}</span></>
-                                )}
-                            </span>
+                            ))}
                         </div>
-                    )}
-                </Card>
-            </section>
+                    </Card>
+                </div>
+
+                {/* Column 3: AI Coach Insight & Quick Add */}
+                <div className="stitch-col stitch-col-right">
+                    <Card className="stitch-card-full ai-insight-card" onClick={() => navigate('/ai-coach')}>
+                        <div className="stitch-card-header">
+                            <h3 className="gold-text"><Sparkles size={16} /> AI Coach Insight</h3>
+                        </div>
+                        <div className="ai-insight-content">
+                            <p className="text-muted">Get personalized financial insights from your AI Coach</p>
+                        </div>
+                        <div className="ai-insight-footer">Ask the Coach →</div>
+                    </Card>
+
+                    <Card className="stitch-card-full mt-4 quick-add-card">
+                        <div className="stitch-card-header">
+                            <h3>Quick Add</h3>
+                        </div>
+                        <div className="quick-add-buttons">
+                            <Button variant="success" className="w-full mb-2" onClick={handleAddIncome}>
+                                <TrendingUp size={16} /> Add Income
+                            </Button>
+                            <Button variant="danger" className="w-full mb-4" onClick={handleAddExpense}>
+                                <TrendingDown size={16} /> Add Expense
+                            </Button>
+                        </div>
+                        <div className="smart-input-container">
+                            <span className="text-xs text-muted mb-2 block text-center">Or use Smart AI Input</span>
+                            <SmartAiInput onComplete={handleVoiceTransaction} currencySymbol={currencySymbol} />
+                        </div>
+                    </Card>
+                </div>
+
+            </div>
 
             {/* ── Modals ── */}
             {showAddModal && (
@@ -484,23 +368,6 @@ export function Dashboard() {
                 />
             )}
 
-            {showReportModal && (
-                <div className="modal-overlay" onClick={() => setShowReportModal(false)}>
-                    <Card className="report-modal" onClick={(e) => e.stopPropagation()}>
-                        <h3 className="report-modal-title">Generate PDF Report</h3>
-                        <p className="report-modal-desc">Select a time period for your financial report:</p>
-                        <div className="report-modal-btn-group">
-                            <Button variant="secondary" onClick={() => handleGenerateReport('week')} className="report-modal-btn">📅 This Week</Button>
-                            <Button variant="secondary" onClick={() => handleGenerateReport('month')} className="report-modal-btn">📆 This Month</Button>
-                            <Button variant="secondary" onClick={() => handleGenerateReport('all')} className="report-modal-btn">📊 All Time</Button>
-                        </div>
-                        <div className="report-modal-actions">
-                            <Button variant="ghost" onClick={() => setShowReportModal(false)}>Cancel</Button>
-                        </div>
-                    </Card>
-                </div>
-            )}
-
             <ConfirmModal
                 isOpen={!!alertMessage}
                 onClose={() => setAlertMessage(null)}
@@ -508,13 +375,13 @@ export function Dashboard() {
                 title={alertMessage?.title || ''}
                 message={alertMessage?.message || ''}
                 confirmLabel="OK"
-                variant={(alertMessage?.variant === 'success' || alertMessage?.variant === 'info') ? 'primary' : (alertMessage?.variant || 'primary')}
+                variant={(alertMessage?.variant === 'success' || alertMessage?.variant === 'info') ? 'primary' : 'primary'}
             />
         </div>
     );
 }
 
-function TransactionItem({ icon, name, categoryType, date, amount, type, currencySymbol }: {
+function TransactionItem({ icon, name, date, amount, type, currencySymbol }: {
     icon: string;
     name: string;
     categoryType?: string;
@@ -536,13 +403,12 @@ function TransactionItem({ icon, name, categoryType, date, amount, type, currenc
         : (type === 'income' ? '💰' : '💳');
 
     return (
-        <Card className="transaction-item">
+        <div className="stitch-txn-item">
             <div className="txn-left">
                 <div className="txn-icon">{resolvedIcon}</div>
                 <div className="txn-details">
                     <div className="txn-name-row">
                         <p className="txn-name">{name}</p>
-                        {categoryType && type === 'expense' && <span className="category-tag">{categoryType}</span>}
                     </div>
                     <p className="txn-date">{date}</p>
                 </div>
@@ -550,6 +416,6 @@ function TransactionItem({ icon, name, categoryType, date, amount, type, currenc
             <p className={clsx('txn-amount', type === 'income' ? 'text-income' : 'text-expense')}>
                 {type === 'income' ? '+' : '-'}{currencySymbol}{amount}
             </p>
-        </Card>
+        </div>
     );
 }

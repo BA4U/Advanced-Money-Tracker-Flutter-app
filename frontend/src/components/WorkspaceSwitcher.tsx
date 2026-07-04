@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { ChevronDown, Check, Building2, User, Users } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { updateDoc, doc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import './WorkspaceSwitcher.css';
 
 export function WorkspaceSwitcher() {
@@ -18,12 +20,9 @@ export function WorkspaceSwitcher() {
 
     if (loading) {
         return (
-            <div className="workspace-switcher workspace-toggle--skeleton">
-                <div className="workspace-toggle">
-                    <div className="workspace-skeleton-icon" />
-                    <div className="workspace-skeleton-text" />
-                    <ChevronDown size={14} className="workspace-chevron" />
-                </div>
+            <div className="workspace-switcher" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 12, background: 'var(--color-bg-elevated)' }}>
+                <img src="/logo.png" alt="AMT Logo" style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0 }} />
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text-muted)' }}>Loading workspace...</span>
             </div>
         );
     }
@@ -116,43 +115,51 @@ export function WorkspaceSwitcher() {
                     <div className="workspace-menu-header">Switch Workspace</div>
                     <div className="workspace-list-scroll">
                         {mergedWorkspaces.map(ws => {
-                            const isPendingInvitation = invitedWorkspaces.some(inv => inv.id === ws.id);
-                            const memberCount = getMemberCount(ws);
-                            const isPersonal = isPersonalWorkspace(ws);
-                            
-                            return (
-                                <button
-                                    key={ws.id}
-                                    className={`workspace-menu-item ${ws.id === activeWorkspace?.id ? 'active' : ''} ${isPendingInvitation ? 'pending' : ''}`}
-                                    onClick={() => {
-                                        if (isPendingInvitation) {
-                                            switchWorkspace(ws.id || '');
-                                        } else {
-                                            switchWorkspace(ws.id || '');
-                                        }
-                                        setIsOpen(false);
-                                    }}
-                                >
-                                    <div className="workspace-icon">
-                                        {isPersonal ? <User size={18} /> : <Building2 size={18} />}
-                                    </div>
-                                    <div className="workspace-info" title={ws.name}>
-                                        <span className="workspace-name">{getWorkspaceDisplayName(ws)}</span>
-                                        <div className="workspace-meta">
-                                            <span className="workspace-role">{getWorkspaceSubtext(ws)}</span>
-                                            <span className="workspace-members">
-                                                <Users size={12} />
-                                                {memberCount}
-                                            </span>
-                                        </div>
-                                        {isPendingInvitation && (
-                                            <span className="workspace-pending-badge">Invitation Pending</span>
-                                        )}
-                                    </div>
-                                    {ws.id === activeWorkspace?.id && <Check size={14} className="workspace-active-check" />}
-                                </button>
-                            );
-                        })}
+                             const isPendingInvitation = invitedWorkspaces.some(inv => inv.id === ws.id);
+                             const memberCount = getMemberCount(ws);
+                             const isPersonal = isPersonalWorkspace(ws);
+                             const isInvited = isPendingInvitation;
+                             
+                             return (
+                                 <button
+                                     key={ws.id}
+                                     className={`workspace-menu-item ${ws.id === activeWorkspace?.id ? 'active' : ''} ${isPendingInvitation ? 'pending' : ''}`}
+                                     onClick={async () => {
+                                         if (isInvited) {
+                                             try {
+                                                 // Accept the invitation first
+                                                 await acceptWorkspaceInvitation(ws.id || '');
+                                             } catch (error) {
+                                                 console.error('Failed to accept invitation:', error);
+                                                 return;
+                                             }
+                                         }
+                                         
+                                         // Then switch to the workspace
+                                         switchWorkspace(ws.id || '');
+                                         setIsOpen(false);
+                                     }}
+                                 >
+                                     <div className="workspace-icon">
+                                         {isPersonal ? <User size={18} /> : <Building2 size={18} />}
+                                     </div>
+                                     <div className="workspace-info" title={ws.name}>
+                                         <span className="workspace-name">{getWorkspaceDisplayName(ws)}</span>
+                                         <div className="workspace-meta">
+                                             <span className="workspace-role">{getWorkspaceSubtext(ws)}</span>
+                                             <span className="workspace-members">
+                                                 <Users size={12} />
+                                                 {memberCount}
+                                             </span>
+                                         </div>
+                                         {isPendingInvitation && (
+                                             <span className="workspace-pending-badge">Invitation Pending</span>
+                                         )}
+                                     </div>
+                                     {ws.id === activeWorkspace?.id && <Check size={14} className="workspace-active-check" />}
+                                 </button>
+                             );
+                         })}
                     </div>
                     
                     {/* Invitation Section */}
@@ -174,22 +181,43 @@ export function WorkspaceSwitcher() {
                                                 {getWorkspaceRoleLabel(invite)} · Invited by {invite.invitedByName || 'Owner'}
                                             </span>
                                         </div>
-                                        <button 
-                                            className="workspace-invitation-accept"
-                                            onClick={async (e) => {
-                                                e.stopPropagation();
-                                                try {
-                                                    // Accept the invitation
-                                                    await acceptWorkspaceInvitation(invite.id || '');
-                                                    // Close the dropdown
-                                                    setIsOpen(false);
-                                                } catch (error) {
-                                                    console.error('Failed to accept invitation:', error);
-                                                }
-                                            }}
-                                        >
-                                            Join
-                                        </button>
+                                        <div className="workspace-invitation-actions">
+                                            <button 
+                                                className="workspace-invitation-accept"
+                                                onClick={async (e) => {
+                                                    e.stopPropagation();
+                                                    try {
+                                                        // Accept the invitation
+                                                        await acceptWorkspaceInvitation(invite.id || '');
+                                                        // Close the dropdown
+                                                        setIsOpen(false);
+                                                    } catch (error) {
+                                                        console.error('Failed to accept invitation:', error);
+                                                    }
+                                                }}
+                                            >
+                                                Join
+                                            </button>
+                                            <button 
+                                                className="workspace-invitation-decline"
+                                                onClick={async (e) => {
+                                                    e.stopPropagation();
+                                                    try {
+                                                        // Decline the invitation - mark as declined in Firestore
+                                                        await updateDoc(doc(db, 'workspace_invites', invite.id || ''), {
+                                                            status: 'declined',
+                                                            declinedAt: Date.now()
+                                                        });
+                                                        // Refresh the workspace list to remove this invitation
+                                                        setIsOpen(false);
+                                                    } catch (error) {
+                                                        console.error('Failed to decline invitation:', error);
+                                                    }
+                                                }}
+                                            >
+                                                Decline
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                             </div>
@@ -201,8 +229,8 @@ export function WorkspaceSwitcher() {
                         <div className="workspace-help-title">How to join a workspace?</div>
                         <div className="workspace-help-text">
                             1. Ask the workspace owner to invite you by email<br/>
-                            2. Accept the invitation from your notifications (bell icon)<br/>
-                            3. Switch to the new workspace here
+                            2. Accept the invitation from your notifications (bell icon) or click "Join" above<br/>
+                            3. You'll receive an email confirmation when you join
                         </div>
                     </div>
                 </div>
