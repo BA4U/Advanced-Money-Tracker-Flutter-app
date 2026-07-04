@@ -2576,7 +2576,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'transactionType': type,
                         'color': colorHex,
                         'icon': selectedIcon,
-                        'userId': workspaceId,
+                        'workspaceId': workspaceId,
                         'updatedAt': DateTime.now().millisecondsSinceEpoch,
                         'budgetLimit': budgetLimit,
                       };
@@ -2587,7 +2587,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                           final oldTxnSnap = await FirebaseFirestore.instance
                               .collection('transactions')
                               .where('category', isEqualTo: category.name)
-                              .where('userId', isEqualTo: workspaceId)
+                              .where('workspaceId', isEqualTo: workspaceId)
                               .limit(500)
                               .get();
                           if (oldTxnSnap.docs.isNotEmpty) {
@@ -2736,10 +2736,10 @@ class _CategoryTile extends ConsumerWidget {
     try {
       final snap = await FirebaseFirestore.instance
           .collection('transactions')
-          .where('userId', isEqualTo: activeWorkspaceId)
+          .where('workspaceId', isEqualTo: activeWorkspaceId)
           .limit(100)
           .get();
-      allTxnData = snap.docs.map((d) => d.data() ?? <String, dynamic>{}).toList();
+      allTxnData = snap.docs.map((d) => d.data()).toList();
     } catch (_) {
       allTxnData = [];
     }

@@ -67,7 +67,7 @@ class Workspace {
       name: map['name'] as String? ?? '',
       ownerId: map['ownerId'] as String? ?? '',
       members: membersMap,
-      createdAt: map['createdAt'] as int? ?? 0,
+      createdAt: (map['createdAt'] as num?)?.toInt() ?? 0,
       invitedByName: map['invitedByName'] as String?,
       icon: map['icon'] as String?,
     );
@@ -121,7 +121,7 @@ class WorkspaceMember {
       invitedByName: map['invitedByName'] as String?,
       inviteId: map['inviteId'] as String?,
       role: map['role'] as String? ?? 'editor',
-      joinedAt: map['joinedAt'] as int? ?? 0,
+      joinedAt: (map['joinedAt'] as num?)?.toInt() ?? 0,
       status: map['status'] as String?,
       permissions: map['permissions'] != null
           ? WorkspacePermissions.fromMap(map['permissions'] as Map<String, dynamic>)
@@ -192,8 +192,8 @@ class WorkspaceInvite {
       invitedByName: map['invitedByName'] as String? ?? '',
       status: map['status'] as String? ?? 'pending',
       acceptedBy: map['acceptedBy'] as String?,
-      acceptedAt: map['acceptedAt'] as int?,
-      createdAt: map['createdAt'] as int? ?? 0,
+      acceptedAt: (map['acceptedAt'] as num?)?.toInt(),
+      createdAt: (map['createdAt'] as num?)?.toInt() ?? 0,
     );
   }
 

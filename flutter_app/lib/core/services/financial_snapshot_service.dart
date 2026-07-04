@@ -24,10 +24,10 @@ class FinancialSnapshotService {
   Future<String> build(String workspaceId, {int recentCount = 25}) async {
     try {
     final results = await Future.wait([
-      _fs.transactions.where('userId', isEqualTo: workspaceId).limit(500).get(),
+      _fs.transactions.where('workspaceId', isEqualTo: workspaceId).limit(500).get(),
       _fs.userGoals(workspaceId).limit(10).get(),
-      _fs.recurring.where('userId', isEqualTo: workspaceId).limit(20).get(),
-      _fs.loans.where('userId', isEqualTo: workspaceId).limit(10).get(),
+      _fs.userRecurring(workspaceId).limit(20).get(),
+      _fs.userLoans(workspaceId).limit(10).get(),
     ]);
     final txSnap = results[0];
     final goalsSnap = results[1];

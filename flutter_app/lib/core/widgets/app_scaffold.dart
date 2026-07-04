@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/constants/app_constants.dart';
@@ -404,7 +405,7 @@ class _OfflineBanner extends ConsumerWidget {
     final pendingCount = ref.watch(_pendingCountProvider).valueOrNull ?? 0;
     final isSyncing = ref.watch(_isSyncingProvider).valueOrNull ?? false;
 
-    if (!isOffline && pendingCount == 0 && !isSyncing) return const SizedBox.shrink();
+    final show = isOffline || pendingCount > 0 || isSyncing;
 
     final isWarning = isOffline || pendingCount > 0;
     final bgColor = isSyncing
@@ -417,6 +418,7 @@ class _OfflineBanner extends ConsumerWidget {
         : isWarning
             ? AppColors.warning
             : AppColors.success;
+
     Widget leading;
     if (isSyncing) {
       leading = SizedBox(
@@ -435,42 +437,80 @@ class _OfflineBanner extends ConsumerWidget {
     if (isSyncing) {
       message = 'Syncing $pendingCount change${pendingCount == 1 ? '' : 's'}...';
     } else if (isOffline && pendingCount > 0) {
-      message = '$pendingCount change${pendingCount == 1 ? '' : 's'} pending \u2014 auto-syncs when reconnected';
+      message = 'You are offline \u2014 $pendingCount transaction${pendingCount == 1 ? '' : 's'} will sync when reconnected';
     } else if (isOffline) {
-      message = "You're offline. Changes will sync when reconnected.";
+      message = "Your internet connectivity is turned off";
     } else {
       message = 'All changes synced';
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      color: bgColor,
-      child: Row(
-        children: [
-          leading,
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(message,
-              style: TextStyle(color: fgColor, fontSize: 12, fontWeight: FontWeight.w500),
-            ),
-          ),
-          if (pendingCount > 0 && !isSyncing)
-            GestureDetector(
-              onTap: () => ref.read(offlineSyncServiceProvider).forceSync(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: fgColor.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text('Sync Now',
-                  style: TextStyle(color: fgColor, fontSize: 11, fontWeight: FontWeight.w700),
+    return AnimatedCrossFade(
+      firstChild: const SizedBox(width: double.infinity, height: 0),
+      secondChild: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        color: isSyncing 
+            ? AppColors.primaryColor.withOpacity(0.12)
+            : isOffline 
+                ? AppColors.danger.withOpacity(0.15) 
+                : AppColors.success.withOpacity(0.12),
+        child: Row(
+          children: [
+            leading,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(message,
+                style: TextStyle(
+                  color: isSyncing 
+                      ? AppColors.primaryColor 
+                      : isOffline 
+                          ? AppColors.danger 
+                          : AppColors.success, 
+                  fontSize: 13, 
+                  fontWeight: FontWeight.bold
                 ),
               ),
             ),
-        ],
+            if (isOffline)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: InkWell(
+                  onTap: () {
+                    FirebaseFirestore.instance.enableNetwork();
+                    ref.invalidate(isOfflineProvider);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text('Retry',
+                      style: TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ),
+            if (pendingCount > 0 && !isSyncing && !isOffline)
+              GestureDetector(
+                onTap: () => ref.read(offlineSyncServiceProvider).forceSync(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: fgColor.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text('Sync Now',
+                    style: TextStyle(color: fgColor, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
+      crossFadeState: show ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+      duration: const Duration(milliseconds: 300),
+      sizeCurve: Curves.easeInOut,
     );
   }
 }

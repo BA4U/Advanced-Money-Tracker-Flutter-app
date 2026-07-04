@@ -1,6 +1,7 @@
 class Goal {
   final String? id;
-  final String userId;
+  final String userId; // Creator's UID
+  final String workspaceId; // Belonging Workspace ID
   final String name;
   final double targetAmount;
   final int targetDate;
@@ -12,6 +13,7 @@ class Goal {
   Goal({
     this.id,
     required this.userId,
+    required this.workspaceId,
     required this.name,
     required this.targetAmount,
     required this.targetDate,
@@ -25,6 +27,7 @@ class Goal {
     return Goal(
       id: docId,
       userId: map['userId'] as String? ?? '',
+      workspaceId: map['workspaceId'] as String? ?? map['userId'] as String? ?? '',
       name: map['name'] as String? ?? '',
       targetAmount: (map['targetAmount'] as num?)?.toDouble() ?? 0,
       targetDate: map['targetDate'] as int? ?? 0,
@@ -38,6 +41,7 @@ class Goal {
   Map<String, dynamic> toMap() {
     return {
       'userId': userId,
+      'workspaceId': workspaceId,
       'name': name,
       'targetAmount': targetAmount,
       'targetDate': targetDate,

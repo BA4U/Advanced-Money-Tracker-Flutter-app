@@ -8,6 +8,8 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/local_notification_service.dart';
 import '../../../core/services/budget_alert_service.dart';
+import '../../../core/services/connectivity_service.dart';
+import '../../../core/services/offline_sync_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../transactions/models/transaction.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -192,6 +194,13 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   }
 
   Future<void> _toggleListening() async {
+    final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
+
+    if (isOffline) {
+      _showOfflineVoiceWarning();
+      return;
+    }
+
     if (_isListening) {
       await _speech.stop();
       setState(() => _isListening = false);
@@ -216,6 +225,56 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         );
       }
     }
+  }
+
+  void _showOfflineVoiceWarning() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.fill), color: AppColors.warning, size: 32),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Internet Required',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w900, fontSize: 22),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Smart Voice input requires an internet connection for high-accuracy processing.\n\nDon\'t worry! You can still type your transaction manually and it will sync automatically when you\'re back online.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textMuted, fontSize: 15, fontWeight: FontWeight.w500, height: 1.5),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 0,
+              ),
+              child: const Text('I\'ll Type It Instead', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _processInput(String text) async {
@@ -253,7 +312,8 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       );
 
       final tx = Transaction(
-        userId: workspaceId,
+        userId: user.uid,
+        workspaceId: workspaceId,
         amount: (parsed['amount'] as num).toDouble(),
         category: matchedCat.name,
         categoryType: matchedCat.transactionType,
@@ -263,7 +323,14 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         icon: matchedCat.icon ?? _inferIcon(matchedCat.name),
       );
 
-      await ref.read(firestoreServiceProvider).addTransaction(tx, user.uid);
+      final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
+      final saveFuture = ref.read(firestoreServiceProvider).addTransaction(tx);
+      
+      if (isOffline) {
+        unawaited(ref.read(offlineSyncServiceProvider).markPending());
+      } else {
+        await saveFuture;
+      }
 
       ref.read(firestoreServiceProvider).recordLog(
         workspaceId: workspaceId,
@@ -300,6 +367,15 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
           _showConfirmation = true;
           _controller.clear();
         });
+        
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('🎉 Transaction of ${Formatters.compactCurrency(tx.amount)} added!'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+
         Future.delayed(const Duration(seconds: 4), () {
           if (mounted) setState(() => _showConfirmation = false);
         });
@@ -473,18 +549,23 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   Widget _buildConfirmationCard() {
     final tx = _lastSavedTx!;
     final isIncome = tx.type == 'income';
+    final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.success.withOpacity(0.1),
+        color: isOffline ? AppColors.warning.withOpacity(0.1) : AppColors.success.withOpacity(0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.success.withOpacity(0.3)),
+        border: Border.all(color: isOffline ? AppColors.warning.withOpacity(0.3) : AppColors.success.withOpacity(0.3)),
       ),
       child: Row(
         children: [
-          Icon(PhosphorIcons.checkCircle(), color: AppColors.success, size: 20),
+          Icon(
+            isOffline ? PhosphorIcons.cloudSlash() : PhosphorIcons.checkCircle(), 
+            color: isOffline ? AppColors.warning : AppColors.success, 
+            size: 20
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -492,7 +573,10 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
               children: [
                 Row(
                   children: [
-                    const Text('Saved!', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)),
+                    Text(
+                      isOffline ? 'Saved locally' : 'Saved!', 
+                      style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 13)
+                    ),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

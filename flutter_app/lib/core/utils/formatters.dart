@@ -67,4 +67,9 @@ class Formatters {
   static String percent(double value) {
     return '${value.toStringAsFixed(1)}%';
   }
+
+  static bool isIndexError(dynamic error) {
+    final msg = error.toString().toLowerCase();
+    return msg.contains('index') || msg.contains('composite');
+  }
 }

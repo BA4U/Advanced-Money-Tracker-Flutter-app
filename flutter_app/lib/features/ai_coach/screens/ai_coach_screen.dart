@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
+import '../../../core/services/connectivity_service.dart';
 
 class AICoachScreen extends ConsumerStatefulWidget {
   const AICoachScreen({super.key});
@@ -26,6 +27,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   final _messageController = TextEditingController();
   final _messages = <_ChatMessage>[];
   final _scrollController = ScrollController();
+  bool _showScrollToBottom = false;
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -51,6 +53,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   }
 
   void _scrollListener() {
+    // Show/hide scroll to bottom button
+    final isAtBottom = _scrollController.offset <= 100;
+    if (isAtBottom != !_showScrollToBottom) {
+      setState(() => _showScrollToBottom = !isAtBottom);
+    }
+
     // With reverse: true, the top of history is at maxScrollExtent
     if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200 && 
         _hasMore && !_loadingMore && !_loading) {
@@ -133,6 +141,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
     if (loadMore) {
       setState(() => _loadingMore = true);
     }
@@ -141,8 +151,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
     try {
       var query = FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
+          .collection('workspaces')
+          .doc(workspaceId)
           .collection('ai_chats')
           .where('timestamp', isGreaterThan: Timestamp.fromDate(cutoff))
           .orderBy('timestamp', descending: true)
@@ -217,9 +227,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   /// Saves a single message to Firestore and returns the document ID.
   Future<String?> _saveMessage(String userId, String role, String text) async {
     try {
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? userId;
       final docRef = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userId)
+          .collection('workspaces')
+          .doc(workspaceId)
           .collection('ai_chats')
           .add({
         'role': role,
@@ -235,9 +246,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
   void _cleanupOldMessages(String userId, DateTime cutoff) async {
     try {
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? userId;
       final old = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userId)
+          .collection('workspaces')
+          .doc(workspaceId)
           .collection('ai_chats')
           .where('timestamp', isLessThan: Timestamp.fromDate(cutoff))
           .limit(50)
@@ -318,6 +330,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   }
 
   void _listen() async {
+    final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
+    if (isOffline) {
+      _showOfflineVoiceWarning();
+      return;
+    }
+
     if (!_isListening) {
       bool available = await _speech.initialize(
         onStatus: (val) => debugPrint('onStatus: $val'),
@@ -344,6 +362,56 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
+  void _showOfflineVoiceWarning() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.fill), color: AppColors.warning, size: 32),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Internet Required',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w900, fontSize: 22),
+            ),
+          ],
+        ),
+        content: const Text(
+          'AI features and Voice input require an internet connection to process and give you smart insights.\n\nYou can still track your transactions in the main dashboard while offline!',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textMuted, fontSize: 15, fontWeight: FontWeight.w500, height: 1.5),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                elevation: 0,
+              ),
+              child: const Text('Got it', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Compact financial snapshot, shared with the daily insight feature.
   Future<String> _buildFinancialSnapshot() async {
     final user = ref.read(currentUserProvider);
@@ -359,6 +427,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
+
+    final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
+    if (isOffline) {
+      _showOfflineVoiceWarning(); // reusing the same logic/dialog for general offline AI block
+      return;
+    }
 
     final user = ref.read(currentUserProvider);
     if (user == null) return;
@@ -704,8 +778,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
   void _scrollToBottom() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (!mounted || !_scrollController.hasClients) return;
+      // With reverse: true, index 0 (latest) is at offset 0.0
       _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
+        0.0,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
       );
@@ -726,36 +801,50 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       body: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 1000),
-          child: Column(
+          child: Stack(
             children: [
-              Expanded(
-                child: _messages.isEmpty && !_loading
-                    ? _buildWelcomeState()
-                    : ListView.builder(
-                        controller: _scrollController,
-                        reverse: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        itemCount: _messages.length + (_loadingMore ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (index == _messages.length && _loadingMore) {
-                            return const Center(child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator(strokeWidth: 2)));
-                          }
-                          return _buildMessageBubble(_messages[index]);
-                        },
+              Column(
+                children: [
+                  Expanded(
+                    child: _messages.isEmpty && !_loading
+                        ? _buildWelcomeState()
+                        : ListView.builder(
+                            controller: _scrollController,
+                            reverse: true,
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                            itemCount: _messages.length + (_loadingMore ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index == _messages.length && _loadingMore) {
+                                return const Center(child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator(strokeWidth: 2)));
+                              }
+                              return _buildMessageBubble(_messages[index]);
+                            },
+                          ),
+                  ),
+                  _buildInputArea(isWeb),
+                  Padding(
+                    padding: EdgeInsets.only(bottom: isWeb ? 8 : 16, top: 4),
+                    child: Text(
+                      'AI can make mistakes, so double-check it',
+                      style: TextStyle(
+                        color: AppColors.textMuted.withOpacity(0.3),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w400,
                       ),
+                    ),
+                  ),
+                ],
               ),
-              _buildInputArea(isWeb),
-              Padding(
-                padding: EdgeInsets.only(bottom: isWeb ? 8 : 16, top: 4),
-                child: Text(
-                  'AI can make mistakes, so double-check it',
-                  style: TextStyle(
-                    color: AppColors.textMuted.withOpacity(0.3),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w400,
+              if (_showScrollToBottom)
+                Positioned(
+                  bottom: 90,
+                  right: 20,
+                  child: FloatingActionButton.small(
+                    onPressed: _scrollToBottom,
+                    backgroundColor: AppColors.primaryColor,
+                    child: Icon(PhosphorIcons.arrowDown(), color: Colors.white, size: 20),
                   ),
                 ),
-              ),
             ],
           ),
         ),

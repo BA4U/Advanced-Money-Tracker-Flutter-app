@@ -24,7 +24,9 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, user
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  return firestore.userGoals(activeWorkspaceId).snapshots().map((snapshot) {
+  final query = firestore.goals.where('workspaceId', isEqualTo: activeWorkspaceId);
+
+  return query.snapshots().map((snapshot) {
     final list = snapshot.docs
         .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
         .toList();

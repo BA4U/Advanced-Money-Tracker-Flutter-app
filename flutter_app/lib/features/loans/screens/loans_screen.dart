@@ -23,7 +23,9 @@ final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, user
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  return firestore.userLoans(activeWorkspaceId).snapshots().map((snapshot) {
+  final query = firestore.loans.where('workspaceId', isEqualTo: activeWorkspaceId);
+
+  return query.snapshots().map((snapshot) {
     return snapshot.docs
         .map((doc) => Loan.fromMap(doc.data() as Map<String, dynamic>, doc.id))
         .toList();

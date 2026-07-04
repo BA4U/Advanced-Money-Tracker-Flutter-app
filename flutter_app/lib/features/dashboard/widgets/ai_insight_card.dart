@@ -60,10 +60,10 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
     }
 
     // 2. Fallback to AI only for Premium users if no local tip exists
-    // (This is gated inside getDailyInsight as well)
     final lang = mounted ? Localizations.localeOf(context).languageCode : 'en';
     final aiInsight = await ref.read(geminiServiceProvider).getDailyInsight(
           user.uid,
+          workspaceId,
           () => ref.read(financialSnapshotServiceProvider).build(workspaceId),
           languageCode: lang,
         );
