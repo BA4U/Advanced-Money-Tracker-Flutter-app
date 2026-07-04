@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
-import '../../../core/services/auth_service.dart';
+import '../../../core/utils/error_handler.dart';
 import '../../workspace/models/notification_model.dart';
+import '../../workspace/providers/workspace_provider.dart';
 import '../providers/notification_provider.dart';
+import '../providers/invite_provider.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -15,7 +17,7 @@ class NotificationPanel extends ConsumerWidget {
     final notificationsAsync = ref.watch(notificationsStreamProvider);
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
-    
+
     final panelWidth = screenWidth > 400 ? 360.0 : screenWidth - 32.0;
     final panelMaxHeight = screenHeight * 0.6;
 
@@ -147,18 +149,27 @@ class NotificationPanel extends ConsumerWidget {
   }
 }
 
-class _NotificationTile extends ConsumerWidget {
+class _NotificationTile extends ConsumerStatefulWidget {
   final AppNotification note;
 
   const _NotificationTile({required this.note});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_NotificationTile> createState() => _NotificationTileState();
+}
+
+class _NotificationTileState extends ConsumerState<_NotificationTile> {
+  bool _isProcessing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = widget.note;
     final timeStr = _formatTime(note.createdAt);
+    final isInvite = note.type == 'workspace_invite' && note.inviteId != null;
 
     return InkWell(
       onTap: () {
-        if (!note.read) {
+        if (!note.read && note.id != null) {
           ref.read(markNotificationAsReadProvider)(note.id!);
         }
       },
@@ -209,12 +220,115 @@ class _NotificationTile extends ConsumerWidget {
                       color: AppColors.textMuted,
                     ),
                   ),
+                  if (isInvite) _buildInviteActions(note),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildInviteActions(AppNotification note) {
+    final pendingInvitesAsync = ref.watch(userPendingInvitesProvider);
+    return pendingInvitesAsync.when(
+      data: (invites) {
+        final matching = invites.where((i) => i.id == note.inviteId);
+        final invite = matching.isEmpty ? null : matching.first;
+        if (invite == null) {
+          return const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'This invitation is no longer active.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontStyle: FontStyle.italic),
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: _isProcessing
+                      ? null
+                      : () async {
+                          setState(() => _isProcessing = true);
+                          try {
+                            await ref.read(acceptInviteProvider)(invite: invite);
+                            ref.read(workspaceProvider.notifier).refresh();
+                            if (!note.read && note.id != null) {
+                              ref.read(markNotificationAsReadProvider)(note.id!);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Joined workspace!'), backgroundColor: AppColors.success),
+                              );
+                            }
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                              );
+                            }
+                          } finally {
+                            if (mounted) setState(() => _isProcessing = false);
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    minimumSize: const Size(0, 34),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: _isProcessing
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                      : const Text('Join', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _isProcessing
+                      ? null
+                      : () async {
+                          setState(() => _isProcessing = true);
+                          try {
+                            await ref.read(declineInviteProvider)(invite: invite);
+                            if (!note.read && note.id != null) {
+                              ref.read(markNotificationAsReadProvider)(note.id!);
+                            }
+                          } catch (e) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                              );
+                            }
+                          } finally {
+                            if (mounted) setState(() => _isProcessing = false);
+                          }
+                        },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.textMain,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    minimumSize: const Size(0, 34),
+                    side: BorderSide(color: AppColors.border.withOpacity(0.5)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const Text('Decline', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+      loading: () => const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+      error: (_, __) => const SizedBox.shrink(),
     );
   }
 
