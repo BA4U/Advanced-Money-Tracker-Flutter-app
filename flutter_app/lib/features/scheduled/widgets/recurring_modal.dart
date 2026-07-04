@@ -89,7 +89,8 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
 
     final recurring = RecurringTransaction(
       id: widget.item?.id,
-      userId: workspaceId,
+      userId: user.uid,
+      workspaceId: workspaceId,
       amount: double.parse(_amountController.text),
       category: _category,
       description: _descController.text,

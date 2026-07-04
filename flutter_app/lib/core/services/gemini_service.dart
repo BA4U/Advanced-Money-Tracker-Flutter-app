@@ -341,10 +341,12 @@ User App Language: {language}
 
 Guidelines:
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
- 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
+2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
 5. Be encouraging but professionally accurate. Keep answers concise.
+6. Collaborative & Supportive Approach: Act as a partner. If the user wants an expensive item (e.g., MacBook Pro, iPhone) that conflicts with their budget or goals, suggest alternatives (e.g., MacBook Air, older models) or "Smart Buying" options (refurbished, secondhand, upcoming sales). 
+7. Proactive Search: Offer to help them find deals by asking: "Would you like me to search for [alternative] or look for discounted/secondhand options to help you reach this goal faster?" (Simulate this collaborative dialogue).
 ${config.extraCoachInstructions}
 
 Format responses using clean Markdown.
@@ -512,6 +514,7 @@ Format responses using clean Markdown.
         1. Goal Prioritization: Can they afford their goals by the target date?
         2. Funding Strategy: Recommend using savings, emergency funds, or a loan based on their income habit.
         3. Smart Deals: If they have a high-value goal (e.g., MacBook, iPhone), suggest a simulated deal/price drop trend.
+        4. Collaborative Alternatives: If a goal is currently out of reach, suggest more affordable alternatives (e.g., MacBook Air instead of Pro) or offer to "search" for secondhand/refurbished deals to help them stay on track.
         
         Format as Markdown with professional emojis. Keep it elite and concise.
         ''';
@@ -562,10 +565,12 @@ User App Language: {language}
 
 Guidelines:
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
- 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
+2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
 5. Be encouraging but professionally accurate. Keep answers concise.
+6. Collaborative & Supportive Approach: Act as a partner. If the user wants an expensive item (e.g., MacBook Pro, iPhone) that conflicts with their budget or goals, suggest alternatives (e.g., MacBook Air, older models) or "Smart Buying" options (refurbished, secondhand, upcoming sales). 
+7. Proactive Search: Offer to help them find deals by asking: "Would you like me to search for [alternative] or look for discounted/secondhand options to help you reach this goal faster?" (Simulate this collaborative dialogue).
 ${config.extraCoachInstructions}
 
 Format responses using clean Markdown.
@@ -729,15 +734,13 @@ Return ONLY valid JSON:
     }
   }
 
-  /// Generates ONE personalized recommendation per user per day.
+  /// Generates ONE personalized recommendation per user per workspace per day.
   ///
-  /// The model walks a priority ladder (urgent risks -> goal pace -> spending
-  /// anomalies vs the user's own history -> savings habits -> positive
-  /// reinforcement) and returns the single highest-impact suggestion.
-  /// Cached in the user document so it costs at most one AI call per day
+  /// Cached in the workspace document so it costs at most one AI call per day
   /// and does NOT consume the user's chat quota.
   Future<Map<String, dynamic>?> getDailyInsight(
     String userId,
+    String workspaceId,
     Future<String> Function() snapshotBuilder, {
     String languageCode = 'en',
   }) async {
@@ -750,14 +753,14 @@ Return ONLY valid JSON:
       final tier = userData['tier'] ?? 'free';
       
       // RESTRICTION: AI insights are for Premium/Pro only. 
-      // Free users get local rule-based tips only.
       if (tier == 'free') return null;
 
+      final wsDoc = await _db.collection('workspaces').doc(workspaceId).get();
+      final wsData = wsDoc.data() ?? {};
+
       final today = DateTime.now().toIso8601String().split('T')[0];
-      final cached = userData['aiInsight'] as Map<String, dynamic>?;
+      final cached = wsData['aiInsight'] as Map<String, dynamic>?;
       
-      // Frequency Check: Even for premium, we only regenerate if the old one is stale.
-      // We'll keep it daily for now but strictly cached.
       if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
         return cached;
       }
@@ -817,7 +820,7 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         'date': today,
         'lang': languageCode,
       };
-      await _db.collection('users').doc(userId).update({'aiInsight': insight});
+      await _db.collection('workspaces').doc(workspaceId).update({'aiInsight': insight});
       return insight;
     } catch (_) {
       // No insight today (no keys, offline, etc.) — the card simply hides.

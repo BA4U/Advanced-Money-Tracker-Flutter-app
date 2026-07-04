@@ -1,6 +1,7 @@
 class Loan {
   final String? id;
-  final String userId;
+  final String userId; // Creator's UID
+  final String workspaceId; // Belonging Workspace ID
   final String name;
   final String category;
   final double totalAmount;
@@ -17,6 +18,7 @@ class Loan {
   Loan({
     this.id,
     required this.userId,
+    required this.workspaceId,
     required this.name,
     this.category = 'Personal',
     required this.totalAmount,
@@ -35,6 +37,7 @@ class Loan {
     return Loan(
       id: docId,
       userId: map['userId'] as String? ?? '',
+      workspaceId: map['workspaceId'] as String? ?? map['userId'] as String? ?? '',
       name: map['name'] as String? ?? '',
       category: map['category'] as String? ?? 'Personal',
       totalAmount: (map['totalAmount'] as num?)?.toDouble() ?? 0,
@@ -53,6 +56,7 @@ class Loan {
   Map<String, dynamic> toMap() {
     return {
       'userId': userId,
+      'workspaceId': workspaceId,
       'name': name,
       'category': category,
       'totalAmount': totalAmount,

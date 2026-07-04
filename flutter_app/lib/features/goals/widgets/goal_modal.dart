@@ -85,7 +85,8 @@ class _GoalModalState extends ConsumerState<GoalModal> {
 
     final goal = Goal(
       id: widget.goal?.id,
-      userId: workspaceId,
+      userId: user.uid,
+      workspaceId: workspaceId,
       name: _nameController.text.trim(),
       targetAmount: double.parse(_targetAmountController.text),
       currentSaved: double.parse(_currentSavedController.text),

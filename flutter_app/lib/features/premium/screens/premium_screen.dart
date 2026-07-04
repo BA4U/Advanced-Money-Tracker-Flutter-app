@@ -19,7 +19,7 @@ class SubscriptionScreen extends ConsumerStatefulWidget {
 class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   late PaymentService _paymentService;
   bool _isVerifying = false;
-  bool _isYearly = true;
+  bool _isYearly = false;
 
   @override
   void initState() {

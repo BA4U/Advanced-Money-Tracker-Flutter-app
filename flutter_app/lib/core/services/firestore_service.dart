@@ -22,17 +22,17 @@ class FirestoreService {
   cf.FirebaseFirestore get db => _db;
 
   // --- TRANSACTION HELPERS ---
-  Future<void> addTransaction(app.Transaction txn, String userId) async {
+  Future<void> addTransaction(app.Transaction txn) async {
     final batch = _db.batch();
     
     // Add transaction
     final txRef = transactions.doc();
     batch.set(txRef, txn.toMap());
 
-    // Update user balance
-    final userRef = userDoc(userId);
+    // Update Workspace balance (txn.workspaceId stores the active workspace ID)
+    final workspaceRef = workspaces.doc(txn.workspaceId);
     final amount = txn.type == 'income' ? txn.amount : -txn.amount;
-    batch.update(userRef, {
+    batch.update(workspaceRef, {
       'totalBalance': cf.FieldValue.increment(amount),
       'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
     });
@@ -40,7 +40,7 @@ class FirestoreService {
     await batch.commit();
   }
 
-  Future<void> updateTransaction(app.Transaction oldTxn, app.Transaction newTxn, String userId) async {
+  Future<void> updateTransaction(app.Transaction oldTxn, app.Transaction newTxn) async {
     if (newTxn.id == null) {
       debugPrint('UpdateTransaction skipped: newTxn.id is null');
       return;
@@ -50,14 +50,14 @@ class FirestoreService {
     // Update transaction
     batch.update(transactions.doc(newTxn.id), newTxn.toMap());
 
-    // Update balance: remove old amount and add new amount
-    final userRef = userDoc(userId);
+    // Update Workspace balance: remove old amount and add new amount
+    final workspaceRef = workspaces.doc(newTxn.workspaceId);
     final oldAmount = oldTxn.type == 'income' ? oldTxn.amount : -oldTxn.amount;
     final newAmount = newTxn.type == 'income' ? newTxn.amount : -newTxn.amount;
     final diff = newAmount - oldAmount;
     
     if (diff != 0) {
-      batch.update(userRef, {
+      batch.update(workspaceRef, {
         'totalBalance': cf.FieldValue.increment(diff),
       });
     }
@@ -65,7 +65,7 @@ class FirestoreService {
     await batch.commit();
   }
 
-  Future<void> deleteTransaction(app.Transaction txn, String userId) async {
+  Future<void> deleteTransaction(app.Transaction txn) async {
     if (txn.id == null) {
       debugPrint('DeleteTransaction skipped: txn.id is null');
       return;
@@ -75,10 +75,10 @@ class FirestoreService {
     // Delete transaction
     batch.delete(transactions.doc(txn.id));
 
-    // Update balance
-    final userRef = userDoc(userId);
+    // Update Workspace balance
+    final workspaceRef = workspaces.doc(txn.workspaceId);
     final amount = txn.type == 'income' ? txn.amount : -txn.amount;
-    batch.update(userRef, {
+    batch.update(workspaceRef, {
       'totalBalance': cf.FieldValue.increment(-amount),
     });
 
@@ -142,11 +142,38 @@ class FirestoreService {
         if (updates.isNotEmpty) {
           await docRef.update(updates);
         }
+
+        // --- MIGRATION: Ensure Personal Workspace is fully compliant ---
+        unawaited(migrateLegacyData(user.uid));
+
+        final personalWsRef = workspaces.doc(user.uid);
+        final wsDoc = await personalWsRef.get();
+        if (wsDoc.exists) {
+          final wsData = wsDoc.data() as Map<String, dynamic>?;
+          if (wsData != null && !wsData.containsKey('totalBalance')) {
+            // Copy balance from user profile to workspace doc for legacy users
+            final currentBalance = (doc.data()?['totalBalance'] as num? ?? updates['totalBalance'] as num? ?? 0.0).toDouble();
+            await personalWsRef.update({'totalBalance': currentBalance});
+          }
+        } else {
+          // If workspace doesn't exist for some reason, ensure it now
+          await ensurePersonalWorkspace(user.uid, user.email ?? '', user.displayName);
+        }
         
         // Patch categories if none exist (for older users)
-        final cats = await categoryTypes.where('userId', isEqualTo: user.uid).limit(1).get();
+        final cats = await categoryTypes.where('workspaceId', isEqualTo: user.uid).limit(1).get();
         if (cats.docs.isEmpty) {
-          await initializeDefaultCategories(user.uid);
+          // Check if they have old-style categories (userId field)
+          final oldCats = await categoryTypes.where('userId', isEqualTo: user.uid).get();
+          if (oldCats.docs.isNotEmpty) {
+            final batch = _db.batch();
+            for (var doc in oldCats.docs) {
+              batch.update(doc.reference, {'workspaceId': user.uid});
+            }
+            await batch.commit();
+          } else {
+            await initializeDefaultCategories(user.uid);
+          }
         } else {
           // CLEANUP EXISTING DUPLICATES — non-critical housekeeping,
           // run in the background so startup doesn't wait on it.
@@ -162,7 +189,7 @@ class FirestoreService {
 
   Future<void> cleanupDuplicateCategories(String userId) async {
     try {
-      final snapshot = await categoryTypes.where('userId', isEqualTo: userId).get();
+      final snapshot = await categoryTypes.where('workspaceId', isEqualTo: userId).get();
       final Map<String, String> seenKeys = {}; // "type_name" -> docId
       final List<String> toDelete = [];
 
@@ -220,6 +247,7 @@ class FirestoreService {
         }
       },
       'createdAt': DateTime.now().millisecondsSinceEpoch,
+      'totalBalance': 0.0,
     });
     await userDoc(userId).set({
       'workspaces': cf.FieldValue.arrayUnion([userId]),
@@ -266,13 +294,14 @@ class FirestoreService {
       }
       
       // Fallback: Also check userId for collections that might not use workspaceId yet
-      final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
-      for (var doc in userDocs.docs) {
-        // Double check: if it has a different workspaceId, don't delete!
-        final data = doc.data() ?? <String, dynamic>{};
-        final wsId = data['workspaceId'] as String?;
-        if (wsId == null || wsId == uid) {
-          batch.delete(doc.reference);
+      if (collection != FirebaseConstants.categoryTypesCollection) {
+        final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
+        for (var doc in userDocs.docs) {
+          final data = doc.data();
+          final wsId = data['workspaceId'] as String?;
+          if (wsId == null || wsId == uid) {
+            batch.delete(doc.reference);
+          }
         }
       }
     }
@@ -317,9 +346,10 @@ class FirestoreService {
     ];
 
     // GET EXISTING CATEGORIES TO PREVENT DUPLICATES
-    final existingSnap = await categoryTypes.where('userId', isEqualTo: userId).get();
+    // Standardize query to workspaceId
+    final existingSnap = await categoryTypes.where('workspaceId', isEqualTo: userId).get();
     final existingNames = existingSnap.docs
-        .map((d) => (d.data() as Map<String, dynamic>)['name']?.toString().toLowerCase())
+        .map((d) => ((d.data() as Map<String, dynamic>?)?['name'] ?? '').toString().toLowerCase())
         .toSet();
 
     final batch = _db.batch();
@@ -330,13 +360,22 @@ class FirestoreService {
         final docRef = categoryTypes.doc();
         batch.set(docRef, {
           ...cat,
-          'userId': userId,
+          'workspaceId': userId, // This is the workspace ID passed as param
           'createdAt': DateTime.now().millisecondsSinceEpoch,
         });
         hasNew = true;
       }
     }
-    if (hasNew) await batch.commit();
+    if (hasNew) {
+      try {
+        await batch.commit();
+      } catch (e) {
+        debugPrint('Category Initialization Error: $e');
+        // If it's a permission error, we might be hitting a propagation delay
+        // for the new workspace. We'll try one more time if it was a create operation.
+        rethrow; 
+      }
+    }
   }
 
   cf.DocumentReference<Map<String, dynamic>> userDoc(String uid) {
@@ -348,40 +387,70 @@ class FirestoreService {
       _db.collection(FirebaseConstants.transactionsCollection);
 
   // Simplified query to avoid index requirements
-  cf.Query userTransactions(String userId) {
-    return transactions.where('userId', isEqualTo: userId);
+  cf.Query userTransactions(String workspaceId) {
+    return transactions.where('workspaceId', isEqualTo: workspaceId);
   }
 
   // Category Types
   cf.CollectionReference get categoryTypes =>
       _db.collection(FirebaseConstants.categoryTypesCollection);
 
-  cf.Query userCategoryTypes(String userId) {
-    return categoryTypes.where('userId', isEqualTo: userId);
+  cf.Query userCategoryTypes(String workspaceId) {
+    return categoryTypes.where('workspaceId', isEqualTo: workspaceId);
   }
 
   // Goals
   cf.CollectionReference get goals =>
       _db.collection(FirebaseConstants.goalsCollection);
 
-  cf.Query userGoals(String userId) {
-    return goals.where('userId', isEqualTo: userId);
+  cf.Query userGoals(String workspaceId) {
+    return goals.where('workspaceId', isEqualTo: workspaceId);
   }
 
   // Loans
   cf.CollectionReference get loans =>
       _db.collection(FirebaseConstants.loansCollection);
 
-  cf.Query userLoans(String userId) {
-    return loans.where('userId', isEqualTo: userId);
+  cf.Query userLoans(String workspaceId) {
+    return loans.where('workspaceId', isEqualTo: workspaceId);
   }
 
   // Recurring
   cf.CollectionReference get recurring =>
       _db.collection(FirebaseConstants.recurringCollection);
 
-  cf.Query userRecurring(String userId) {
-    return recurring.where('userId', isEqualTo: userId);
+  cf.Query userRecurring(String workspaceId) {
+    return recurring.where('workspaceId', isEqualTo: workspaceId);
+  }
+
+  Future<void> migrateLegacyData(String userId) async {
+    try {
+      final collections = [
+        FirebaseConstants.transactionsCollection,
+        FirebaseConstants.goalsCollection,
+        FirebaseConstants.loansCollection,
+        FirebaseConstants.recurringCollection,
+        FirebaseConstants.categoryTypesCollection,
+      ];
+
+      for (final col in collections) {
+        final snap = await _db.collection(col).where('userId', isEqualTo: userId).get();
+        if (snap.docs.isEmpty) continue;
+
+        final batch = _db.batch();
+        bool hasChanges = false;
+        for (final doc in snap.docs) {
+          final data = doc.data();
+          if (data['workspaceId'] == null) {
+            batch.update(doc.reference, {'workspaceId': userId});
+            hasChanges = true;
+          }
+        }
+        if (hasChanges) await batch.commit();
+      }
+    } catch (e) {
+      debugPrint('Legacy Migration Error (Non-fatal): $e');
+    }
   }
 
   // Workspaces

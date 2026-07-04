@@ -46,14 +46,17 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
   }
 
   // Then listen to Firestore for live data with limit
-  await for (final snapshot in firestore.transactions
-      .where('userId', isEqualTo: workspaceId)
-      .orderBy('date', descending: true)
-      .limit(limit)
-      .snapshots()) {
+  // NO ORDER BY here to avoid requiring composite indexes (workspaceId, date)
+  // Dashboard already works this way.
+  final query = firestore.transactions.where('workspaceId', isEqualTo: workspaceId);
+
+  await for (final snapshot in query.snapshots(includeMetadataChanges: true)) {
     final txs = snapshot.docs
         .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
+
+    // Sort in memory to avoid index requirements
+    txs.sort((a, b) => b.date.compareTo(a.date));
 
     // Cache for next launch
     final cacheList = snapshot.docs.map((doc) => <String, dynamic>{
@@ -62,7 +65,7 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
     }).toList();
     unawaited(cache.putJson('tx_$workspaceId', cacheList));
 
-    yield txs;
+    yield txs.take(limit).toList();
   }
 }
 

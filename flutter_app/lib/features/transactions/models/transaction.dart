@@ -7,7 +7,8 @@ class Transaction {
   final int date;
   final String note;
   final String type;
-  final String userId;
+  final String userId; // Creator's UID
+  final String workspaceId; // Belonging Workspace ID
   final String? icon;
   final String? createdBy;
   final String? createdByName;
@@ -23,6 +24,7 @@ class Transaction {
     required this.note,
     required this.type,
     required this.userId,
+    required this.workspaceId,
     this.icon,
     this.createdBy,
     this.createdByName,
@@ -40,6 +42,7 @@ class Transaction {
       note: map['note'] as String? ?? '',
       type: map['type'] as String? ?? 'expense',
       userId: map['userId'] as String? ?? '',
+      workspaceId: map['workspaceId'] as String? ?? map['userId'] as String? ?? '',
       icon: map['icon'] as String?,
       createdBy: map['createdBy'] as String?,
       createdByName: map['createdByName'] as String?,
@@ -57,6 +60,7 @@ class Transaction {
       'note': note,
       'type': type,
       'userId': userId,
+      'workspaceId': workspaceId,
       if (icon != null) 'icon': icon,
       if (createdBy != null) 'createdBy': createdBy,
       if (createdByName != null) 'createdByName': createdByName,

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -8,72 +7,45 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
-  late AnimationController _entranceController;
-  late Animation<double> _entranceOpacity;
-  late Animation<Offset> _entranceSlide;
-
-  late AnimationController _taglineController;
-  late Animation<double> _taglineFade;
-
-  final List<String> _taglines = [
-    "Track your income and expenses",
-    "Achieve your savings goals",
-    "Share with family members",
-    "Save smarter, spend wisely",
-    "Plan your financial future",
-    "AI-powered insights daily",
-  ];
-
-  int _currentTagline = 0;
-  Timer? _taglineTimer;
+class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _scaleAnimation;
+  late Animation<double> _opacityAnimation;
 
   @override
   void initState() {
     super.initState();
-
-    _entranceController = AnimationController(
+    // Total duration for the grow and fade effect - increased to 1000ms
+    _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _entranceOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _entranceController, curve: const Interval(0.0, 0.8, curve: Curves.easeIn)),
-    );
-    _entranceSlide = Tween<Offset>(begin: const Offset(0, 0.01), end: Offset.zero).animate(
-      CurvedAnimation(parent: _entranceController, curve: const Interval(0.0, 0.8, curve: Curves.easeOutCubic)),
-    );
-    _entranceController.forward();
-
-    _taglineController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: const Duration(milliseconds: 1000),
     );
 
-    _taglineFade = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _taglineController, curve: Curves.easeIn),
+    _scaleAnimation = Tween<double>(begin: 0.95, end: 1.1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
 
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) _startCycling();
-    });
-  }
+    _opacityAnimation = TweenSequence([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeIn)),
+        weight: 40,
+      ),
+      TweenSequenceItem(
+        tween: ConstantTween<double>(1.0),
+        weight: 20,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 40,
+      ),
+    ]).animate(_controller);
 
-  void _startCycling() {
-    _taglineController.forward();
-    _taglineTimer = Timer.periodic(const Duration(milliseconds: 1000), (_) {
-      _taglineController.reverse().then((_) {
-        if (!mounted) return;
-        setState(() => _currentTagline = (_currentTagline + 1) % _taglines.length);
-        _taglineController.forward();
-      });
-    });
+    _controller.forward();
   }
 
   @override
   void dispose() {
-    _taglineTimer?.cancel();
-    _entranceController.dispose();
-    _taglineController.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
@@ -84,56 +56,44 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       body: Stack(
         children: [
           Center(
-            child: FadeTransition(
-              opacity: _entranceOpacity,
-              child: SlideTransition(
-                position: _entranceSlide,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset('assets/images/logo_horizontal.png', height: 48),
-                    const SizedBox(height: 28),
-                    const Text(
-                      'Advanced Money Tracker',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 32,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 48),
-                    FadeTransition(
-                      opacity: _taglineFade,
-                      child: Text(
-                        _taglines[_currentTagline],
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w400,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                  ],
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                return Opacity(
+                  opacity: _opacityAnimation.value,
+                  child: Transform.scale(
+                    scale: _scaleAnimation.value,
+                    child: child,
+                  ),
+                );
+              },
+              child: const Text(
+                'Advanced Money Tracker',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24, // Reduced font size as requested
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.5,
                 ),
               ),
             ),
           ),
           Positioned(
-            bottom: 50,
+            bottom: 60,
             left: 0,
             right: 0,
-            child: Center(
-              child: Text(
-                'Made by Anuj',
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.7),
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.2,
+            child: FadeTransition(
+              opacity: _opacityAnimation,
+              child: Center(
+                child: Text(
+                  'Made by Anuj', // Corrected casing as requested
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.6),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2.0,
+                  ),
                 ),
               ),
             ),

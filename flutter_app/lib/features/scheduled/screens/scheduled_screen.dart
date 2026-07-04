@@ -23,7 +23,7 @@ final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  return firestore.recurring.where('userId', isEqualTo: activeWorkspaceId).snapshots().map((snapshot) {
+  return firestore.userRecurring(activeWorkspaceId).snapshots().map((snapshot) {
     return snapshot.docs
         .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();

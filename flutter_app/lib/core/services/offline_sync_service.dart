@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 
 final offlineSyncServiceProvider = Provider<OfflineSyncService>((ref) => OfflineSyncService());
 
@@ -13,7 +13,7 @@ class OfflineSyncService {
   int _pendingCount = 0;
   bool _isSyncing = false;
   bool _isInitialized = false;
-  StreamSubscription<bool>? _connSub;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
   bool _syncingLock = false;
 
   final _pendingCountCtrl = StreamController<int>.broadcast();
@@ -51,14 +51,8 @@ class OfflineSyncService {
     }
     _pendingCountCtrl.add(_pendingCount);
 
-    _connSub = FirebaseFirestore.instance
-        .collection('.info')
-        .doc('connected')
-        .snapshots()
-        .skip(1)
-        .map((snap) => snap.data()?['connected'] as bool? ?? false)
-        .distinct()
-        .listen((connected) {
+    _connSub = Connectivity().onConnectivityChanged.listen((results) {
+      final connected = results.isNotEmpty && results.any((r) => r != ConnectivityResult.none);
       if (connected && _pendingCount > 0) {
         unawaited(_onReconnected());
       }
@@ -83,7 +77,7 @@ class OfflineSyncService {
     _isSyncingCtrl.add(true);
 
     // Wait for Firestore's internal queue to flush to server
-    await Future.delayed(const Duration(seconds: 3));
+    await Future.delayed(const Duration(seconds: 4));
 
     try {
       final box = await _getBox();

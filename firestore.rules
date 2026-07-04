@@ -11,31 +11,33 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Secure membership check
+    // Secure membership check (guards against missing workspace / null members)
     function isMember(workspaceId) {
-      let ws = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
-      return isSignedIn() && (
-        ws.ownerId == request.auth.uid ||
-        (ws.members != null && ws.members[request.auth.uid] != null)
+      let p = /databases/$(database)/documents/workspaces/$(workspaceId);
+      return isSignedIn() && exists(p) && (
+        get(p).data.ownerId == request.auth.uid ||
+        (get(p).data.members != null && get(p).data.members[request.auth.uid] != null)
       );
     }
 
     // Role-based Admin check (Owners and Admins)
     function isWSAdmin(workspaceId) {
-      let ws = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
-      return isSignedIn() && (
-        ws.ownerId == request.auth.uid ||
-        (ws.members != null && ws.members[request.auth.uid] != null && ws.members[request.auth.uid].role == 'admin')
+      let p = /databases/$(database)/documents/workspaces/$(workspaceId);
+      return isSignedIn() && exists(p) && (
+        get(p).data.ownerId == request.auth.uid ||
+        (get(p).data.members != null && get(p).data.members[request.auth.uid] != null &&
+         get(p).data.members[request.auth.uid].role == 'admin')
       );
     }
 
     // Role-based Editor check (Owner, Admin, or Editor)
     function isWSEditor(workspaceId) {
-      let ws = get(/databases/$(database)/documents/workspaces/$(workspaceId)).data;
-      let member = ws.members[request.auth.uid];
-      return isSignedIn() && (
-        ws.ownerId == request.auth.uid ||
-        (member != null && (member.role == 'admin' || member.role == 'editor'))
+      let p = /databases/$(database)/documents/workspaces/$(workspaceId);
+      return isSignedIn() && exists(p) && (
+        get(p).data.ownerId == request.auth.uid ||
+        (get(p).data.members != null && get(p).data.members[request.auth.uid] != null &&
+         (get(p).data.members[request.auth.uid].role == 'admin' ||
+          get(p).data.members[request.auth.uid].role == 'editor'))
       );
     }
 
@@ -52,15 +54,9 @@ service cloud.firestore {
     }
 
     // --- Users Collection ---
-    // Read: any signed-in user (needed for invite lookup, workspace member search).
-    // Write: only the owner.
     match /users/{userId} {
       allow read: if isSignedIn();
       allow write: if isOwner(userId);
-
-      match /ai_chats/{chatId} {
-        allow read, write, delete: if isOwner(userId);
-      }
 
       match /pending_push/{docId} {
         allow read, delete: if isOwner(userId);
@@ -71,14 +67,19 @@ service cloud.firestore {
     // --- Workspaces Collection ---
     match /workspaces/{workspaceId} {
       allow read: if isMember(workspaceId);
-      allow create: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
 
-      // Update logic:
-      // 1. Admins/Owners can update anything.
-      // 2. Joining users can ONLY add their own entry to the members map.
+      match /ai_chats/{chatId} {
+        allow read, write, delete: if isMember(workspaceId);
+      }
+
       allow update: if isSignedIn() && (
         isWSAdmin(workspaceId) ||
-        // SECURE JOIN: user adds themselves to members via valid pending invite
+        // Any member may update only the running-balance / insight fields (needed when adding transactions)
+        (isMember(workspaceId) &&
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['aiInsight', 'totalBalance', 'lastTransactionAt'])) ||
+        // Secure join: a user adds only their own entry via a valid pending invite
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
          request.resource.data.members[request.auth.uid] != null &&
          (resource.data.members == null || resource.data.members[request.auth.uid] == null) &&
@@ -86,7 +87,7 @@ service cloud.firestore {
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.status == 'pending' &&
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.email.lower() == request.auth.token.email.lower()
         ) ||
-        // LEAVE: existing member removes themselves from members map
+        // Leave: an existing member removes only their own entry
         (resource.data.members != null &&
          resource.data.members[request.auth.uid] != null &&
          request.resource.data.members[request.auth.uid] == null)
@@ -95,26 +96,31 @@ service cloud.firestore {
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
 
-    // --- Data Collections (Workspace Aware) ---
+    // --- Data Collections (workspace-aware, keyed on workspaceId) ---
     match /transactions/{id} {
       allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
-      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
     }
     match /goals/{id} {
       allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
-      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
     }
     match /loans/{id} {
       allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
-      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
     }
     match /recurring_transactions/{id} {
       allow read: if isSignedIn() && (isOwner(resource.data.userId) || isMember(resource.data.workspaceId));
-      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.workspaceId))));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
     }
     match /categoryTypes/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.userId) || (request.method == 'create' && (isOwner(request.resource.data.userId) || isWSEditor(request.resource.data.userId))));
+      allow create: if isSignedIn() && isWSEditor(request.resource.data.workspaceId);
+      allow update, delete: if isSignedIn() && (isOwner(resource.data.userId) || isWSEditor(resource.data.workspaceId));
     }
 
     // --- Activity Logs ---
@@ -126,20 +132,16 @@ service cloud.firestore {
 
     // --- Invites ---
     match /workspace_invites/{inviteId} {
-      // Invitees can read their own invites, Admins/Owners can read all workspace invites.
       allow read: if isSignedIn() && (
         request.auth.token.email.lower() == resource.data.email.lower() ||
         isWSAdmin(resource.data.workspaceId)
       );
-      // Only Admins/Owners can create/update/cancel invites.
       allow create: if isSignedIn() && isWSAdmin(request.resource.data.workspaceId);
-      // Admins can update OR the invitee can update (to accept/reject)
       allow update: if isSignedIn() && (
         isWSAdmin(resource.data.workspaceId) ||
         (request.auth.token.email.lower() == resource.data.email.lower() &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedBy']))
       );
-      // Invitees can delete/reject their own, Admins can cancel.
       allow delete: if isSignedIn() && (
         request.auth.token.email.lower() == resource.data.email.lower() ||
         isWSAdmin(resource.data.workspaceId)
@@ -147,9 +149,7 @@ service cloud.firestore {
     }
 
     // --- Miscellaneous ---
-    match /system_config/{doc} { allow read: if isSignedIn(); }
     match /notification_rules/{doc} { allow read: if isSignedIn(); }
-    match /notification_configs/{doc} { allow read: if isSignedIn(); }
     match /subscription_tiers/{doc} { allow read: if isSignedIn(); allow write: if false; }
     match /payments/{id} { allow read: if isSignedIn() && resource.data.userId == request.auth.uid; allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid; }
     match /user_feedback/{id} { allow create: if isSignedIn(); }

@@ -12,6 +12,7 @@ import '../../../core/utils/error_handler.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/services/local_notification_service.dart';
 import '../../../core/services/budget_alert_service.dart';
+import '../../../core/utils/formatters.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -68,7 +69,21 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
     final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
-    final selectedCat = categories.firstWhere((c) => c.name == _category, orElse: () => categories.firstWhere((c) => true, orElse: () => CategoryType(id: '', name: 'General', color: '#3B82F6', transactionType: 'expense', icon: 'tag')));
+    
+    // ENSURE FALLBACK: If user hasn't selected a category, or list is empty, use 'General'
+    final selectedCat = categories.firstWhere(
+      (c) => c.name == _category, 
+      orElse: () => categories.firstWhere(
+        (c) => c.transactionType == _type,
+        orElse: () => CategoryType(
+          id: 'temp_others', 
+          name: _type == 'income' ? 'Salary' : 'Other', 
+          color: _type == 'income' ? '#10B981' : '#64748B', 
+          transactionType: _type, 
+          icon: _type == 'income' ? 'money' : 'tag'
+        )
+      )
+    );
 
     final txn = Transaction(
       id: widget.transaction?.id,
@@ -79,7 +94,8 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       date: _selectedDate.millisecondsSinceEpoch,
       note: _noteController.text,
       type: _type,
-      userId: workspaceId,
+      userId: user.uid,
+      workspaceId: workspaceId,
       icon: selectedCat.icon,
       createdBy: widget.transaction?.createdBy ?? user.uid,
       createdByName: widget.transaction?.createdByName ??
@@ -93,8 +109,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
       
       if (widget.transaction == null) {
-        final saveFuture = firestore.addTransaction(txn, user.uid);
+        final saveFuture = firestore.addTransaction(txn);
         if (isOffline) {
+          unawaited(saveFuture);
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
@@ -137,8 +154,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
         );
       } else {
-        final updateFuture = firestore.updateTransaction(widget.transaction!, txn, user.uid);
+        final updateFuture = firestore.updateTransaction(widget.transaction!, txn);
         if (isOffline) {
+          unawaited(updateFuture);
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
@@ -156,7 +174,16 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         );
       }
       
-      if (mounted && !isOffline) Navigator.pop(context);
+      if (mounted && !isOffline) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('🎉 Transaction of ${Formatters.compactCurrency(txn.amount)} added!'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -432,10 +459,12 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
+          unawaited(firestore.deleteTransaction(widget.transaction!));
+        } else {
+          await firestore.deleteTransaction(widget.transaction!);
         }
-        await firestore.deleteTransaction(widget.transaction!, user!.uid);
         
-        if (workspaceId != null) {
+        if (workspaceId != null && user != null) {
           await firestore.recordLog(
             workspaceId: workspaceId,
             userId: user.uid,

@@ -66,7 +66,8 @@ class _LoanModalState extends ConsumerState<LoanModal> {
 
     final loan = Loan(
       id: widget.loan?.id,
-      userId: workspaceId,
+      userId: user.uid,
+      workspaceId: workspaceId,
       name: _nameController.text,
       totalAmount: double.parse(_totalAmountController.text),
       remainingAmount: double.parse(_remainingAmountController.text),

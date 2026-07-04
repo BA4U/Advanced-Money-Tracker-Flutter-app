@@ -91,11 +91,8 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    // Reduced from 4500ms → 400ms: 
-    // This is just long enough for the splash screen's entrance animation
-    // to begin. The screen will stay visible as long as authState.isLoading
-    // is true (fetching dashboard data/user state).
-    Future.delayed(const Duration(milliseconds: 400), () {
+    // Splash screen duration: 1000ms (Grow and Fade Out effect)
+    Future.delayed(const Duration(milliseconds: 1000), () {
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 

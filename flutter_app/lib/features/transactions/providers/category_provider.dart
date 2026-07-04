@@ -16,9 +16,19 @@ final categoryTypesProvider = StreamProvider<List<CategoryType>>((ref) {
   final firestore = ref.read(firestoreServiceProvider);
 
   return firestore.categoryTypes
-      .where('userId', isEqualTo: workspaceId)
+      .where('workspaceId', isEqualTo: workspaceId)
       .snapshots()
-      .map((snapshot) => snapshot.docs
-          .map((doc) => CategoryType.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
-          .toList());
+      .map((snapshot) {
+        if (snapshot.docs.isEmpty) {
+          // SAFE FALLBACK: Provide basic categories if none exist yet
+          return [
+            CategoryType(id: 'default_salary', name: 'Salary', color: '#10B981', transactionType: 'income', icon: 'money'),
+            CategoryType(id: 'default_food', name: 'Food', color: '#EF4444', transactionType: 'expense', icon: 'pizza'),
+            CategoryType(id: 'default_other', name: 'Other', color: '#64748B', transactionType: 'expense', icon: 'tag'),
+          ];
+        }
+        return snapshot.docs
+            .map((doc) => CategoryType.fromMap((doc.data() as Map<String, dynamic>?) ?? {}, doc.id))
+            .toList();
+      });
 });

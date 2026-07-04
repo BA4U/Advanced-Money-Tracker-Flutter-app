@@ -49,10 +49,11 @@ Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheS
     debugPrint('Cache read error (tx): $e');
   }
 
-  final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+  // Query by workspaceId only (single-field auto index — no composite index needed),
+  // so a brand-new workspace shows its transactions even before any cache exists.
+  // Date/range filtering happens client-side in dashboardDataStreamProvider.
   await for (final snap in firestore.transactions
-      .where('userId', isEqualTo: workspaceId)
-      .where('date', isGreaterThanOrEqualTo: ninetyDaysAgo)
+      .where('workspaceId', isEqualTo: workspaceId)
       .snapshots()) {
     final txs = snap.docs
         .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
@@ -123,9 +124,9 @@ Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, 
     debugPrint('Cache read error (rec): $e');
   }
 
-  await for (final snap in firestore.recurring
-      .where('userId', isEqualTo: workspaceId)
-      .snapshots()) {
+  final query = firestore.recurring.where('workspaceId', isEqualTo: workspaceId);
+
+  await for (final snap in query.snapshots()) {
     final items = snap.docs
         .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
@@ -155,14 +156,20 @@ final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, St
 });
 
 final netBalanceProvider = Provider.family<double, String>((ref, userId) {
-  final userAsync = ref.watch(userProfileStreamProvider(userId));
-  return (userAsync.valueOrNull?['totalBalance'] as num?)?.toDouble() ?? 0.0;
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final wsAsync = ref.watch(activeWorkspaceStreamProvider(activeWorkspaceId));
+  return (wsAsync.valueOrNull?['totalBalance'] as num?)?.toDouble() ?? 0.0;
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
   final firestore = ref.read(firestoreServiceProvider);
   final cache = ref.read(cacheServiceProvider);
   return _cachedRecurring(firestore, cache, workspaceId);
+});
+
+final activeWorkspaceStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, workspaceId) {
+  final firestore = ref.read(firestoreServiceProvider);
+  return firestore.workspaces.doc(workspaceId).snapshots().map((doc) => (doc.data() as Map<String, dynamic>?) ?? {});
 });
 
 // Combined Provider for Real-time Dashboard
@@ -173,24 +180,27 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
   final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
   final userAsync = ref.watch(userProfileStreamProvider(userId));
+  final wsAsync = ref.watch(activeWorkspaceStreamProvider(activeWorkspaceId));
   final recAsync = ref.watch(recurringStreamProvider(activeWorkspaceId));
 
   // Always resilient: never show a full-screen error. Fall back to empty/defaults.
   final transactions = txAsync.valueOrNull ?? [];
   final goals = goalsAsync.valueOrNull ?? [];
   final userData = userAsync.valueOrNull ?? {};
+  final wsData = wsAsync.valueOrNull ?? {};
   final recurring = recAsync.valueOrNull ?? [];
 
   // Keep loading state only if ALL streams are still loading with no value yet.
   final allLoadingNoData = txAsync.isLoading && !txAsync.hasValue &&
       goalsAsync.isLoading && !goalsAsync.hasValue &&
       userAsync.isLoading && !userAsync.hasValue &&
+      wsAsync.isLoading && !wsAsync.hasValue &&
       recAsync.isLoading && !recAsync.hasValue;
   if (allLoadingNoData) return const AsyncValue.loading();
 
-  final name = userData['displayName'] as String? ?? 'User';
+  final name = wsData['name'] as String? ?? userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
-  final totalBalance = (userData['totalBalance'] as num?)?.toDouble() ?? 0.0;
+  final totalBalance = (wsData['totalBalance'] as num?)?.toDouble() ?? 0.0;
   final showProjections = userData['showProjections'] as bool? ?? false;
   
   final now = DateTime.now();
