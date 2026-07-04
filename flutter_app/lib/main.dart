@@ -9,8 +9,6 @@ import 'core/theme/app_theme.dart';
 import 'core/router/app_router.dart';
 import 'core/providers/locale_provider.dart';
 import 'l10n/gen/app_localizations.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/offline_sync_service.dart';
@@ -63,15 +61,8 @@ void main() async {
 /// screen is visible immediately instead of showing a blank white screen.
 Future<void> _deferredInit() async {
   try {
-    await dotenv.load(fileName: ".env");
-
-    EmailService.configure(
-      publicKey: dotenv.env['EMAILJS_PUBLIC_KEY'] ?? '',
-      privateKey: dotenv.env['EMAILJS_PRIVATE_KEY'] ?? '',
-      serviceId: dotenv.env['EMAILJS_SERVICE_ID'] ?? '',
-      templateId: dotenv.env['EMAILJS_TEMPLATE_ID'] ?? '',
-    );
-
+    // .env is intentionally NOT bundled (it held secrets). Invite emails are
+    // sent server-side via Resend, so no client-side email config is needed.
     await platform.getPlatformInitializer().initMain();
   } catch (e) {
     debugPrint('Deferred init error: $e');
