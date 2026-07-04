@@ -313,15 +313,20 @@ class WorkspaceMenu extends ConsumerWidget {
                     children: [
                       TextButton(
                         onPressed: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final navigator = Navigator.of(context);
                           try {
                             await ref.read(declineInviteProvider)(invite: invite);
                             await ref.read(workspaceProvider.notifier).refresh();
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              const SnackBar(content: Text('Invitation declined.')),
+                            );
                           } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e))),
-                              );
-                            }
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                            );
                           }
                         },
                         style: TextButton.styleFrom(
@@ -333,15 +338,20 @@ class WorkspaceMenu extends ConsumerWidget {
                       const SizedBox(width: 4),
                       ElevatedButton(
                         onPressed: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final navigator = Navigator.of(context);
                           try {
                             await ref.read(acceptInviteProvider)(invite: invite);
                             await ref.read(workspaceProvider.notifier).refresh();
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              const SnackBar(content: Text('Joined workspace!'), backgroundColor: AppColors.success),
+                            );
                           } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e))),
-                              );
-                            }
+                            navigator.pop();
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                            );
                           }
                         },
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
