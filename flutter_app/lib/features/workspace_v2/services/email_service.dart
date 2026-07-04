@@ -1,3 +1,7 @@
+// ⚠️ DEPRECATED — LEGACY / BACKUP CODE. DO NOT USE.
+// Workspace invitation emails are now sent SERVER-SIDE via Resend in the
+// `onInviteCreated` Cloud Function (functions/index.js). This EmailJS client
+// service is kept only as a reference/backup and is no longer called anywhere.
 import 'package:emailjs/emailjs.dart';
 import 'package:flutter/foundation.dart';
 
