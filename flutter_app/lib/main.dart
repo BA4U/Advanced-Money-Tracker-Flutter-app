@@ -104,6 +104,8 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
       platform.getPlatformInitializer().initAppState(ref);
 
       if (mounted) {
+        // Splash logo first so it's decoded and fades in smoothly (no pop-in).
+        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
         precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
       }
     });

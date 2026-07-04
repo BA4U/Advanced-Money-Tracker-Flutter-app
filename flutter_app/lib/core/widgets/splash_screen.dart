@@ -28,7 +28,7 @@ class _SplashScreenState extends State<SplashScreen>
     // Logo + tagline: one calm entrance in the first ~45% of the timeline.
     _fade = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
     );
     _scale = Tween<double>(begin: 0.97, end: 1.0).animate(
       CurvedAnimation(
@@ -45,7 +45,13 @@ class _SplashScreenState extends State<SplashScreen>
     );
     // Progress bar: fills smoothly across the whole timeline (0 -> 1).
     _progress = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
-    _controller.forward();
+
+    // Start the entrance only after the first frame is painted, so the fade
+    // genuinely begins at opacity 0 (prevents the logo popping in mid-fade
+    // during the native -> Flutter handoff).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _controller.forward();
+    });
   }
 
   @override
