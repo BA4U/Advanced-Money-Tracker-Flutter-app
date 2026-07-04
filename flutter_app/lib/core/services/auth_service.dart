@@ -85,24 +85,41 @@ class AuthService {
   }
 
   Future<UserCredential> signInWithGoogle() async {
-    if (kIsWeb) {
-      // Use Firebase's native popup for Web to avoid domain errors and package conflicts
-      final GoogleAuthProvider googleProvider = GoogleAuthProvider();
-      // You can add scopes if needed
-      // googleProvider.addScope('https://www.googleapis.com/auth/contacts.readonly');
-      return await _auth.signInWithPopup(googleProvider);
-    } else {
-      // Use google_sign_in package for Mobile
-      final googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) throw Exception('Google sign-in cancelled');
+    try {
+      if (kIsWeb) {
+        final GoogleAuthProvider googleProvider = GoogleAuthProvider();
+        return await _auth.signInWithPopup(googleProvider);
+      } else {
+        debugPrint('--- Starting Google Sign In ---');
+        final googleUser = await _googleSignIn.signIn();
+        if (googleUser == null) {
+          debugPrint('Google Sign In cancelled by user');
+          throw Exception('Google sign-in cancelled');
+        }
 
-      final googleAuth = await googleUser.authentication;
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
+        debugPrint('Google Sign In: User selected account: ${googleUser.email}');
+        final googleAuth = await googleUser.authentication;
+        debugPrint('Google Sign In: Authentication obtained');
+        
+        final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
 
-      return await _auth.signInWithCredential(credential);
+        final result = await _auth.signInWithCredential(credential);
+        debugPrint('Google Sign In: Firebase sign-in successful');
+        return result;
+      }
+    } catch (e) {
+      debugPrint('GOOGLE SIGN IN FAILED: $e');
+      if (e.toString().contains('7:')) {
+        throw Exception('Network error or Google Play Services not available. Please check your internet.');
+      } else if (e.toString().contains('10:')) {
+        throw Exception('Sign-in configuration mismatch (SHA-1). Please verify your Firebase console settings.');
+      } else if (e.toString().contains('12500')) {
+        throw Exception('Sign-in failed. Please ensure your device has a valid Google account.');
+      }
+      rethrow;
     }
   }
 
@@ -124,7 +141,12 @@ class AuthService {
 
     // 1. Delete the Auth account first.
     // This will throw 'requires-recent-login' if the session is too old.
-    await user.delete();
+    try {
+      await user.delete();
+    } catch (e) {
+      debugPrint('Auth delete error: $e');
+      rethrow;
+    }
 
     // 2. If we reach here, Auth is gone. Now clean up Firestore.
     // We don't need to be "logged in" for the service to call deleteUserAccount(uid)

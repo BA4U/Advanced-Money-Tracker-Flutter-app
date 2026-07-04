@@ -23,9 +23,9 @@ final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   
-  return firestore.recurring.where('userId', isEqualTo: activeWorkspaceId).snapshots().map((snapshot) {
+  return firestore.userRecurring(activeWorkspaceId).snapshots().map((snapshot) {
     return snapshot.docs
-        .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
   });
 });
@@ -212,9 +212,9 @@ class _RecurringCard extends ConsumerWidget {
                       style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
                     const Spacer(),
                     GestureDetector(
-                      onTap: RbacHelper.canEditScheduled(perms) ? () async {
+                      onTap: (RbacHelper.canEditScheduled(perms) && item.id != null) ? () async {
                         final firestore = ref.read(firestoreServiceProvider);
-                        await firestore.recurring.doc(item.id).update({'active': !isActive});
+                        await firestore.recurring.doc(item.id!).update({'active': !isActive});
                       } : () => RbacHelper.showNoPermissionSnackbar(context),
                       child: _StatusToggle(active: isActive),
                     ),

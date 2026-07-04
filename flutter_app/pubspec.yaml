@@ -1,7 +1,7 @@
 name: advanced_money_tracker
 description: Advanced Money Tracker - Cross-platform mobile app
 publish_to: 'none'
-version: 3.0.1+1
+version: 3.0.3+3
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -74,6 +74,7 @@ dependencies:
   flutter_local_notifications: ^19.5.0
   workmanager: ^0.7.0
   timezone: ^0.10.1
+  connectivity_plus: ^6.0.3
 
   # Crypto
   crypto: ^3.0.3

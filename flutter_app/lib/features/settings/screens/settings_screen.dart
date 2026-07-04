@@ -94,7 +94,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         _loading = false;
       });
     } catch (e) {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -1340,7 +1340,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         }
       }
       if (mounted) setState(() {});
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('Load member photos error: $e');
+    }
   }
   
   final List<Map<String, dynamic>> _workspaceIcons = [
@@ -1672,11 +1674,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               offset: const Offset(0, 30),
               onSelected: (value) async {
+                final wsId = ws.id;
+                if (wsId == null) return;
                 if (value == 'remove') {
-                  _removeMember(context, ref, ws.id!, memberId, member.displayName ?? member.email);
+                  _removeMember(context, ref, wsId, memberId, member.displayName ?? member.email);
                 } else if (member.role != value) {
                   try {
-                    await ref.read(workspaceProvider.notifier).updateMemberRole(ws.id!, memberId, value);
+                    await ref.read(workspaceProvider.notifier).updateMemberRole(wsId, memberId, value);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text('Role updated to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
@@ -1874,7 +1878,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     return ElevatedButton.icon(
       onPressed: isLocked 
           ? () => context.push('/subscription')
-          : () => _showInviteModal(context, ref, ws.id!, ws.name),
+          : (ws.id != null) ? () => _showInviteModal(context, ref, ws.id!, ws.name) : null,
       icon: Icon(isLocked ? PhosphorIcons.lockKey() : PhosphorIcons.userPlus(), size: 14),
       label: Text(
         isLocked ? 'Upgrade to invite more' : 'Invite Members',
@@ -1939,9 +1943,11 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
       ),
     );
 
+    final wsId = ws.id;
+    if (wsId == null) return;
     if (confirmed == true) {
       try {
-        await ref.read(workspaceProvider.notifier).deleteWorkspace(ws.id!);
+        await ref.read(workspaceProvider.notifier).deleteWorkspace(wsId);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Workspace deleted'), backgroundColor: AppColors.success),
@@ -2072,9 +2078,10 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
             itemBuilder: (context, index) {
               final item = _workspaceIcons[index];
               final isSelected = ws.icon == item['name'];
+              final wsId = ws.id;
               return GestureDetector(
-                onTap: () async {
-                  await ref.read(workspaceProvider.notifier).updateWorkspaceIcon(ws.id!, item['name']);
+                onTap: wsId == null ? null : () async {
+                  await ref.read(workspaceProvider.notifier).updateWorkspaceIcon(wsId, item['name']);
                   if (context.mounted) Navigator.pop(context);
                 },
                 child: Container(
@@ -2569,7 +2576,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                         'transactionType': type,
                         'color': colorHex,
                         'icon': selectedIcon,
-                        'userId': workspaceId,
+                        'workspaceId': workspaceId,
                         'updatedAt': DateTime.now().millisecondsSinceEpoch,
                         'budgetLimit': budgetLimit,
                       };
@@ -2580,7 +2587,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                           final oldTxnSnap = await FirebaseFirestore.instance
                               .collection('transactions')
                               .where('category', isEqualTo: category.name)
-                              .where('userId', isEqualTo: workspaceId)
+                              .where('workspaceId', isEqualTo: workspaceId)
                               .limit(500)
                               .get();
                           if (oldTxnSnap.docs.isNotEmpty) {
@@ -2729,7 +2736,8 @@ class _CategoryTile extends ConsumerWidget {
     try {
       final snap = await FirebaseFirestore.instance
           .collection('transactions')
-          .where('userId', isEqualTo: activeWorkspaceId)
+          .where('workspaceId', isEqualTo: activeWorkspaceId)
+          .limit(100)
           .get();
       allTxnData = snap.docs.map((d) => d.data()).toList();
     } catch (_) {

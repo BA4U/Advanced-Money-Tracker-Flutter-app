@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -16,28 +17,36 @@ class CacheService {
     _initialized = true;
   }
 
-  Box get _box => Hive.box(_boxName);
+  Box? _cachedBox;
 
-  Future<void> putString(String key, String value) async {
-    await _box.put(key, value);
+  Future<Box> _getBox() async {
+    if (_cachedBox != null && _cachedBox!.isOpen) return _cachedBox!;
+    if (!_initialized) await init();
+    _cachedBox = Hive.isBoxOpen(_boxName) ? Hive.box(_boxName) : await Hive.openBox(_boxName);
+    _initialized = true;
+    return _cachedBox!;
   }
 
-  String? getString(String key) {
-    return _box.get(key);
+  Future<void> putString(String key, String value) async {
+    final box = await _getBox();
+    await box.put(key, value);
+  }
+
+  Future<String?> getString(String key) async {
+    final box = await _getBox();
+    return box.get(key);
   }
 
   Future<void> putJson(String key, dynamic value) async {
     try {
       final sanitized = _sanitize(value);
-      await _box.put(key, jsonEncode(sanitized));
+      final box = await _getBox();
+      await box.put(key, jsonEncode(sanitized));
     } catch (e) {
-      // Log and fail silently to not crash the app for a cache failure
       print('Cache Put Error: $e');
     }
   }
 
-  /// Recursively converts non-encodable objects like Firestore [Timestamp]
-  /// or [DateTime] into JSON-friendly values.
   dynamic _sanitize(dynamic value) {
     if (value is Timestamp) {
       return value.millisecondsSinceEpoch;
@@ -51,20 +60,32 @@ class CacheService {
     if (value is List) {
       return value.map((v) => _sanitize(v)).toList();
     }
-    return value;
+    if (value is num || value is bool || value == null) {
+      return value;
+    }
+    if (value is String) return value;
+    return value.toString();
   }
 
-  T? getJson<T>(String key) {
-    final raw = _box.get(key);
-    if (raw == null) return null;
-    return jsonDecode(raw) as T;
+  Future<T?> getJson<T>(String key) async {
+    try {
+      final box = await _getBox();
+      final raw = box.get(key);
+      if (raw == null) return null;
+      return jsonDecode(raw) as T;
+    } catch (e) {
+      debugPrint('Cache Get Error: $e');
+      return null;
+    }
   }
 
   Future<void> remove(String key) async {
-    await _box.delete(key);
+    final box = await _getBox();
+    await box.delete(key);
   }
 
   Future<void> clear() async {
-    await _box.clear();
+    final box = await _getBox();
+    await box.clear();
   }
 }

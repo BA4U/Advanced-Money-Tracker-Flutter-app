@@ -2,9 +2,9 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
-import '../../core/utils/error_handler.dart';
 import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
@@ -15,6 +15,7 @@ import '../../features/workspace_v2/providers/permissions_provider.dart';
 import '../../features/workspace_v2/utils/rbac_helper.dart';
 import '../../features/workspace_v2/widgets/notification_panel.dart';
 import '../../core/services/connectivity_service.dart';
+import '../../core/services/offline_sync_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../utils/l10n_ext.dart';
 
@@ -67,6 +68,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                   child: Column(
                     children: [
                       const _TopBar(),
+                      const _OfflineBanner(),
                       Expanded(
                         child: Center(
                           child: ConstrainedBox(
@@ -382,6 +384,133 @@ class _OfflineIndicator extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+final _pendingCountProvider = StreamProvider<int>((ref) {
+  return ref.watch(offlineSyncServiceProvider).pendingCountStream;
+});
+
+final _isSyncingProvider = StreamProvider<bool>((ref) {
+  return ref.watch(offlineSyncServiceProvider).isSyncingStream;
+});
+
+class _OfflineBanner extends ConsumerWidget {
+  const _OfflineBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isOffline = ref.watch(isOfflineProvider).valueOrNull ?? false;
+    final pendingCount = ref.watch(_pendingCountProvider).valueOrNull ?? 0;
+    final isSyncing = ref.watch(_isSyncingProvider).valueOrNull ?? false;
+
+    final show = isOffline || pendingCount > 0 || isSyncing;
+
+    final isWarning = isOffline || pendingCount > 0;
+    final bgColor = isSyncing
+        ? AppColors.primaryColor.withOpacity(0.12)
+        : isWarning
+            ? AppColors.warning.withOpacity(0.15)
+            : AppColors.success.withOpacity(0.12);
+    final fgColor = isSyncing
+        ? AppColors.primaryColor
+        : isWarning
+            ? AppColors.warning
+            : AppColors.success;
+
+    Widget leading;
+    if (isSyncing) {
+      leading = SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2, color: fgColor),
+      );
+    } else {
+      leading = Icon(
+        isOffline ? PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold) : PhosphorIcons.cloudCheck(PhosphorIconsStyle.bold),
+        color: fgColor, size: 14,
+      );
+    }
+
+    String message;
+    if (isSyncing) {
+      message = 'Syncing $pendingCount change${pendingCount == 1 ? '' : 's'}...';
+    } else if (isOffline && pendingCount > 0) {
+      message = 'You are offline \u2014 $pendingCount transaction${pendingCount == 1 ? '' : 's'} will sync when reconnected';
+    } else if (isOffline) {
+      message = "Your internet connectivity is turned off";
+    } else {
+      message = 'All changes synced';
+    }
+
+    return AnimatedCrossFade(
+      firstChild: const SizedBox(width: double.infinity, height: 0),
+      secondChild: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        color: isSyncing 
+            ? AppColors.primaryColor.withOpacity(0.12)
+            : isOffline 
+                ? AppColors.danger.withOpacity(0.15) 
+                : AppColors.success.withOpacity(0.12),
+        child: Row(
+          children: [
+            leading,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(message,
+                style: TextStyle(
+                  color: isSyncing 
+                      ? AppColors.primaryColor 
+                      : isOffline 
+                          ? AppColors.danger 
+                          : AppColors.success, 
+                  fontSize: 13, 
+                  fontWeight: FontWeight.bold
+                ),
+              ),
+            ),
+            if (isOffline)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: InkWell(
+                  onTap: () {
+                    FirebaseFirestore.instance.enableNetwork();
+                    ref.invalidate(isOfflineProvider);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text('Retry',
+                      style: TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ),
+            if (pendingCount > 0 && !isSyncing && !isOffline)
+              GestureDetector(
+                onTap: () => ref.read(offlineSyncServiceProvider).forceSync(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: fgColor.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text('Sync Now',
+                    style: TextStyle(color: fgColor, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      crossFadeState: show ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+      duration: const Duration(milliseconds: 300),
+      sizeCurve: Curves.easeInOut,
     );
   }
 }

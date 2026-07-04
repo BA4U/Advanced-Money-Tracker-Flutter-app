@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/services/offline_sync_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../models/goal.dart';
 import '../../workspace/providers/workspace_provider.dart';
@@ -83,7 +85,8 @@ class _GoalModalState extends ConsumerState<GoalModal> {
 
     final goal = Goal(
       id: widget.goal?.id,
-      userId: workspaceId,
+      userId: user.uid,
+      workspaceId: workspaceId,
       name: _nameController.text.trim(),
       targetAmount: double.parse(_targetAmountController.text),
       currentSaved: double.parse(_currentSavedController.text),
@@ -99,6 +102,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
       if (widget.goal == null) {
         final saveFuture = firestore.goals.add(goal.toMap());
         if (isOffline) {
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
           await saveFuture;
@@ -124,6 +128,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
       } else {
         final updateFuture = firestore.goals.doc(goal.id).update(goal.toMap());
         if (isOffline) {
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
           await updateFuture;

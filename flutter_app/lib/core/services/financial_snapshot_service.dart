@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firestore_service.dart';
 
 final financialSnapshotServiceProvider = Provider<FinancialSnapshotService>(
@@ -13,12 +15,19 @@ class FinancialSnapshotService {
   final FirestoreService _fs;
   FinancialSnapshotService(this._fs);
 
+  int _parseDate(dynamic date) {
+    if (date is Timestamp) return date.millisecondsSinceEpoch;
+    if (date is num) return date.toInt();
+    return 0;
+  }
+
   Future<String> build(String workspaceId, {int recentCount = 25}) async {
+    try {
     final results = await Future.wait([
-      _fs.transactions.where('userId', isEqualTo: workspaceId).limit(500).get(),
+      _fs.transactions.where('workspaceId', isEqualTo: workspaceId).limit(500).get(),
       _fs.userGoals(workspaceId).limit(10).get(),
-      _fs.recurring.where('userId', isEqualTo: workspaceId).limit(20).get(),
-      _fs.loans.where('userId', isEqualTo: workspaceId).limit(10).get(),
+      _fs.userRecurring(workspaceId).limit(20).get(),
+      _fs.userLoans(workspaceId).limit(10).get(),
     ]);
     final txSnap = results[0];
     final goalsSnap = results[1];
@@ -26,7 +35,7 @@ class FinancialSnapshotService {
     final loansSnap = results[3];
 
     final txs = txSnap.docs.map((d) => d.data() as Map<String, dynamic>).toList();
-    txs.sort((a, b) => ((b['date'] ?? 0) as num).compareTo((a['date'] ?? 0) as num));
+    txs.sort((a, b) => _parseDate(b['date']).compareTo(_parseDate(a['date'])));
 
     final now = DateTime.now();
     final monthStart = DateTime(now.year, now.month, 1).millisecondsSinceEpoch;
@@ -111,7 +120,10 @@ class FinancialSnapshotService {
       return '${date.month}/${date.day} $note (${tx['category']}) $sign${((tx['amount'] ?? 0) as num).toStringAsFixed(0)}';
     }).join('\n');
 
+    final dateStr = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+
     return '''
+Today's Date: $dateStr
 Current balance: ${balance.toStringAsFixed(0)}
 This month: income ${monthIncome.toStringAsFixed(0)}, spent ${monthExpense.toStringAsFixed(0)}
 Last month: income ${prevMonthIncome.toStringAsFixed(0)}, spent ${prevMonthExpense.toStringAsFixed(0)}
@@ -124,5 +136,9 @@ Total transactions on record: ${txs.length}
 Recent transactions:
 $recentLines
 ''';
+    } catch (e) {
+      debugPrint('Financial snapshot error: $e');
+      return 'Financial data temporarily unavailable.';
+    }
   }
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'secure_storage_service.dart';
@@ -340,10 +341,12 @@ User App Language: {language}
 
 Guidelines:
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
- 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
+2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
 5. Be encouraging but professionally accurate. Keep answers concise.
+6. Collaborative & Supportive Approach: Act as a partner. If the user wants an expensive item (e.g., MacBook Pro, iPhone) that conflicts with their budget or goals, suggest alternatives (e.g., MacBook Air, older models) or "Smart Buying" options (refurbished, secondhand, upcoming sales). 
+7. Proactive Search: Offer to help them find deals by asking: "Would you like me to search for [alternative] or look for discounted/secondhand options to help you reach this goal faster?" (Simulate this collaborative dialogue).
 ${config.extraCoachInstructions}
 
 Format responses using clean Markdown.
@@ -511,6 +514,7 @@ Format responses using clean Markdown.
         1. Goal Prioritization: Can they afford their goals by the target date?
         2. Funding Strategy: Recommend using savings, emergency funds, or a loan based on their income habit.
         3. Smart Deals: If they have a high-value goal (e.g., MacBook, iPhone), suggest a simulated deal/price drop trend.
+        4. Collaborative Alternatives: If a goal is currently out of reach, suggest more affordable alternatives (e.g., MacBook Air instead of Pro) or offer to "search" for secondhand/refurbished deals to help them stay on track.
         
         Format as Markdown with professional emojis. Keep it elite and concise.
         ''';
@@ -561,10 +565,12 @@ User App Language: {language}
 
 Guidelines:
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
- 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
+2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
 5. Be encouraging but professionally accurate. Keep answers concise.
+6. Collaborative & Supportive Approach: Act as a partner. If the user wants an expensive item (e.g., MacBook Pro, iPhone) that conflicts with their budget or goals, suggest alternatives (e.g., MacBook Air, older models) or "Smart Buying" options (refurbished, secondhand, upcoming sales). 
+7. Proactive Search: Offer to help them find deals by asking: "Would you like me to search for [alternative] or look for discounted/secondhand options to help you reach this goal faster?" (Simulate this collaborative dialogue).
 ${config.extraCoachInstructions}
 
 Format responses using clean Markdown.
@@ -654,8 +660,17 @@ Return ONLY valid JSON:
           generationConfig: GenerationConfig(responseMimeType: 'application/json'),
           (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
-        String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
-        return jsonDecode(jsonStr);
+        final text = response.text;
+        if (text == null || text.trim().isEmpty) {
+          return {'status': 'error', 'message': 'AI returned empty response'};
+        }
+        try {
+          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
+          return jsonDecode(jsonStr);
+        } catch (e) {
+          debugPrint('AI Parse Error: $e');
+          return {'status': 'error', 'message': 'Invalid AI response format'};
+        }
       }, userId);
     } on _MockAIException {
       return _parseLocally(text);
@@ -701,9 +716,16 @@ Return ONLY valid JSON:
         ]
         ''';
         final response = await model.generateContent([Content.text(prompt)]);
-        String text = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
-        List<dynamic> list = jsonDecode(text);
-        return list.map((e) => Map<String, dynamic>.from(e)).toList();
+        final text = response.text;
+        if (text == null || text.trim().isEmpty) return [];
+        try {
+          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
+          List<dynamic> list = jsonDecode(jsonStr);
+          return list.map((e) => Map<String, dynamic>.from(e)).toList();
+        } catch (e) {
+          debugPrint('AI Document Parse Error: $e');
+          return [];
+        }
       }, userId);
     } on _MockAIException {
       return []; // Or some mock parsed data
@@ -712,15 +734,13 @@ Return ONLY valid JSON:
     }
   }
 
-  /// Generates ONE personalized recommendation per user per day.
+  /// Generates ONE personalized recommendation per user per workspace per day.
   ///
-  /// The model walks a priority ladder (urgent risks -> goal pace -> spending
-  /// anomalies vs the user's own history -> savings habits -> positive
-  /// reinforcement) and returns the single highest-impact suggestion.
-  /// Cached in the user document so it costs at most one AI call per day
+  /// Cached in the workspace document so it costs at most one AI call per day
   /// and does NOT consume the user's chat quota.
   Future<Map<String, dynamic>?> getDailyInsight(
     String userId,
+    String workspaceId,
     Future<String> Function() snapshotBuilder, {
     String languageCode = 'en',
   }) async {
@@ -733,14 +753,14 @@ Return ONLY valid JSON:
       final tier = userData['tier'] ?? 'free';
       
       // RESTRICTION: AI insights are for Premium/Pro only. 
-      // Free users get local rule-based tips only.
       if (tier == 'free') return null;
 
+      final wsDoc = await _db.collection('workspaces').doc(workspaceId).get();
+      final wsData = wsDoc.data() ?? {};
+
       final today = DateTime.now().toIso8601String().split('T')[0];
-      final cached = userData['aiInsight'] as Map<String, dynamic>?;
+      final cached = wsData['aiInsight'] as Map<String, dynamic>?;
       
-      // Frequency Check: Even for premium, we only regenerate if the old one is stale.
-      // We'll keep it daily for now but strictly cached.
       if (cached != null && cached['date'] == today && cached['lang'] == languageCode) {
         return cached;
       }
@@ -785,7 +805,9 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         countUsage: false,
         (model) async {
           final response = await model.generateContent([Content.text(prompt)]);
-          String jsonStr = response.text!.replaceAll('```json', '').replaceAll('```', '').trim();
+          final text = response.text;
+          if (text == null) return <String, dynamic>{};
+          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
           return Map<String, dynamic>.from(jsonDecode(jsonStr));
         },
         userId,
@@ -798,7 +820,7 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         'date': today,
         'lang': languageCode,
       };
-      await _db.collection('users').doc(userId).update({'aiInsight': insight});
+      await _db.collection('workspaces').doc(workspaceId).update({'aiInsight': insight});
       return insight;
     } catch (_) {
       // No insight today (no keys, offline, etc.) — the card simply hides.

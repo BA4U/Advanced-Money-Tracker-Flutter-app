@@ -5,6 +5,7 @@ import '../../../core/services/auth_service.dart';
 import '../models/workspace.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../premium/providers/premium_provider.dart';
+import '../../transactions/providers/category_provider.dart';
 
 class WorkspaceState {
   final List<Workspace> workspaces;
@@ -408,12 +409,12 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
   Future<void> createWorkspace(String name, {String? icon}) async {
     final user = ref.read(currentUserProvider);
-    if (user == null) return;
+    if (user == null) throw Exception('User not logged in');
 
     // Premium Check
     final isPremium = ref.read(isPremiumProvider);
     if (!isPremium) {
-      throw Exception('Upgrade to Premium to create multiple workspaces!');
+      throw Exception('Upgrade to Savvy (Premium) to create multiple workspaces! Your current tier doesn\'t support this feature.');
     }
 
     // Workspace Limit Check (max 10)
@@ -447,14 +448,23 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         }
       },
       'createdAt': now,
+      'totalBalance': 0.0,
       if (icon != null) 'icon': icon,
     };
 
     await docRef.set(workspace);
+    
+    // Initialize default categories for the new workspace
+    await firestore.initializeDefaultCategories(docRef.id);
+
+    // Ensure common workspace rules are followed: Add it to user's list and set as active
     await firestore.userDoc(user.uid).set({
       'workspaces': FieldValue.arrayUnion([docRef.id]),
       'lastActiveWorkspace': docRef.id,
     }, SetOptions(merge: true));
+
+    // Force a fresh reload of categories to ensure the new ones are visible
+    ref.invalidate(categoryTypesProvider);
 
     await firestore.recordLog(
       workspaceId: docRef.id,
@@ -525,8 +535,8 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         await doc.reference.delete();
       }
 
-      // Categories (where userId is workspaceId)
-      final categories = await firestore.db.collection('categoryTypes').where('userId', isEqualTo: workspaceId).get();
+      // Categories (where workspaceId is the ID)
+      final categories = await firestore.db.collection('categoryTypes').where('workspaceId', isEqualTo: workspaceId).get();
       for (var doc in categories.docs) {
         await doc.reference.delete();
       }

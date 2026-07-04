@@ -45,6 +45,11 @@ final sendInviteV2Provider = Provider.autoDispose<
     final firestore = ref.read(firestoreServiceProvider);
     final normalizedEmail = targetEmail.trim().toLowerCase();
 
+    // Server-side self-invite guard (enforced here, not just in the UI).
+    if (user.email != null && normalizedEmail == user.email!.trim().toLowerCase()) {
+      throw Exception('You cannot invite yourself to your own workspace.');
+    }
+
     _checkInviteRateLimit(workspaceId);
 
     // 1. Check if a pending invite already exists
@@ -87,6 +92,32 @@ final sendInviteV2Provider = Provider.autoDispose<
       );
       if (alreadyMember) {
         throw Exception('This user is already a member of the workspace.');
+      }
+    }
+
+    // 2a. Verify the invitee already has an account BEFORE creating any invite doc.
+    // Prevents a false "sent successfully" (and a phantom pending invite) for an
+    // email that isn't registered in the app.
+    try {
+      final userQuery = await firestore.db
+          .collection(FirebaseConstants.usersCollection)
+          .where('email', isEqualTo: normalizedEmail)
+          .limit(1)
+          .get();
+
+      if (userQuery.docs.isEmpty) {
+        throw Exception(
+          'No Advanced Money Tracker account is registered with "$normalizedEmail". '
+          'Please double-check the email — the person must sign up in the app first.',
+        );
+      }
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('index') || msg.contains('permission-denied')) {
+        // Only ignore genuine infra issues; the "no account" error must surface.
+        debugPrint('User lookup skipped (non-blocking infra issue): $e');
+      } else {
+        rethrow;
       }
     }
 

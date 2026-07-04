@@ -8,7 +8,6 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/cache_service.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../core/utils/error_handler.dart';
 import '../../../core/widgets/shimmer_widget.dart';
 import '../../transactions/models/transaction.dart';
 import '../../transactions/widgets/transaction_modal.dart';
@@ -36,7 +35,7 @@ final customDateRangeProvider = StateProvider<DateTimeRange?>((ref) => null);
 Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheService cache, String workspaceId) async* {
   final cacheKey = 'dash_tx_$workspaceId';
   try {
-    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    final cached = await cache.getJson<List<dynamic>>(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       final txs = cached.map((j) {
         final map = Map<String, dynamic>.from(j as Map);
@@ -50,15 +49,16 @@ Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheS
     debugPrint('Cache read error (tx): $e');
   }
 
-  final ninetyDaysAgo = DateTime.now().subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+  // Query by workspaceId only (single-field auto index — no composite index needed),
+  // so a brand-new workspace shows its transactions even before any cache exists.
+  // Date/range filtering happens client-side in dashboardDataStreamProvider.
   await for (final snap in firestore.transactions
-      .where('userId', isEqualTo: workspaceId)
-      .where('date', isGreaterThanOrEqualTo: ninetyDaysAgo)
+      .where('workspaceId', isEqualTo: workspaceId)
       .snapshots()) {
     final txs = snap.docs
-        .map((doc) => Transaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
-    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
     unawaited(cache.putJson(cacheKey, cacheList));
     yield txs;
   }
@@ -67,7 +67,7 @@ Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheS
 Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, String workspaceId) async* {
   final cacheKey = 'dash_goals_$workspaceId';
   try {
-    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    final cached = await cache.getJson<List<dynamic>>(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       final goals = cached.map((j) {
         final map = Map<String, dynamic>.from(j as Map);
@@ -82,9 +82,9 @@ Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, 
 
   await for (final snap in firestore.userGoals(workspaceId).snapshots()) {
     final goals = snap.docs
-        .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => Goal.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
-    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
     unawaited(cache.putJson(cacheKey, cacheList));
     yield goals;
   }
@@ -93,7 +93,7 @@ Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, 
 Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheService cache, String userId) async* {
   final cacheKey = 'dash_profile_$userId';
   try {
-    final cached = cache.getJson<Map<String, dynamic>>(cacheKey);
+    final cached = await cache.getJson<Map<String, dynamic>>(cacheKey);
     if (cached != null) {
       yield cached;
     }
@@ -102,7 +102,7 @@ Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheSer
   }
 
   await for (final doc in firestore.userDoc(userId).snapshots()) {
-    final data = doc.data() ?? {};
+    final data = (doc.data() as Map<String, dynamic>?) ?? {};
     unawaited(cache.putJson(cacheKey, data));
     yield data;
   }
@@ -111,7 +111,7 @@ Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheSer
 Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, CacheService cache, String workspaceId) async* {
   final cacheKey = 'dash_rec_$workspaceId';
   try {
-    final cached = cache.getJson<List<dynamic>>(cacheKey);
+    final cached = await cache.getJson<List<dynamic>>(cacheKey);
     if (cached != null && cached.isNotEmpty) {
       final items = cached.map((j) {
         final map = Map<String, dynamic>.from(j as Map);
@@ -124,13 +124,13 @@ Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, 
     debugPrint('Cache read error (rec): $e');
   }
 
-  await for (final snap in firestore.recurring
-      .where('userId', isEqualTo: workspaceId)
-      .snapshots()) {
+  final query = firestore.recurring.where('workspaceId', isEqualTo: workspaceId);
+
+  await for (final snap in query.snapshots()) {
     final items = snap.docs
-        .map((doc) => RecurringTransaction.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
-    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...doc.data() as Map<String, dynamic>}).toList();
+    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
     unawaited(cache.putJson(cacheKey, cacheList));
     yield items;
   }
@@ -156,14 +156,20 @@ final userProfileStreamProvider = StreamProvider.family<Map<String, dynamic>, St
 });
 
 final netBalanceProvider = Provider.family<double, String>((ref, userId) {
-  final userAsync = ref.watch(userProfileStreamProvider(userId));
-  return (userAsync.valueOrNull?['totalBalance'] as num?)?.toDouble() ?? 0.0;
+  final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
+  final wsAsync = ref.watch(activeWorkspaceStreamProvider(activeWorkspaceId));
+  return (wsAsync.valueOrNull?['totalBalance'] as num?)?.toDouble() ?? 0.0;
 });
 
 final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>, String>((ref, workspaceId) {
   final firestore = ref.read(firestoreServiceProvider);
   final cache = ref.read(cacheServiceProvider);
   return _cachedRecurring(firestore, cache, workspaceId);
+});
+
+final activeWorkspaceStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, workspaceId) {
+  final firestore = ref.read(firestoreServiceProvider);
+  return firestore.workspaces.doc(workspaceId).snapshots().map((doc) => (doc.data() as Map<String, dynamic>?) ?? {});
 });
 
 // Combined Provider for Real-time Dashboard
@@ -174,24 +180,27 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
   final txAsync = ref.watch(transactionsStreamProvider(activeWorkspaceId));
   final goalsAsync = ref.watch(goalsStreamProvider(activeWorkspaceId));
   final userAsync = ref.watch(userProfileStreamProvider(userId));
+  final wsAsync = ref.watch(activeWorkspaceStreamProvider(activeWorkspaceId));
   final recAsync = ref.watch(recurringStreamProvider(activeWorkspaceId));
 
-  // If critical user data is missing and we aren't loading, that's an error.
-  if (userAsync.hasError) return AsyncValue.error('Profile Error: ${userAsync.error}', userAsync.stackTrace!);
-  
-  // If we are still loading critical user data, show loading.
-  if (userAsync.isLoading && !userAsync.hasValue) return const AsyncValue.loading();
-
-  // For other streams, we are more lenient. If they error, we show empty lists
-  // instead of crashing the whole dashboard.
+  // Always resilient: never show a full-screen error. Fall back to empty/defaults.
   final transactions = txAsync.valueOrNull ?? [];
   final goals = goalsAsync.valueOrNull ?? [];
   final userData = userAsync.valueOrNull ?? {};
+  final wsData = wsAsync.valueOrNull ?? {};
   final recurring = recAsync.valueOrNull ?? [];
 
-  final name = userData['displayName'] as String? ?? 'User';
+  // Keep loading state only if ALL streams are still loading with no value yet.
+  final allLoadingNoData = txAsync.isLoading && !txAsync.hasValue &&
+      goalsAsync.isLoading && !goalsAsync.hasValue &&
+      userAsync.isLoading && !userAsync.hasValue &&
+      wsAsync.isLoading && !wsAsync.hasValue &&
+      recAsync.isLoading && !recAsync.hasValue;
+  if (allLoadingNoData) return const AsyncValue.loading();
+
+  final name = wsData['name'] as String? ?? userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
-  final totalBalance = (userData['totalBalance'] as num?)?.toDouble() ?? 0.0;
+  final totalBalance = (wsData['totalBalance'] as num?)?.toDouble() ?? 0.0;
   final showProjections = userData['showProjections'] as bool? ?? false;
   
   final now = DateTime.now();
@@ -325,35 +334,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return dataAsync.when(
       data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
-      error: (e, stack) => Scaffold(
-        backgroundColor: AppColors.bgDeep,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), color: AppColors.danger, size: 60),
-                const SizedBox(height: 24),
-                const Text('Dashboard Error', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 8),
-                Text(ErrorHandler.userFriendlyError(e), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  onPressed: () => ref.invalidate(dashboardDataStreamProvider(user.uid)),
-                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: Colors.white),
-                  child: const Text('Retry'),
-                ),
-                TextButton(
-                  onPressed: () => ref.read(authServiceProvider).signOut(),
-                  child: const Text('Log Out', style: TextStyle(color: AppColors.danger)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
       loading: () => _DashboardSkeleton(),
+      error: (_, __) => _DashboardSkeleton(),
     );
   }
 }
@@ -471,7 +453,8 @@ class _DashboardView extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: () async {
-        ref.invalidate(dashboardDataStreamProvider(ref.read(authServiceProvider).currentUser!.uid));
+        final uid = ref.read(currentUserProvider)?.uid;
+        if (uid != null) ref.invalidate(dashboardDataStreamProvider(uid));
       },
       child: Center(
         child: Container(

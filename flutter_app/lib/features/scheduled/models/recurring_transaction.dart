@@ -1,6 +1,7 @@
 class RecurringTransaction {
   final String? id;
-  final String userId;
+  final String userId; // Creator's UID
+  final String workspaceId; // Belonging Workspace ID
   final double amount;
   final String category;
   final String description;
@@ -14,6 +15,7 @@ class RecurringTransaction {
   RecurringTransaction({
     this.id,
     required this.userId,
+    required this.workspaceId,
     required this.amount,
     required this.category,
     required this.description,
@@ -29,6 +31,7 @@ class RecurringTransaction {
     return RecurringTransaction(
       id: docId,
       userId: map['userId'] as String? ?? '',
+      workspaceId: map['workspaceId'] as String? ?? map['userId'] as String? ?? '',
       amount: (map['amount'] as num?)?.toDouble() ?? 0,
       category: map['category'] as String? ?? '',
       description: map['description'] as String? ?? '',
@@ -44,6 +47,7 @@ class RecurringTransaction {
   Map<String, dynamic> toMap() {
     return {
       'userId': userId,
+      'workspaceId': workspaceId,
       'amount': amount,
       'category': category,
       'description': description,

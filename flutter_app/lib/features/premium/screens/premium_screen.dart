@@ -19,7 +19,7 @@ class SubscriptionScreen extends ConsumerStatefulWidget {
 class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   late PaymentService _paymentService;
   bool _isVerifying = false;
-  bool _isYearly = true;
+  bool _isYearly = false;
 
   @override
   void initState() {
@@ -42,9 +42,9 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 
   void _handlePaymentSuccess(String tierId, {Map<String, dynamic>? paymentData}) {
+    if (!mounted) return;
     setState(() => _isVerifying = false);
     ref.read(premiumProvider.notifier).upgradeUserTier(tierId, paymentData: paymentData);
-    if (!mounted) return;
     final tier = ref.read(premiumProvider).tiers.firstWhere((t) => t.id == tierId, orElse: () => SubscriptionTier(id: tierId, name: tierId.toUpperCase(), price: 0, currency: 'INR', billingCycle: 'month', features: []));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -58,8 +58,8 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 
   void _handlePaymentError(String message) {
-    setState(() => _isVerifying = false);
     if (!mounted) return;
+    setState(() => _isVerifying = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),

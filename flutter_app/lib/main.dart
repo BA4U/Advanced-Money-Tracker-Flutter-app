@@ -13,6 +13,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'features/workspace_v2/services/email_service.dart';
 import 'core/services/cache_service.dart';
 import 'core/services/auth_service.dart';
+import 'core/services/offline_sync_service.dart';
 import 'core/widgets/splash_screen.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
@@ -25,6 +26,7 @@ void main() async {
   // Initialize Cache (Hive) before Firebase to prevent "Box not found" errors
   try {
     await CacheService.init();
+    await OfflineSyncService.ensureBox();
   } catch (e) {
     debugPrint('Cache init error: $e');
   }
@@ -89,9 +91,8 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    // Reduced from 1500ms → 500ms: long enough for the fade-in animation to
-    // play, but no longer artificially delaying the app.
-    Future.delayed(const Duration(milliseconds: 500), () {
+    // Splash screen duration: 1000ms (Grow and Fade Out effect)
+    Future.delayed(const Duration(milliseconds: 1000), () {
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 
@@ -102,7 +103,7 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
       platform.getPlatformInitializer().initAppState(ref);
 
       if (mounted) {
-        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
+        precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
       }
     });
   }

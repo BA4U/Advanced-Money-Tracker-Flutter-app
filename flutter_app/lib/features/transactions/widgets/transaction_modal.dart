@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,10 +7,12 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/services/offline_sync_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/services/local_notification_service.dart';
 import '../../../core/services/budget_alert_service.dart';
+import '../../../core/utils/formatters.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -66,7 +69,21 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
     final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
-    final selectedCat = categories.firstWhere((c) => c.name == _category, orElse: () => categories.firstWhere((c) => true, orElse: () => CategoryType(id: '', name: 'General', color: '#3B82F6', transactionType: 'expense', icon: 'tag')));
+    
+    // ENSURE FALLBACK: If user hasn't selected a category, or list is empty, use 'General'
+    final selectedCat = categories.firstWhere(
+      (c) => c.name == _category, 
+      orElse: () => categories.firstWhere(
+        (c) => c.transactionType == _type,
+        orElse: () => CategoryType(
+          id: 'temp_others', 
+          name: _type == 'income' ? 'Salary' : 'Other', 
+          color: _type == 'income' ? '#10B981' : '#64748B', 
+          transactionType: _type, 
+          icon: _type == 'income' ? 'money' : 'tag'
+        )
+      )
+    );
 
     final txn = Transaction(
       id: widget.transaction?.id,
@@ -77,7 +94,8 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       date: _selectedDate.millisecondsSinceEpoch,
       note: _noteController.text,
       type: _type,
-      userId: workspaceId,
+      userId: user.uid,
+      workspaceId: workspaceId,
       icon: selectedCat.icon,
       createdBy: widget.transaction?.createdBy ?? user.uid,
       createdByName: widget.transaction?.createdByName ??
@@ -91,10 +109,10 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
       
       if (widget.transaction == null) {
-        // In offline mode, Firestore.add returns a Future that only completes 
-        // when the data is written to the SERVER. To avoid hanging, we don't 'await' it if offline.
-        final saveFuture = firestore.addTransaction(txn, user.uid);
+        final saveFuture = firestore.addTransaction(txn);
         if (isOffline) {
+          unawaited(saveFuture);
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
           await saveFuture;
@@ -136,8 +154,10 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
         );
       } else {
-        final updateFuture = firestore.updateTransaction(widget.transaction!, txn, user.uid);
+        final updateFuture = firestore.updateTransaction(widget.transaction!, txn);
         if (isOffline) {
+          unawaited(updateFuture);
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
           _handleOfflineSave(context);
         } else {
           await updateFuture;
@@ -154,7 +174,16 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         );
       }
       
-      if (mounted && !isOffline) Navigator.pop(context);
+      if (mounted && !isOffline) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('🎉 Transaction of ${Formatters.compactCurrency(txn.amount)} added!'),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -426,10 +455,16 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         final user = ref.read(currentUserProvider);
         final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
         final firestore = ref.read(firestoreServiceProvider);
+        final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
         
-        await firestore.deleteTransaction(widget.transaction!, user!.uid);
+        if (isOffline) {
+          unawaited(ref.read(offlineSyncServiceProvider).markPending());
+          unawaited(firestore.deleteTransaction(widget.transaction!));
+        } else {
+          await firestore.deleteTransaction(widget.transaction!);
+        }
         
-        if (workspaceId != null) {
+        if (workspaceId != null && user != null) {
           await firestore.recordLog(
             workspaceId: workspaceId,
             userId: user.uid,
@@ -441,7 +476,15 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           );
         }
 
-        if (mounted) Navigator.pop(context);
+        if (mounted) {
+          if (isOffline) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Delete saved locally. Will sync when online.'),
+                backgroundColor: AppColors.warning, behavior: SnackBarBehavior.floating),
+            );
+          }
+          Navigator.pop(context);
+        }
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

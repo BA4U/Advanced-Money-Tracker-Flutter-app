@@ -5,6 +5,7 @@ import '../services/background_task_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/firestore_service.dart';
 import '../services/auth_service.dart';
+import '../services/offline_sync_service.dart';
 import 'platform_initializer.dart';
 
 class MobileInitializer implements PlatformInitializer {
@@ -17,6 +18,9 @@ class MobileInitializer implements PlatformInitializer {
   @override
   void initAppState(WidgetRef ref) {
     ref.read(fcmServiceProvider).initialize();
+    
+    // Initialize Offline Sync Service
+    ref.read(offlineSyncServiceProvider).init();
     
     // Initialize Local Notifications using the Provider instance
     final localNotif = ref.read(localNotificationServiceProvider);

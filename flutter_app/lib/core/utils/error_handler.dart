@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'formatters.dart';
 
 class ErrorHandler {
   static String userFriendlyError(dynamic error) {
@@ -41,10 +42,19 @@ class ErrorHandler {
       return 'Network error. Please check your internet connection.';
     }
 
-    if (error is FormatException) {
-      return 'Invalid data format. Please try again.';
+    if (Formatters.isIndexError(error)) {
+      return 'Setting up database indexes. This page will be ready in a minute.';
     }
 
-    return 'Something went wrong. Please try again.';
+    final String errorStr = error.toString();
+    if (errorStr.contains('Permission denied') || errorStr.contains('permission-denied')) {
+      return 'Permission denied. Please check your workspace access.';
+    }
+    
+    if (errorStr.contains('not-found')) {
+      return 'Data not found. It may have been deleted.';
+    }
+
+    return 'Something went wrong: ${errorStr.length > 50 ? errorStr.substring(0, 50) + "..." : errorStr}';
   }
 }
