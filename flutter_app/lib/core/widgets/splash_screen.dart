@@ -60,8 +60,10 @@ class _SplashScreenState extends State<SplashScreen>
       backgroundColor: const Color(0xFF0B0F19),
       body: Stack(
         children: [
-          // Centered brand lockup (logo already contains the wordmark).
-          Center(
+          // Brand lockup — nudged slightly above true center so it reads as
+          // optically centered against the progress bar + brand name below.
+          Align(
+            alignment: const Alignment(0.0, -0.16),
             child: FadeTransition(
               opacity: _fade,
               child: SlideTransition(
@@ -73,7 +75,7 @@ class _SplashScreenState extends State<SplashScreen>
                     children: [
                       Image.asset(
                         'assets/images/logo_square.png',
-                        width: 150,
+                        width: 130,
                         fit: BoxFit.contain,
                       ),
                       const SizedBox(height: 16),
@@ -121,11 +123,15 @@ class _SplashScreenState extends State<SplashScreen>
                   const SizedBox(height: 14),
                   Text(
                     'Advanced Money Tracker',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.white.withOpacity(0.5),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
+                      color: Colors.white.withOpacity(0.38),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ],
