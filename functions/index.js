@@ -127,44 +127,78 @@ function escapeHtml(value) {
   ));
 }
 
-/** Build the branded HTML invite email. Design lives in code (version-controlled). */
+/**
+ * Build the branded HTML invite email.
+ * Email-client-safe: TABLE-based layout + INLINE styles only (no <style> block,
+ * no flexbox/gap/media-queries) so it renders identically in Gmail, Apple Mail,
+ * Outlook, etc. — not just in browser previews.
+ */
 function buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay, inviteLink }) {
   const safeToName = escapeHtml(toName);
   const safeInviter = escapeHtml(inviterName);
   const safeWorkspace = escapeHtml(workspaceName);
   const safeRole = escapeHtml(roleDisplay);
+  const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+  const featureCell = (label) =>
+    `<td width="50%" valign="top" style="padding:4px;">
+       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+         <tr><td style="padding:10px 14px;font-family:${font};font-size:13px;color:#374151;">
+           <span style="color:#00A3FF;font-size:16px;line-height:13px;">&bull;</span>&nbsp; ${label}
+         </td></tr>
+       </table>
+     </td>`;
   return `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:32px 12px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.06);">
-        <tr><td style="background:#3B82F6;padding:28px 32px;text-align:center;">
-          <div style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-0.3px;">Advanced Money Tracker</div>
+<body style="margin:0;padding:0;background-color:#f4f6f9;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f6f9;">
+    <tr><td align="center" style="padding:32px 16px;">
+      <table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;width:100%;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #eef2f6;">
+
+        <tr><td align="center" style="background-color:#0088DD;padding:24px 20px;">
+          <span style="color:#ffffff;font-family:${font};font-size:18px;font-weight:700;letter-spacing:-0.2px;">Advanced Money Tracker</span>
         </td></tr>
-        <tr><td style="padding:36px 32px 8px;">
-          <div style="font-size:22px;font-weight:800;color:#0f172a;text-align:center;margin-bottom:8px;">You're invited! 🎉</div>
-          <p style="font-size:15px;line-height:1.6;color:#475569;text-align:center;margin:0 0 24px;">
-            Hi ${safeToName},<br>
-            <strong style="color:#0f172a;">${safeInviter}</strong> has invited you to join the workspace
-            <strong style="color:#0f172a;">&quot;${safeWorkspace}&quot;</strong> as
-            <strong style="color:#3B82F6;">${safeRole}</strong>.
-          </p>
-          <div style="text-align:center;margin:0 0 28px;">
-            <a href="${inviteLink}" style="display:inline-block;padding:14px 32px;background:#3B82F6;color:#ffffff;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px;">Accept Invitation</a>
-          </div>
-          <p style="font-size:12px;line-height:1.6;color:#94a3b8;text-align:center;margin:0;">
-            Or paste this link into your browser:<br>
-            <a href="${inviteLink}" style="color:#3B82F6;word-break:break-all;">${inviteLink}</a>
-          </p>
+
+        <tr><td style="padding:32px;font-family:${font};">
+          <p style="margin:0;font-size:16px;color:#1f2937;line-height:1.6;">Hi <strong style="color:#111827;">${safeToName}</strong>,</p>
+          <p style="margin:8px 0 0;font-size:16px;color:#1f2937;line-height:1.6;"><strong style="color:#111827;">${safeInviter}</strong> has invited you to join <strong style="color:#111827;">${safeWorkspace}</strong> on Advanced Money Tracker. You've been assigned the role below.</p>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:20px 0;">
+            <tr><td style="padding:14px 20px;border-bottom:1px solid #e2e8f0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td align="left" style="font-family:${font};font-size:13px;color:#64748b;font-weight:500;text-transform:uppercase;letter-spacing:0.4px;">Invited By</td>
+                <td align="right" style="font-family:${font};font-size:15px;color:#1f2937;font-weight:600;">${safeInviter}</td>
+              </tr></table>
+            </td></tr>
+            <tr><td style="padding:14px 20px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td align="left" style="font-family:${font};font-size:13px;color:#64748b;font-weight:500;text-transform:uppercase;letter-spacing:0.4px;">Your Role</td>
+                <td align="right"><span style="display:inline-block;background:#eef2ff;color:#0088DD;font-family:${font};font-size:13px;font-weight:600;padding:4px 14px;border-radius:20px;border:1px solid #b9def7;text-transform:capitalize;">${safeRole}</span></td>
+              </tr></table>
+            </td></tr>
+          </table>
+
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:8px 0 12px;">
+            <a href="${inviteLink}" target="_blank" style="display:inline-block;background-color:#0088DD;color:#ffffff;text-decoration:none;font-family:${font};font-size:16px;font-weight:600;padding:14px 40px;border-radius:10px;">Accept Invitation</a>
+            <p style="margin:12px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">Button not working? <a href="${inviteLink}" target="_blank" style="color:#0088DD;">Open Advanced Money Tracker</a> and go to your notifications.</p>
+          </td></tr></table>
+
+          <p style="margin:24px 0 10px;font-family:${font};font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;font-weight:600;">With Advanced Money Tracker you can</p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr>${featureCell('Track shared expenses')}${featureCell('Set monthly budgets')}</tr>
+            <tr>${featureCell('Collaborate in real time')}${featureCell('View AI-powered insights')}</tr>
+          </table>
         </td></tr>
-        <tr><td style="padding:20px 32px 32px;border-top:1px solid #eef2f6;">
-          <p style="font-size:11px;line-height:1.5;color:#b0b8c1;text-align:center;margin:0;">
+
+        <tr><td align="center" style="padding:24px 32px;border-top:1px solid #e2e8f0;">
+          <p style="margin:0;font-family:${font};font-size:12px;color:#94a3b8;line-height:1.6;">
+            <a href="https://advancedmoneytracker.com" target="_blank" style="color:#0088DD;text-decoration:none;font-weight:600;">advancedmoneytracker.com</a><br>
+            Advanced Money Tracker &mdash; Take control of your finances.<br>
             If you weren't expecting this invitation, you can safely ignore this email.<br>
-            &copy; Advanced Money Tracker
+            Need help? <a href="mailto:bg4uanujofficial@gmail.com" style="color:#0088DD;">Contact Support</a>
           </p>
         </td></tr>
+
       </table>
     </td></tr>
   </table>
