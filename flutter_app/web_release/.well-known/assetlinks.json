@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.advancedmoneytracker.advanced_money_tracker",
+      "sha256_cert_fingerprints": [
+        "EC:86:A1:5E:1B:DA:42:20:BA:C0:A4:5F:66:5D:E6:F3:CA:13:6E:C0:87:D6:16:F5:5C:A7:66:AF:AF:44:24:1C",
+        "E8:18:EB:E6:F4:10:15:0B:2D:15:D8:D3:5C:E7:CD:3D:A2:10:60:F8:84:43:20:EC:32:C8:B0:ED:C7:DA:9D:05"
+      ]
+    }
+  }
+]
