@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/services/firestore_service.dart';
@@ -5,8 +7,22 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../workspace/models/workspace.dart';
 import '../models/permissions.dart';
-import '../services/email_service.dart';
 import '../services/fcm_sender.dart';
+import '../../premium/providers/premium_provider.dart';
+
+/// In-memory rate limiter: max 5 invites per 60s per workspace
+final _inviteRateBuckets = <String, List<int>>{};
+
+void _checkInviteRateLimit(String workspaceId) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  final cutoff = now - 60000;
+  final bucket = _inviteRateBuckets.putIfAbsent(workspaceId, () => []);
+  bucket.removeWhere((ts) => ts < cutoff);
+  if (bucket.length >= 5) {
+    throw Exception('Too many invites sent. Please wait a moment before sending more.');
+  }
+  bucket.add(now);
+}
 
 final sendInviteV2Provider = Provider.autoDispose<
     Future<void> Function({
@@ -28,38 +44,102 @@ final sendInviteV2Provider = Provider.autoDispose<
     final firestore = ref.read(firestoreServiceProvider);
     final normalizedEmail = targetEmail.trim().toLowerCase();
 
-    // Check if a pending invite already exists
-    final pendingInvites = await firestore.db
-        .collection(FirebaseConstants.workspaceInvitesCollection)
-        .where('workspaceId', isEqualTo: workspaceId)
-        .where('email', isEqualTo: normalizedEmail)
-        .where('status', isEqualTo: 'pending')
-        .get();
+    _checkInviteRateLimit(workspaceId);
 
-    if (pendingInvites.docs.isNotEmpty) {
-      throw Exception('An invitation is already pending for this email.');
+    // 1. Check if a pending invite already exists
+    // NOTE: This query requires a composite index (workspaceId, email, status).
+    // If it fails due to missing index, we catch and log but proceed to avoid blocking.
+    try {
+      final pendingInvites = await firestore.db
+          .collection(FirebaseConstants.workspaceInvitesCollection)
+          .where('workspaceId', isEqualTo: workspaceId)
+          .where('email', isEqualTo: normalizedEmail)
+          .where('status', isEqualTo: 'pending')
+          .limit(1)
+          .get();
+
+      if (pendingInvites.docs.isNotEmpty) {
+        throw Exception('An invitation is already pending for this email.');
+      }
+    } catch (e) {
+      if (e.toString().contains('index')) {
+        debugPrint('Firestore Warning: Missing index for workspace_invites query. Skipping duplicate check.');
+      } else if (e.toString().contains('permission-denied')) {
+        // Fallback for strict rules: proceed and let the creation fail if actually unauthorized
+        debugPrint('Firestore Warning: Permission denied on duplicate check. Proceeding anyway.');
+      } else {
+        rethrow;
+      }
     }
 
-    // Check if the user is already a member
-    final userQuery = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .where('email', isEqualTo: normalizedEmail)
-        .limit(1)
+    // 2. Check if the user is already a member
+    // We get this from the local state or fetch the workspace doc again
+    final workspaceDoc = await firestore.db
+        .collection(FirebaseConstants.workspacesCollection)
+        .doc(workspaceId)
         .get();
-
-    if (userQuery.docs.isNotEmpty) {
-      final targetUserId = userQuery.docs.first.id;
-      final workspaceDoc = await firestore.db
-          .collection(FirebaseConstants.workspacesCollection)
-          .doc(workspaceId)
-          .get();
-      
-      final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
-      if (members != null && members.containsKey(targetUserId)) {
+    
+    final members = workspaceDoc.data()?['members'] as Map<String, dynamic>?;
+    if (members != null) {
+      bool alreadyMember = members.values.any((m) => 
+        (m as Map<String, dynamic>)['email']?.toString().toLowerCase() == normalizedEmail
+      );
+      if (alreadyMember) {
         throw Exception('This user is already a member of the workspace.');
       }
     }
 
+    // 2b. Verify the invitee has an account before creating any document.
+    // Without this check, the Firestore stream updates the UI immediately on
+    // doc creation, showing a "sent" invite for an email that doesn't exist.
+    try {
+      final userQuery = await firestore.db
+          .collection(FirebaseConstants.usersCollection)
+          .where('email', isEqualTo: normalizedEmail)
+          .limit(1)
+          .get();
+
+      if (userQuery.docs.isEmpty) {
+        throw Exception(
+          'No account found for "$normalizedEmail". '
+          'They need to sign up on Advanced Money Tracker before you can invite them.',
+        );
+      }
+    } catch (e) {
+      if (e.toString().contains('index') ||
+          e.toString().contains('permission-denied')) {
+        // Firestore index/permission issue — proceed and let later steps handle it
+        debugPrint('User lookup failed (non-blocking): $e');
+      } else {
+        rethrow;
+      }
+    }
+
+    // 2c. Daily invite limit for Premium users (max 5/day to save EmailJS credits)
+    final isPremium = ref.read(isPremiumProvider);
+    final isPro = ref.read(isProProvider);
+    if (isPremium && !isPro) {
+      final wsData = workspaceDoc.data() ?? {};
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final inviteDate = wsData['dailyInviteDate'] as String? ?? '';
+      int dailyCount = wsData['dailyInviteCount'] as int? ?? 0;
+
+      if (inviteDate != today) {
+        dailyCount = 0;
+        await firestore.workspaces.doc(workspaceId).set({
+          'dailyInviteCount': 1,
+          'dailyInviteDate': today,
+        }, SetOptions(merge: true));
+      } else if (dailyCount >= 5) {
+        throw Exception('Daily invite limit reached (max 5/day). Try again tomorrow.');
+      } else {
+        await firestore.workspaces.doc(workspaceId).update({
+          'dailyInviteCount': FieldValue.increment(1),
+        });
+      }
+    }
+
+    // 3. Create the invitation document
     final docRef = await firestore.db
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .add({
@@ -75,15 +155,22 @@ final sendInviteV2Provider = Provider.autoDispose<
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    await _notifyInvitee(
-      firestore: firestore,
-      targetEmail: normalizedEmail,
-      workspaceName: workspaceName,
-      invitedByName:
-          user.displayName ?? user.email?.split('@').first ?? 'User',
-      workspaceId: workspaceId,
-      inviteId: docRef.id,
-    );
+    try {
+      await _notifyInvitee(
+        firestore: firestore,
+        targetEmail: normalizedEmail,
+        workspaceName: workspaceName,
+        invitedByName:
+            user.displayName ?? user.email?.split('@').first ?? 'User',
+        workspaceId: workspaceId,
+        inviteId: docRef.id,
+      );
+    } catch (e) {
+      // Email/notification failure is non-critical — the cloud function
+      // onInviteCreated will send the email server-side. The invite
+      // document stays so the link works when the user clicks it.
+      debugPrint('Invite notification failed (non-critical): $e');
+    }
 
     await firestore.recordLog(
       workspaceId: workspaceId,
@@ -105,6 +192,12 @@ Future<void> _notifyInvitee({
   required String workspaceId,
   required String inviteId,
 }) async {
+  // Email is sent server-side by the onInviteCreated Cloud Function (via Resend).
+  // The client never handles email credentials. Here we only create the in-app
+  // notification + FCM push for users who already have an account.
+
+  // Look up registered user for in-app notification + FCM push
+  // (non-critical — failures here won't rollback the invite)
   try {
     final userQuery = await firestore.db
         .collection(FirebaseConstants.usersCollection)
@@ -112,24 +205,11 @@ Future<void> _notifyInvitee({
         .limit(1)
         .get();
 
-    if (userQuery.docs.isEmpty) {
-      await EmailService.sendInviteEmail(
-        toEmail: targetEmail,
-        inviterName: invitedByName,
-        workspaceName: workspaceName,
-      );
-      return;
-    }
-
-    // Even if user exists, we still want to send an email!
-    await EmailService.sendInviteEmail(
-      toEmail: targetEmail,
-      inviterName: invitedByName,
-      workspaceName: workspaceName,
-    );
+    if (userQuery.docs.isEmpty) return;
 
     final targetUid = userQuery.docs.first.id;
 
+    // Create in-app notification (appears in notification bell + screen)
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
         .add({
@@ -137,32 +217,39 @@ Future<void> _notifyInvitee({
       'type': 'workspace_invite',
       'title': 'Workspace Invitation',
       'message': '$invitedByName invited you to "$workspaceName"',
-      'link': '/workspace-invite/$inviteId',
+      'link': '/invite?id=$inviteId',
       'inviteId': inviteId,
       'workspaceId': workspaceId,
       'read': false,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    final userDoc = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .doc(targetUid)
-        .get();
-    final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
-    if (fcmTokens != null && fcmTokens.isNotEmpty) {
-      await FcmSender.sendToMultipleTokens(
-        tokens: fcmTokens.cast<String>(),
-        title: 'Workspace Invitation',
-        body: '$invitedByName invited you to "$workspaceName"',
-        data: {
-          'type': 'workspace_invite',
-          'route': '/notifications',
-          'workspaceId': workspaceId,
-          'inviteId': inviteId,
-        },
-      );
+    // Step 3: Send FCM push notification (non-critical)
+    try {
+      final userDoc = await firestore.db
+          .collection(FirebaseConstants.usersCollection)
+          .doc(targetUid)
+          .get();
+      final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
+      if (fcmTokens != null && fcmTokens.isNotEmpty) {
+        await FcmSender.sendToMultipleTokens(
+          tokens: fcmTokens.cast<String>(),
+          title: 'Workspace Invitation',
+          body: '$invitedByName invited you to "$workspaceName"',
+          data: {
+            'type': 'workspace_invite',
+            'route': '/notifications',
+            'workspaceId': workspaceId,
+            'inviteId': inviteId,
+          },
+        );
+      }
+    } catch (e) {
+      debugPrint('FCM push failed (non-critical): $e');
     }
-  } catch (_) {}
+  } catch (e) {
+    debugPrint('In-app notification creation failed (non-critical): $e');
+  }
 }
 
 /// Stream of pending invitations sent FROM a workspace (for owner/admin view).
@@ -193,6 +280,18 @@ final cancelInviteProvider =
         .collection(FirebaseConstants.workspaceInvitesCollection)
         .doc(inviteId)
         .update({'status': 'cancelled'});
+  };
+});
+
+/// Change the role on a pending invite before acceptance.
+final changeInviteRoleProvider =
+    Provider.autoDispose<Future<void> Function({required String inviteId, required String role})>((ref) {
+  return ({required String inviteId, required String role}) async {
+    final firestore = ref.read(firestoreServiceProvider);
+    await firestore.db
+        .collection(FirebaseConstants.workspaceInvitesCollection)
+        .doc(inviteId)
+        .update({'role': role});
   };
 });
 
@@ -255,8 +354,23 @@ final acceptInviteProvider = Provider.autoDispose<
   return ({required WorkspaceInvite invite}) async {
     final firestore = ref.read(firestoreServiceProvider);
     final user = ref.read(currentUserProvider);
-    if (invite.id == null || user == null) return;
+    if (invite.id == null) throw Exception('Invalid invitation');
+    if (user == null) throw Exception('Not authenticated');
 
+    // Check workspace still exists before accepting
+    final wsDoc = await firestore.db
+        .collection(FirebaseConstants.workspacesCollection)
+        .doc(invite.workspaceId)
+        .get();
+    if (!wsDoc.exists) {
+      await firestore.db
+          .collection(FirebaseConstants.workspaceInvitesCollection)
+          .doc(invite.id)
+          .delete();
+      throw Exception('This workspace no longer exists.');
+    }
+
+    final joinedAt = DateTime.now().millisecondsSinceEpoch;
     final batch = firestore.db.batch();
 
     // 1. Update invite status
@@ -265,7 +379,8 @@ final acceptInviteProvider = Provider.autoDispose<
         .doc(invite.id);
     batch.update(inviteRef, {
       'status': 'accepted',
-      'acceptedAt': DateTime.now().millisecondsSinceEpoch,
+      'acceptedAt': joinedAt,
+      'acceptedBy': user.uid,
     });
 
     // 2. Add user to workspace members
@@ -278,7 +393,7 @@ final acceptInviteProvider = Provider.autoDispose<
       'userId': user.uid,
       'role': invite.role,
       'email': user.email,
-      'joinedAt': DateTime.now().millisecondsSinceEpoch,
+      'joinedAt': joinedAt,
       'status': 'accepted',
       'invitedBy': invite.invitedBy,
       'invitedByName': invite.invitedByName,
@@ -304,7 +419,7 @@ final acceptInviteProvider = Provider.autoDispose<
       'lastActiveWorkspace': invite.workspaceId,
     }, SetOptions(merge: true));
 
-    // 4. Notify the inviter (optional but good UX)
+    // 4. Notify the inviter
     if (invite.invitedBy.isNotEmpty) {
       final notifRef = firestore.db.collection(FirebaseConstants.notificationsCollection).doc();
       batch.set(notifRef, {
@@ -313,12 +428,10 @@ final acceptInviteProvider = Provider.autoDispose<
         'title': 'Invitation Accepted',
         'message': '${user.displayName ?? user.email ?? "Someone"} joined "${invite.workspaceName}"',
         'read': false,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'createdAt': joinedAt,
       });
     }
 
     await batch.commit();
-
-    // 4. Switch active workspace to this new one is handled by the user UI (or we can just leave it as lastActiveWorkspace updated above).
   };
 });
