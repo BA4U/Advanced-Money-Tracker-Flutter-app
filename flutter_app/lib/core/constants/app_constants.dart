@@ -4,7 +4,8 @@ import '../theme/colors.dart';
 class AppConstants {
   AppConstants._();
 
-  static const appVersion = '3.0.3';
+  // Keep in sync with the `version:` in pubspec.yaml on every release.
+  static const appVersion = '3.1.4';
 
   static const String supportEmail = 'support@moneytracker.app';
 
