@@ -314,6 +314,83 @@ exports.onInviteCreated = onDocumentCreated(
 );
 
 /**
+ * Accept a workspace invitation — server-side, admin-privileged.
+ * Validates that the caller owns the invite (email match) and that it's still
+ * pending, then adds them to the workspace, marks the invite accepted, updates
+ * their user doc, and notifies the inviter. Runs with admin rights so a
+ * legitimate join can never be blocked by client-side security-rule edge cases.
+ */
+exports.acceptWorkspaceInvite = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to join.");
+  const uid = request.auth.uid;
+  const inviteId = request.data && request.data.inviteId;
+  if (!inviteId) throw new HttpsError("invalid-argument", "Missing invitation id.");
+
+  const inviteRef = db.collection('workspace_invites').doc(inviteId);
+  const inviteSnap = await inviteRef.get();
+  if (!inviteSnap.exists) throw new HttpsError("not-found", "This invitation no longer exists.");
+  const invite = inviteSnap.data();
+
+  if (invite.status && invite.status !== 'pending') {
+    throw new HttpsError("failed-precondition", "This invitation is no longer active.");
+  }
+
+  // Verify the invite belongs to the caller (prefer token email; fall back to
+  // the stored user email if the token doesn't carry one).
+  let callerEmail = (request.auth.token.email || '').trim().toLowerCase();
+  if (!callerEmail) {
+    const userSnap = await db.collection('users').doc(uid).get();
+    callerEmail = (userSnap.data() && userSnap.data().email || '').trim().toLowerCase();
+  }
+  const inviteEmail = (invite.email || '').trim().toLowerCase();
+  if (!inviteEmail || inviteEmail !== callerEmail) {
+    throw new HttpsError("permission-denied", "This invitation was sent to a different email address.");
+  }
+
+  const wsRef = db.collection('workspaces').doc(invite.workspaceId);
+  const wsSnap = await wsRef.get();
+  if (!wsSnap.exists) {
+    await inviteRef.delete().catch(() => {});
+    throw new HttpsError("not-found", "This workspace no longer exists.");
+  }
+
+  const now = Date.now();
+  const displayName = request.auth.token.name || null;
+  const memberData = {
+    userId: uid,
+    role: invite.role || 'viewer',
+    email: request.auth.token.email || callerEmail,
+    joinedAt: now,
+    status: 'accepted',
+    invitedBy: invite.invitedBy || '',
+    invitedByName: invite.invitedByName || '',
+    inviteId: inviteId,
+  };
+  if (invite.permissions) memberData.permissions = invite.permissions;
+  if (displayName) memberData.displayName = displayName;
+
+  const batch = db.batch();
+  batch.set(wsRef, { members: { [uid]: memberData } }, { merge: true });
+  batch.update(inviteRef, { status: 'accepted', acceptedAt: now, acceptedBy: uid });
+  batch.set(db.collection('users').doc(uid), {
+    acceptedWorkspaceInvites: FieldValue.arrayUnion(invite.workspaceId),
+    lastActiveWorkspace: invite.workspaceId,
+  }, { merge: true });
+  if (invite.invitedBy) {
+    batch.set(db.collection('notifications').doc(), {
+      userId: invite.invitedBy,
+      type: 'invite_accepted',
+      title: 'Invitation Accepted',
+      message: `${displayName || callerEmail || 'Someone'} joined "${invite.workspaceName || 'the workspace'}"`,
+      read: false,
+      createdAt: now,
+    });
+  }
+  await batch.commit();
+  return { success: true, workspaceId: invite.workspaceId };
+});
+
+/**
  * Server-side AI quota enforcement.
  * Reads user's tier and daily usage, rejects if limit exceeded,
  * and atomically increments the counter on success.

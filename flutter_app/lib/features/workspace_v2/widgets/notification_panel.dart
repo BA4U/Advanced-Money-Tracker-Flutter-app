@@ -10,7 +10,8 @@ import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class NotificationPanel extends ConsumerWidget {
-  const NotificationPanel({super.key});
+  final VoidCallback? onClose;
+  const NotificationPanel({super.key, this.onClose});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -137,7 +138,7 @@ class NotificationPanel extends ConsumerWidget {
                   ),
                   itemBuilder: (context, index) {
                     final note = notifications[index];
-                    return _NotificationTile(note: note);
+                    return _NotificationTile(note: note, onClose: onClose);
                   },
                 );
               },
@@ -151,8 +152,9 @@ class NotificationPanel extends ConsumerWidget {
 
 class _NotificationTile extends ConsumerStatefulWidget {
   final AppNotification note;
+  final VoidCallback? onClose;
 
-  const _NotificationTile({required this.note});
+  const _NotificationTile({required this.note, this.onClose});
 
   @override
   ConsumerState<_NotificationTile> createState() => _NotificationTileState();
@@ -254,6 +256,7 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
                   onPressed: _isProcessing
                       ? null
                       : () async {
+                          final messenger = ScaffoldMessenger.of(context);
                           setState(() => _isProcessing = true);
                           try {
                             await ref.read(acceptInviteProvider)(invite: invite);
@@ -261,17 +264,15 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
                             if (!note.read && note.id != null) {
                               ref.read(markNotificationAsReadProvider)(note.id!);
                             }
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Joined workspace!'), backgroundColor: AppColors.success),
-                              );
-                            }
+                            widget.onClose?.call();
+                            messenger.showSnackBar(
+                              const SnackBar(content: Text('Joined workspace!'), backgroundColor: AppColors.success),
+                            );
                           } catch (e) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
-                              );
-                            }
+                            widget.onClose?.call();
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                            );
                           } finally {
                             if (mounted) setState(() => _isProcessing = false);
                           }
@@ -294,18 +295,22 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
                   onPressed: _isProcessing
                       ? null
                       : () async {
+                          final messenger = ScaffoldMessenger.of(context);
                           setState(() => _isProcessing = true);
                           try {
                             await ref.read(declineInviteProvider)(invite: invite);
                             if (!note.read && note.id != null) {
                               ref.read(markNotificationAsReadProvider)(note.id!);
                             }
+                            widget.onClose?.call();
+                            messenger.showSnackBar(
+                              const SnackBar(content: Text('Invitation declined.')),
+                            );
                           } catch (e) {
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
-                              );
-                            }
+                            widget.onClose?.call();
+                            messenger.showSnackBar(
+                              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                            );
                           } finally {
                             if (mounted) setState(() => _isProcessing = false);
                           }

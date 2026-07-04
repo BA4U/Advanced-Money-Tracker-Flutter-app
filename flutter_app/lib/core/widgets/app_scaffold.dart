@@ -598,10 +598,15 @@ class _NotificationBellState extends ConsumerState<_NotificationBell> {
                 child: Container(color: Colors.black.withOpacity(0.2)),
               ),
             ),
-            const Positioned(
+            Positioned(
               top: 80,
               right: 24,
-              child: NotificationPanel(),
+              child: NotificationPanel(
+                onClose: () {
+                  _overlayEntry?.remove();
+                  _overlayEntry = null;
+                },
+              ),
             ),
           ],
         ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/constants/firebase_constants.dart';
@@ -357,86 +358,19 @@ final userPendingInvitesProvider =
 final acceptInviteProvider = Provider.autoDispose<
     Future<void> Function({required WorkspaceInvite invite})>((ref) {
   return ({required WorkspaceInvite invite}) async {
-    final firestore = ref.read(firestoreServiceProvider);
-    final user = ref.read(currentUserProvider);
-    if (invite.id == null) throw Exception('Invalid invitation');
-    if (user == null) throw Exception('Not authenticated');
+    if (invite.id == null) throw Exception('Invalid invitation.');
 
-    // Check workspace still exists before accepting
-    final wsDoc = await firestore.db
-        .collection(FirebaseConstants.workspacesCollection)
-        .doc(invite.workspaceId)
-        .get();
-    if (!wsDoc.exists) {
-      await firestore.db
-          .collection(FirebaseConstants.workspaceInvitesCollection)
-          .doc(invite.id)
-          .delete();
-      throw Exception('This workspace no longer exists.');
+    // Joining runs through an admin-privileged Cloud Function so a legitimate
+    // join can never be blocked by client-side security-rule edge cases. The
+    // function verifies the invite (email match + pending) and, server-side,
+    // adds the member with the assigned role, marks the invite accepted,
+    // updates the user doc and notifies the inviter.
+    try {
+      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('acceptWorkspaceInvite');
+      await callable.call({'inviteId': invite.id});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Could not join the workspace. Please try again.');
     }
-
-    final joinedAt = DateTime.now().millisecondsSinceEpoch;
-    final batch = firestore.db.batch();
-
-    // 1. Update invite status
-    final inviteRef = firestore.db
-        .collection(FirebaseConstants.workspaceInvitesCollection)
-        .doc(invite.id);
-    batch.update(inviteRef, {
-      'status': 'accepted',
-      'acceptedAt': joinedAt,
-      'acceptedBy': user.uid,
-    });
-
-    // 2. Add user to workspace members
-    final workspaceRef = firestore.db
-        .collection(FirebaseConstants.workspacesCollection)
-        .doc(invite.workspaceId);
-    
-    // We add the user to the members map with their details
-    final memberData = {
-      'userId': user.uid,
-      'role': invite.role,
-      'email': user.email,
-      'joinedAt': joinedAt,
-      'status': 'accepted',
-      'invitedBy': invite.invitedBy,
-      'invitedByName': invite.invitedByName,
-      'inviteId': invite.id,
-      if (invite.permissions != null) 'permissions': invite.permissions!.toMap(),
-    };
-    if (user.displayName != null) {
-      memberData['displayName'] = user.displayName;
-    }
-
-    batch.set(workspaceRef, {
-      'members': {
-        user.uid: memberData
-      }
-    }, SetOptions(merge: true));
-
-    // 3. Update user record
-    final userRef = firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .doc(user.uid);
-    batch.set(userRef, {
-      'acceptedWorkspaceInvites': FieldValue.arrayUnion([invite.workspaceId]),
-      'lastActiveWorkspace': invite.workspaceId,
-    }, SetOptions(merge: true));
-
-    // 4. Notify the inviter
-    if (invite.invitedBy.isNotEmpty) {
-      final notifRef = firestore.db.collection(FirebaseConstants.notificationsCollection).doc();
-      batch.set(notifRef, {
-        'userId': invite.invitedBy,
-        'type': 'invite_accepted',
-        'title': 'Invitation Accepted',
-        'message': '${user.displayName ?? user.email ?? "Someone"} joined "${invite.workspaceName}"',
-        'read': false,
-        'createdAt': joinedAt,
-      });
-    }
-
-    await batch.commit();
   };
 });
