@@ -1,16 +1,18 @@
-// Vercel Serverless Function — creates a Razorpay Subscription
-// Uses pre-configured monthly plans from Razorpay dashboard
-// Returns a hosted short_url the user is redirected to for checkout
+// Vercel Serverless Function — creates a one-time Razorpay Order at a
+// server-fixed price. The client can never influence the amount charged;
+// it only picks which tier/billing cycle it wants, and the price is looked
+// up here from PRICES below.
 
 const https = require('https');
 
 const KEY_ID     = process.env.RAZORPAY_KEY_ID;
 const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 
-// Map tier IDs → Razorpay plan IDs (created in Razorpay dashboard)
-const PLAN_IDS = {
-  'premium': 'plan_SwNml7GOmkLRlh', // Savvy Plan ₹499/month
-  'pro':     'plan_SwNoxpVpdbvdeH', // Pro Plan ₹999/month
+// Amounts in INR paise. Keep in sync with SubscriptionTier prices in
+// flutter_app/lib/features/premium/providers/premium_provider.dart.
+const PRICES = {
+  premium: { monthly: 49900, yearly: 399900 },
+  pro:     { monthly: 99900, yearly: 799900 },
 };
 
 module.exports = async (req, res) => {
@@ -21,27 +23,32 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { tierId, userId, userEmail, userName } = req.body;
+  const { tierId, billingCycle, userId, userEmail, userName } = req.body;
+  const cycle = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const amount = PRICES[tierId] && PRICES[tierId][cycle];
 
-  const planId = PLAN_IDS[tierId];
-  if (!planId) {
-    return res.status(400).json({ error: `Unknown tier: ${tierId}` });
+  if (!amount) {
+    return res.status(400).json({ error: `Unknown tier/cycle: ${tierId}/${cycle}` });
   }
 
   if (!KEY_ID || !KEY_SECRET) {
     return res.status(500).json({ error: 'Payment not configured' });
   }
 
-  const subscriptionData = JSON.stringify({
-    plan_id: planId,
-    total_count: 12,       // 12 months; Razorpay auto-renews
-    quantity: 1,
-    customer_notify: 1,    // Razorpay sends email receipts to customer
+  // tierId/billingCycle are stored in the order's own notes on Razorpay's
+  // side. verify-payment.js reads them back from there (not from anything
+  // the client sends at verification time) as the source of truth for what
+  // was actually purchased.
+  const orderData = JSON.stringify({
+    amount,
+    currency: 'INR',
+    receipt: `${tierId}_${cycle}_${(userId || 'anon').slice(0, 20)}_${Date.now()}`,
     notes: {
-      userId:   userId   || 'anonymous',
-      tierId:   tierId   || 'premium',
+      userId: userId || 'anonymous',
+      tierId,
+      billingCycle: cycle,
       userEmail: userEmail || '',
-      userName:  userName  || '',
+      userName: userName || '',
     },
   });
 
@@ -50,33 +57,34 @@ module.exports = async (req, res) => {
   return new Promise((resolve) => {
     const options = {
       hostname: 'api.razorpay.com',
-      path: '/v1/subscriptions',
+      path: '/v1/orders',
       method: 'POST',
       headers: {
         'Authorization':  `Basic ${auth}`,
         'Content-Type':   'application/json',
-        'Content-Length': Buffer.byteLength(subscriptionData),
+        'Content-Length': Buffer.byteLength(orderData),
       },
     };
 
     const rzpReq = https.request(options, (rzpRes) => {
       let body = '';
-      rzpRes.on('data', (chunk) => body += chunk);
+      rzpRes.on('data', (chunk) => (body += chunk));
       rzpRes.on('end', () => {
         try {
           const data = JSON.parse(body);
           if (rzpRes.statusCode === 200) {
-            const { userId, tierId } = req.body;
             res.status(200).json({
-              subscriptionId: data.id,
-              shortUrl:       data.short_url,  // hosted checkout page
-              tierId:         tierId || 'premium',
-              userId:         userId || 'anonymous',
+              orderId:  data.id,
+              amount:   data.amount,
+              currency: data.currency,
+              keyId:    KEY_ID,
+              tierId,
+              billingCycle: cycle,
             });
           } else {
-            console.error('[Subscription] Razorpay error:', rzpRes.statusCode, body);
+            console.error('[CreateOrder] Razorpay error:', rzpRes.statusCode, body);
             res.status(rzpRes.statusCode).json({
-              error: data.error?.description || 'Subscription creation failed',
+              error: data.error?.description || 'Order creation failed',
             });
           }
         } catch {
@@ -91,7 +99,7 @@ module.exports = async (req, res) => {
       resolve();
     });
 
-    rzpReq.write(subscriptionData);
+    rzpReq.write(orderData);
     rzpReq.end();
   });
 };

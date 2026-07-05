@@ -85,6 +85,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       email: user.email ?? '',
       userId: user.uid,
       keyId: state.razorpayKeyId ?? '',
+      billingCycle: _isYearly ? 'yearly' : 'monthly',
     );
   }
 
