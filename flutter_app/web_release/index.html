@@ -164,6 +164,18 @@
     </div>
   </div>
 
+  <script>
+    // Native HTML loader has no auto-dismiss; Flutter dispatches this event
+    // on the window once the first frame is actually painted.
+    window.addEventListener('flutter-first-frame', function () {
+      var loader = document.querySelector('.loading-container');
+      if (loader) {
+        loader.style.transition = 'opacity 0.35s ease';
+        loader.style.opacity = '0';
+        setTimeout(function () { loader.remove(); }, 350);
+      }
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
