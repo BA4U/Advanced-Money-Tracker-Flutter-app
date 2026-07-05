@@ -1,5 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:razorpay_flutter/razorpay_flutter.dart';
+
+const _kApiBase = 'https://app.advancedmoneytracker.com/api';
 
 class PlatformPaymentImpl {
   late Razorpay _razorpay;
@@ -24,6 +28,7 @@ class PlatformPaymentImpl {
     required String email,
     required String keyId,
     String? userId,
+    String billingCycle = 'monthly',
   }) async {
     if (keyId.isEmpty || keyId.contains('placeholder')) {
       onPaymentError?.call('Payment is not configured. Please contact support.');
@@ -40,23 +45,42 @@ class PlatformPaymentImpl {
     onVerificationStarted?.call();
 
     try {
-      // Direct Amount-based Payment (No Cloud Functions)
-      // Note: This is less secure as amount is client-side, 
-      // but it's the "Free/No-Functions" approach.
+      // The order (and its price) is created server-side, at a fixed price
+      // looked up from tierId/billingCycle — the client can no longer set
+      // its own amount, closing the "pay ₹1, get Pro" hole.
+      final orderRes = await http.post(
+        Uri.parse('$_kApiBase/create-order'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'tierId': tierId,
+          'billingCycle': billingCycle,
+          'userId': userId,
+          'userEmail': email,
+          'userName': name,
+        }),
+      );
+
+      if (orderRes.statusCode != 200) {
+        final err = (jsonDecode(orderRes.body) as Map)['error'] ?? 'Could not start payment.';
+        onPaymentError?.call(err.toString());
+        _pendingTierId = null;
+        return;
+      }
+
+      final order = jsonDecode(orderRes.body) as Map<String, dynamic>;
+
       var options = {
-        'key': keyId,
-        'amount': (amount * 100).toInt(), // Amount is in paise
+        'key': order['keyId'],
+        'amount': order['amount'],
+        'currency': order['currency'] ?? 'INR',
+        'order_id': order['orderId'],
         'name': 'Advanced Money Tracker',
         'description': '${tierId.toUpperCase()} Plan Upgrade',
         'timeout': 300, // in seconds
         'prefill': {
-          'contact': '', 
+          'contact': '',
           'email': email,
           'name': name,
-        },
-        'notes': {
-          'userId': userId ?? 'anonymous',
-          'tierId': tierId,
         },
         'theme': {
           'color': '#FF9800',

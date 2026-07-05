@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 
+const DURATION_DAYS = { monthly: 30, yearly: 365 };
+const AI_DAILY_LIMIT = { premium: 20, pro: 999 };
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -12,9 +15,9 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { paymentId, orderId, signature, userId, tierId } = req.body;
+  const { paymentId, orderId, signature, userId } = req.body;
 
-  if (!paymentId || !orderId || !signature || !userId || !tierId) {
+  if (!paymentId || !orderId || !signature || !userId) {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
@@ -33,22 +36,41 @@ module.exports = async (req, res) => {
       return res.status(400).json({ error: 'Invalid payment signature', verified: false });
     }
 
-    // Step 2: Fetch payment from Razorpay to confirm status
+    // Step 2: Fetch the ORDER from Razorpay — this is the authoritative
+    // record of what was actually purchased (tierId/billingCycle live in
+    // its notes, set by create-order.js, never touched by the client). We
+    // never trust a tierId the client sends at verification time.
+    const order = await razorpayGet(`/v1/orders/${orderId}`);
+    if (!order || !order.notes || !order.notes.tierId) {
+      return res.status(400).json({ error: 'Order not found', verified: false });
+    }
+    if (order.notes.userId !== userId) {
+      return res.status(400).json({ error: 'Order does not belong to this user', verified: false });
+    }
+
+    const tierId = order.notes.tierId;
+    const billingCycle = order.notes.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    if (!AI_DAILY_LIMIT[tierId]) {
+      return res.status(400).json({ error: 'Order has no valid tier', verified: false });
+    }
+
+    // Step 3: Fetch the payment and confirm it's captured, for this exact
+    // order, at the order's own (server-fixed) amount.
     const payment = await razorpayGet(`/v1/payments/${paymentId}`);
 
     if (!payment || payment.status !== 'captured') {
       return res.status(400).json({
-        error: payment?.status === 'captured' ? null : `Payment not captured (status: ${payment?.status})`,
+        error: `Payment not captured (status: ${payment?.status})`,
         verified: false,
       });
     }
 
-    // Step 3: Verify amount matches (prevent amount tampering)
-    if (payment.order_id !== orderId) {
+    if (payment.order_id !== orderId || payment.amount !== order.amount) {
       return res.status(400).json({ error: 'Payment does not match order', verified: false });
     }
 
-    // Step 4: Update Firestore using Admin SDK
+    // Step 4: Grant tier via Admin SDK — bypasses firestore.rules, which
+    // deliberately blocks clients from writing these fields directly.
     const admin = require('firebase-admin');
 
     if (admin.apps.length === 0) {
@@ -62,18 +84,18 @@ module.exports = async (req, res) => {
     }
 
     const db = admin.firestore();
+    const now = Date.now();
+    const expiresAt = now + DURATION_DAYS[billingCycle] * 24 * 60 * 60 * 1000;
 
     const updates = {
       tier: tierId,
+      aiDailyLimit: AI_DAILY_LIMIT[tierId],
+      smartAdvisor: true,
+      planExpiresAt: expiresAt,
       paymentStatus: 'captured',
       paymentId: paymentId,
       lastUpgradeAt: admin.firestore.FieldValue.serverTimestamp(),
     };
-
-    if (tierId === 'premium' || tierId === 'pro') {
-      updates.aiDailyLimit = tierId === 'pro' ? 999 : 50;
-      updates.smartAdvisor = true;
-    }
 
     await db.collection('users').doc(userId).update(updates);
 
@@ -84,13 +106,13 @@ module.exports = async (req, res) => {
       action: 'upgraded',
       entityType: 'subscription',
       entityName: tierId.toUpperCase(),
-      timestamp: Date.now(),
+      timestamp: now,
       workspaceId: userId,
-      details: { method: 'verify-payment', paymentId: paymentId },
+      details: { method: 'verify-payment', paymentId: paymentId, billingCycle },
     });
 
-    console.log(`[VerifyPayment] User ${userId} upgraded to ${tierId}, payment ${paymentId}`);
-    return res.status(200).json({ verified: true, tier: tierId });
+    console.log(`[VerifyPayment] User ${userId} upgraded to ${tierId} (${billingCycle}), payment ${paymentId}`);
+    return res.status(200).json({ verified: true, tier: tierId, expiresAt });
   } catch (err) {
     console.error('[VerifyPayment] Error:', err);
     return res.status(500).json({ error: 'Verification failed. Please contact support.', verified: false });

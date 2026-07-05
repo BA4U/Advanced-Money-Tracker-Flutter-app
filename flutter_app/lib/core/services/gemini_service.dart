@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'secure_storage_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
@@ -142,6 +143,24 @@ class GeminiService {
     }
   }
 
+  /// Atomically checks and consumes the user's daily AI quota via a Cloud
+  /// Function (Admin SDK). firestore.rules block clients from writing
+  /// aiUsageCount/aiDailyLimit/tier directly, so this — not a local
+  /// read-then-write — is what actually enforces the limit.
+  Future<void> _checkAndConsumeQuota(bool countUsage) async {
+    if (!countUsage) return;
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('checkAndIncrementAiQuota')
+          .call();
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'resource-exhausted') {
+        throw Exception(e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _reportError({
     required String userId,
     required String context,
@@ -223,7 +242,6 @@ class GeminiService {
     bool countUsage = true,
   }) async* {
     try {
-      final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
       final String tier = userData['tier'] ?? 'free';
@@ -238,17 +256,8 @@ class GeminiService {
         return;
       }
 
-      final int dailyLimit = userData['aiDailyLimit'] ??
-          (tier == 'premium' ? config.premiumDailyLimit : config.freeDailyLimit);
-      final String today = DateTime.now().toIso8601String().split('T')[0];
-      final String lastUsageDate = userData['lastAiUsageDate'] ?? '';
-      int currentUsage = userData['aiUsageCount'] ?? 0;
-
-      if (lastUsageDate != today) currentUsage = 0;
-
-      if (countUsage && currentUsage >= dailyLimit) {
-        throw Exception('Daily AI limit reached ($dailyLimit requests). Upgrade to PRO to use your own API key for unlimited access!');
-      }
+      // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
+      await _checkAndConsumeQuota(countUsage);
 
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
@@ -273,13 +282,6 @@ class GeminiService {
             await for (final chunk in stream) {
               buffer.write(chunk);
               yield chunk;
-            }
-
-            if (countUsage) {
-              await _db.collection('users').doc(userId).update({
-                'aiUsageCount': currentUsage + 1,
-                'lastAiUsageDate': today,
-              });
             }
 
             unawaited(_logAiUsage(
@@ -405,7 +407,6 @@ Format responses using clean Markdown.
   }) async {
     try {
       // 1. Fetch User Tier and Local API Key
-      final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
       final String tier = userData['tier'] ?? 'free';
@@ -428,17 +429,8 @@ Format responses using clean Markdown.
       }
 
       // --- STANDARD TIER LOGIC ---
-      final int dailyLimit = userData['aiDailyLimit'] ??
-          (tier == 'premium' ? config.premiumDailyLimit : config.freeDailyLimit);
-      final String today = DateTime.now().toIso8601String().split('T')[0];
-      final String lastUsageDate = userData['lastAiUsageDate'] ?? '';
-      int currentUsage = userData['aiUsageCount'] ?? 0;
-
-      if (lastUsageDate != today) currentUsage = 0;
-
-      if (countUsage && currentUsage >= dailyLimit) {
-        throw Exception('Daily AI limit reached ($dailyLimit requests). Upgrade to PRO to use your own API key for unlimited access!');
-      }
+      // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
+      await _checkAndConsumeQuota(countUsage);
 
       // 2. Rotate through Global Keys (System Credits)
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
@@ -460,13 +452,6 @@ Format responses using clean Markdown.
           try {
             final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
             final result = await task(model);
-
-            if (countUsage) {
-              await _db.collection('users').doc(userId).update({
-                'aiUsageCount': currentUsage + 1,
-                'lastAiUsageDate': today,
-              });
-            }
 
             await _logAiUsage(
               userId: userId,

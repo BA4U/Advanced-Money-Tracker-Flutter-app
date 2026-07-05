@@ -404,22 +404,25 @@ async function checkAiQuota(userId) {
 
   const data = userDoc.data() || {};
   const tier = data.tier || 'free';
-  const dailyLimit = data.aiDailyLimit ?? (tier === 'pro' ? 999 : tier === 'premium' ? 50 : 5);
+
+  // Pro is unlimited — matches the "UNLIMITED AI" badge shown in the app.
+  if (tier === 'pro') return;
+
+  // Same remote-config doc the client reads (system_config/ai_config), so
+  // the limit shown in the UI and the limit enforced here never drift apart.
+  const configSnap = await db.collection('system_config').doc('ai_config').get();
+  const config = configSnap.data() || {};
+  const defaultLimit = tier === 'premium' ? (config.premiumDailyLimit ?? 20) : (config.freeDailyLimit ?? 5);
+  const dailyLimit = data.aiDailyLimit ?? defaultLimit;
+
   const today = new Date().toISOString().split('T')[0];
   const lastDate = data.lastAiUsageDate || '';
   let currentUsage = data.aiUsageCount || 0;
 
   if (lastDate !== today) currentUsage = 0;
 
-  // Pro users with a custom API key are exempt from server-side quota
-  if (tier === 'pro') {
-    const secureKey = data.geminiApiKey || '';
-    if (secureKey.trim()) return; // PRO with own key = unlimited
-  }
-
   if (currentUsage >= dailyLimit) {
-    const planName = tier === 'pro' ? 'Pro' : tier === 'premium' ? 'Savvy' : 'Free';
-    throw new HttpsError("permission-denied",
+    throw new HttpsError("resource-exhausted",
       `Daily AI limit reached (${dailyLimit}/${dailyLimit}). Upgrade to ${tier === 'free' ? 'Savvy or Pro' : 'Pro'} for higher limits.`);
   }
 
@@ -429,6 +432,19 @@ async function checkAiQuota(userId) {
     lastAiUsageDate: today,
   }, { merge: true });
 }
+
+/**
+ * Callable used by the AI Coach client before it makes its own (client-side)
+ * Gemini call. This is what makes the quota tamper-proof: aiUsageCount /
+ * aiDailyLimit / lastAiUsageDate are locked in firestore.rules against direct
+ * client writes, so this Cloud Function (running with Admin privileges) is
+ * the only way that counter can move.
+ */
+exports.checkAndIncrementAiQuota = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  await checkAiQuota(request.auth.uid);
+  return { ok: true };
+});
 
 /**
  * Intelligent Key Rotation + Auto-Initialization

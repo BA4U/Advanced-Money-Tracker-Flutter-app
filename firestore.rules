@@ -55,8 +55,42 @@ service cloud.firestore {
 
     // --- Users Collection ---
     match /users/{userId} {
+      // Fields that control monetization/quotas. Only Cloud Functions (Admin
+      // SDK, which bypasses these rules entirely) may set these — never the
+      // client directly. Without this, any signed-in user could grant
+      // themselves 'pro' tier or reset their own AI usage counter with a
+      // single Firestore write.
+      function protectedUserFields() {
+        return ['tier', 'aiUsageCount', 'aiDailyLimit', 'lastAiUsageDate',
+                'planExpiresAt', 'smartAdvisor', 'lastUpgradeAt',
+                'paymentStatus', 'paymentId'];
+      }
+
+      // Which protected fields this update actually touches. affectedKeys()
+      // already returns a set, so it intersects directly (no .toSet() needed).
+      function touchedProtectedFields() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .intersection(protectedUserFields().toSet());
+      }
+
+      // Of those, which ones already had a value before this write. A
+      // non-empty result here means the client is trying to CHANGE an
+      // existing protected value, not just backfill a field that was
+      // missing on an old account (syncUserProfile's one-time migration).
+      function touchedExistingProtectedFields() {
+        return touchedProtectedFields().intersection(resource.data.keys().toSet());
+      }
+
       allow read: if isSignedIn();
-      allow write: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && request.resource.data.tier == 'free'
+        && request.resource.data.aiUsageCount == 0
+        && request.resource.data.aiDailyLimit == 5;
+
+      allow update: if isOwner(userId) && touchedExistingProtectedFields().size() == 0;
+
+      allow delete: if false;
 
       match /pending_push/{docId} {
         allow read, delete: if isOwner(userId);

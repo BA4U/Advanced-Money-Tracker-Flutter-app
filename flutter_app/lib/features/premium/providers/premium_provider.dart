@@ -1,9 +1,10 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
-import '../../workspace/providers/workspace_provider.dart';
 import '../models/subscription_tier.dart';
 import '../../../core/utils/error_handler.dart';
 
@@ -194,37 +195,33 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
 
     state = state.copyWith(loading: true);
     try {
-      // 1. Update user tier in Firestore
-      await ref.read(firestoreServiceProvider).upgradeUserTier(user.uid, tierId);
-      
-      // 2. Record Activity Log with Payment Metadata
-      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
-      await ref.read(firestoreServiceProvider).recordLog(
-        workspaceId: workspaceId,
-        userId: user.uid,
-        userName: user.displayName ?? 'User',
-        action: 'upgraded',
-        entityType: 'subscription',
-        entityName: tierId.toUpperCase(),
-        details: {
-          'method': 'razorpay_direct',
-          'payment_id': paymentData?['payment_id'],
-          'signature': paymentData?['signature'],
-          'order_id': paymentData?['order_id'],
-        },
+      final paymentId = paymentData?['payment_id'] as String?;
+      final orderId = paymentData?['order_id'] as String?;
+      final signature = paymentData?['signature'] as String?;
+
+      if (paymentId == null || orderId == null || signature == null) {
+        throw Exception('Payment could not be verified. Please contact support if you were charged.');
+      }
+
+      // The server re-verifies the Razorpay signature, confirms the payment
+      // was actually captured at the order's own fixed price, then grants
+      // the tier via Admin SDK. The client never writes `tier` directly —
+      // firestore.rules blocks that write, by design.
+      final response = await http.post(
+        Uri.parse('https://app.advancedmoneytracker.com/api/verify-payment'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'paymentId': paymentId,
+          'orderId': orderId,
+          'signature': signature,
+          'userId': user.uid,
+          'userName': user.displayName ?? 'User',
+        }),
       );
 
-      // 3. Optional: Store payment record for auditing
-      if (paymentData != null) {
-        await FirebaseFirestore.instance.collection('payments').add({
-          'userId': user.uid,
-          'userEmail': user.email,
-          'tierId': tierId,
-          'amount': state.tiers.firstWhere((t) => t.id == tierId).price,
-          'status': 'captured',
-          'metadata': paymentData,
-          'timestamp': FieldValue.serverTimestamp(),
-        });
+      final result = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200 || result['verified'] != true) {
+        throw Exception(result['error']?.toString() ?? 'Payment verification failed.');
       }
 
       await _loadUserSubscription(user.uid);

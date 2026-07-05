@@ -25,6 +25,7 @@ class PaymentService {
     required String email,
     required String keyId,
     String? userId,
+    String billingCycle = 'monthly',
   }) {
     return _impl.startUpgrade(
       tierId: tierId,
@@ -33,6 +34,7 @@ class PaymentService {
       email: email,
       keyId: keyId,
       userId: userId,
+      billingCycle: billingCycle,
     );
   }
 }
