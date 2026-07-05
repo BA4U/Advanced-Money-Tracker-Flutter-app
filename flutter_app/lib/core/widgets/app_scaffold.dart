@@ -188,7 +188,6 @@ class _Sidebar extends ConsumerWidget {
     final location = GoRouterState.of(context).uri.toString();
     final navItems = ref.watch(filteredNavItemsProvider);
     final user = ref.watch(currentUserProvider);
-    final screenWidth = MediaQuery.of(context).size.width;
 
     return Container(
       width: isDrawer ? null : 288,
@@ -207,21 +206,20 @@ class _Sidebar extends ConsumerWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Image.asset(
-                      'assets/images/logo_horizontal.png',
-                      height: 42,
-                      width: isDrawer ? screenWidth * 0.44 : 195,
-                      alignment: Alignment.centerLeft,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Row(
-                        children: [
-                          Image.asset('assets/images/app_icon_source.png', height: 40, width: 40),
-                          const SizedBox(width: 10),
-                          const Text('Money Tracker',
-                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                        ],
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.asset(
+                        'assets/images/logo_square.png',
+                        height: 36,
+                        width: 36,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            Image.asset('assets/images/app_icon_source.png', height: 36, width: 36),
                       ),
                     ),
+                    const SizedBox(width: 10),
+                    const Text('Advanced Money Tracker',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
                   ],
                 ),
                 if (user != null) ...[
