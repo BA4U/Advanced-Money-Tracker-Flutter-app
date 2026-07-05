@@ -121,7 +121,7 @@ final sendInviteV2Provider = Provider.autoDispose<
       }
     }
 
-    // 2b. Daily invite limit for Premium users (max 5/day to save EmailJS credits)
+    // 2b. Daily invite limit for Premium users (max 5/day to control email volume)
     final isPremium = ref.read(isPremiumProvider);
     final isPro = ref.read(isProProvider);
     if (isPremium && !isPro) {
