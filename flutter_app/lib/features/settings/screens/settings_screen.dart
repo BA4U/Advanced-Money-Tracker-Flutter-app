@@ -1476,7 +1476,9 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final perms = ref.watch(workspacePermissionsProvider);
     final canManage = RbacHelper.canManageMembers(perms);
     final isExpanded = _expandedWsIds.contains(ws.id);
-    
+    final roleLabel = RbacHelper.roleDisplayName(ws, userId);
+    final roleColor = RbacHelper.roleColor(roleLabel);
+
     return GestureDetector(
       onLongPress: isOwner ? () => _confirmDeleteWorkspace(ws) : null,
       onTap: !isActive ? () {
@@ -1485,9 +1487,13 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 20),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [roleColor.withOpacity(isActive ? 0.10 : 0.05), AppColors.surface],
+          ),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: isActive ? AppColors.primaryColor.withOpacity(0.5) : AppColors.border.withOpacity(0.1), width: isActive ? 2 : 1),
+          border: Border.all(color: isActive ? AppColors.primaryColor.withOpacity(0.5) : AppColors.border.withOpacity(0.15), width: isActive ? 2 : 1),
           boxShadow: isActive ? [BoxShadow(color: AppColors.primaryColor.withOpacity(0.1), blurRadius: 15, offset: const Offset(0, 5))] : [],
         ),
         child: Column(
@@ -1504,11 +1510,11 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                         child: Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: AppColors.primaryColor.withOpacity(0.1), 
+                            color: roleColor.withOpacity(0.12),
                             borderRadius: BorderRadius.circular(16),
-                            border: canManage ? Border.all(color: AppColors.primaryColor.withOpacity(0.3)) : null,
+                            border: canManage ? Border.all(color: roleColor.withOpacity(0.3)) : null,
                           ),
-                          child: Icon(_getWorkspaceIcon(ws.icon, isOwner), color: AppColors.primaryColor, size: 24),
+                          child: Icon(_getWorkspaceIcon(ws.icon, isOwner), color: roleColor, size: 24),
                         ),
                       ),
                       const SizedBox(width: 16),
@@ -1533,28 +1539,52 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                                     child: Icon(PhosphorIcons.pencilSimple(), color: AppColors.textMuted, size: 14),
                                   ),
                                 ],
-                                if (isActive)
-                                  Container(
-                                    margin: const EdgeInsets.only(left: 8),
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(color: AppColors.income.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
-                                    child: const Text('ACTIVE', style: TextStyle(color: AppColors.income, fontSize: 9, fontWeight: FontWeight.w900)),
-                                  ),
                               ],
                             ),
-                            const SizedBox(height: 4),
-                            Text('${ws.members.length} members • ${userRole.toUpperCase()}',
-                              style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: roleColor.withOpacity(0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(roleLabel.toUpperCase(),
+                                    style: TextStyle(color: roleColor, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 0.4)),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.textMuted.withOpacity(0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text('${ws.members.length} member${ws.members.length == 1 ? '' : 's'}',
+                                    style: TextStyle(color: AppColors.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700)),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
-                      Switch(
-                        value: isActive,
-                        onChanged: !isActive ? (v) {
-                          if (ws.id != null) ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
-                        } : null,
-                        activeColor: AppColors.income,
-                      ),
+                      const SizedBox(width: 8),
+                      if (isActive)
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(color: AppColors.income.withOpacity(0.15), shape: BoxShape.circle),
+                          child: Icon(PhosphorIcons.check(PhosphorIconsStyle.bold), color: AppColors.income, size: 16),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.bgDeep,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.border.withOpacity(0.4)),
+                          ),
+                          child: const Text('Switch', style: TextStyle(color: AppColors.textMuted, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -1676,7 +1706,12 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
           ),
           const SizedBox(width: 24),
           if (canManageThisMember)
-            PopupMenuButton<String>(
+            Theme(
+              // The default light splash/highlight otherwise washes out
+              // this small colored badge on tap, making it briefly look
+              // like it's disappeared.
+              data: Theme.of(context).copyWith(splashColor: Colors.transparent, highlightColor: Colors.transparent),
+              child: PopupMenuButton<String>(
               color: AppColors.surface,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               offset: const Offset(0, 30),
@@ -1710,6 +1745,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                 _buildPopupItem('remove', 'Remove', PhosphorIcons.userMinus()),
               ],
               child: _buildRoleBadge(isTargetOwner ? 'owner' : member.role, isManageable: true),
+              ),
             )
           else
             _buildRoleBadge(isTargetOwner ? 'owner' : member.role),
@@ -1719,7 +1755,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   }
 
   Widget _buildRoleBadge(String role, {bool isManageable = false}) {
-    final color = _roleColor(role);
+    final color = RbacHelper.roleColor(role);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
@@ -1769,39 +1805,42 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                     child: Text(invite.email, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                   const SizedBox(width: 8),
-                  PopupMenuButton<String>(
-                    color: AppColors.surface,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    offset: const Offset(0, 30),
-                    onSelected: (value) async {
-                      if (invite.id == null) return;
-                      if (value == 'cancel') {
-                        _cancelInvite(context, invite.id!);
-                        return;
-                      }
-                      try {
-                        await ref.read(changeInviteRoleProvider)(inviteId: invite.id!, role: value);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Role changed to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
-                          );
+                  Theme(
+                    data: Theme.of(context).copyWith(splashColor: Colors.transparent, highlightColor: Colors.transparent),
+                    child: PopupMenuButton<String>(
+                      color: AppColors.surface,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      offset: const Offset(0, 30),
+                      onSelected: (value) async {
+                        if (invite.id == null) return;
+                        if (value == 'cancel') {
+                          _cancelInvite(context, invite.id!);
+                          return;
                         }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
-                          );
+                        try {
+                          await ref.read(changeInviteRoleProvider)(inviteId: invite.id!, role: value);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Role changed to ${value[0].toUpperCase()}${value.substring(1)}'), backgroundColor: AppColors.success),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+                            );
+                          }
                         }
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
-                      _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
-                      _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
-                      const PopupMenuDivider(),
-                      _buildPopupItem('cancel', 'Cancel Invitation', PhosphorIcons.trash(), isDanger: true),
-                    ],
-                    child: _buildRoleBadge(invite.role, isManageable: true),
+                      },
+                      itemBuilder: (context) => [
+                        _buildPopupItem('admin', 'Admin', PhosphorIcons.shieldStar()),
+                        _buildPopupItem('editor', 'Editor', PhosphorIcons.pencilLine()),
+                        _buildPopupItem('viewer', 'Viewer', PhosphorIcons.eye()),
+                        const PopupMenuDivider(),
+                        _buildPopupItem('cancel', 'Cancel Invitation', PhosphorIcons.trash(), isDanger: true),
+                      ],
+                      child: _buildRoleBadge(invite.role, isManageable: true),
+                    ),
                   ),
                 ],
               ),
@@ -2105,15 +2144,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         ),
       ),
     );
-  }
-
-  Color _roleColor(String role) {
-    switch (role) {
-      case 'owner':  return const Color(0xFFFFD700);
-      case 'admin':  return const Color(0xFFFF9800);
-      case 'editor': return const Color(0xFF4CAF50);
-      default:       return AppColors.textMuted;
-    }
   }
 
   PopupMenuItem<String> _buildPopupItem(String value, String label, IconData icon, {bool isDanger = false}) {
