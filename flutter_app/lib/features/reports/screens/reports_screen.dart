@@ -302,10 +302,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          if (RbacHelper.canExportData(perms))
-            ElevatedButton.icon(
-              onPressed: () => _showExportModal(context, data),
-              icon: Icon(PhosphorIcons.downloadSimple(), size: 16),
+          Opacity(
+            opacity: RbacHelper.canExportData(perms) ? 1.0 : 0.45,
+            child: ElevatedButton.icon(
+              onPressed: RbacHelper.canExportData(perms)
+                  ? () => _showExportModal(context, data)
+                  : () => RbacHelper.showNoPermissionSnackbar(context),
+              icon: Icon(RbacHelper.canExportData(perms) ? PhosphorIcons.downloadSimple() : PhosphorIcons.lock(), size: 16),
               label: Text(context.l10n.export, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.goldenYellow,
@@ -315,6 +318,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
+          ),
         ],
       ),
     );

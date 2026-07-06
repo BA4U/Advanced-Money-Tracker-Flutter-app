@@ -122,9 +122,16 @@ class WorkspaceSwitcher extends ConsumerWidget {
                     maxLines: 1,
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    userRole,
-                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: roleColor, letterSpacing: 0.5),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(RbacHelper.roleIcon(userRole), size: 9, color: roleColor),
+                      const SizedBox(width: 3),
+                      Text(
+                        userRole,
+                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: roleColor, letterSpacing: 0.5),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -267,7 +274,14 @@ class WorkspaceMenu extends ConsumerWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(color: wsRoleColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
-                          child: Text(wsRole, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: wsRoleColor, letterSpacing: 0.3)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(RbacHelper.roleIcon(wsRole), size: 9, color: wsRoleColor),
+                              const SizedBox(width: 3),
+                              Text(wsRole, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: wsRoleColor, letterSpacing: 0.3)),
+                            ],
+                          ),
                         ),
                         const SizedBox(width: 8),
                         Text('${ws.members.length} members', style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w500)),
