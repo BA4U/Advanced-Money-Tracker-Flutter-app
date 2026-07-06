@@ -10,6 +10,7 @@ import '../../../core/utils/error_handler.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../premium/providers/premium_provider.dart';
 
 IconData _getWorkspaceIcon(String iconName) {
@@ -27,23 +28,9 @@ IconData _getWorkspaceIcon(String iconName) {
   }
 }
 
-String _getUserRoleName(Workspace ws, String? userId) {
-  if (ws.isPersonal || ws.ownerId == userId) return 'Owner';
-  final member = ws.members[userId];
-  if (member == null) return 'Viewer';
-  final r = member.role;
-  return r[0].toUpperCase() + r.substring(1);
-}
+String _getUserRoleName(Workspace ws, String? userId) => RbacHelper.roleDisplayName(ws, userId);
 
-Color _roleColor(String role) {
-  switch (role.toLowerCase()) {
-    case 'owner': return const Color(0xFFFFD700);
-    case 'admin': return AppColors.primaryColor;
-    case 'editor': return AppColors.success;
-    case 'viewer': return AppColors.textMuted;
-    default: return AppColors.textMuted;
-  }
-}
+Color _roleColor(String role) => RbacHelper.roleColor(role);
 
 class WorkspaceSwitcher extends ConsumerWidget {
   const WorkspaceSwitcher({super.key});
@@ -107,7 +94,11 @@ class WorkspaceSwitcher extends ConsumerWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: AppColors.bgElevated,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [roleColor.withOpacity(0.12), AppColors.bgElevated],
+          ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border.withOpacity(0.5)),
         ),
@@ -115,8 +106,8 @@ class WorkspaceSwitcher extends ConsumerWidget {
           children: [
             Container(
               padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(color: AppColors.primaryColor.withOpacity(0.1), shape: BoxShape.circle),
-              child: Icon(_getWorkspaceIcon(wsIcon), size: 14, color: AppColors.primaryColor),
+              decoration: BoxDecoration(color: roleColor.withOpacity(0.15), shape: BoxShape.circle),
+              child: Icon(_getWorkspaceIcon(wsIcon), size: 14, color: roleColor),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -244,23 +235,31 @@ class WorkspaceMenu extends ConsumerWidget {
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        wsRoleColor.withOpacity(isActive ? 0.16 : 0.08),
+                        wsRoleColor.withOpacity(0.02),
+                      ],
+                    ),
+                    border: Border.all(color: isActive ? AppColors.primaryColor : AppColors.border.withOpacity(0.3), width: 1.5),
+                  ),
                   child: ListTile(
                     onTap: () {
                       ref.read(workspaceProvider.notifier).switchWorkspace(ws.id!);
                       Navigator.pop(context);
                     },
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: isActive ? AppColors.primaryColor : AppColors.border.withOpacity(0.3), width: 1.5),
-                    ),
-                    tileColor: isActive ? AppColors.primaryColor.withOpacity(0.05) : AppColors.bgDeep,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     leading: Container(
                       width: 44, height: 44,
                       decoration: BoxDecoration(
-                        color: isActive ? AppColors.primaryColor : AppColors.bgElevated,
+                        color: isActive ? AppColors.primaryColor : wsRoleColor.withOpacity(0.16),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Icon(_getWorkspaceIcon(wsIcon), color: isActive ? Colors.white : AppColors.textMuted, size: 20),
+                      child: Icon(_getWorkspaceIcon(wsIcon), color: isActive ? Colors.white : wsRoleColor, size: 20),
                     ),
                     title: Text(ws.name, style: TextStyle(fontWeight: isActive ? FontWeight.w900 : FontWeight.w700, color: AppColors.textMain, fontSize: 15)),
                     subtitle: Row(

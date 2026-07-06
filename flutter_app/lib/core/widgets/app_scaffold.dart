@@ -149,19 +149,21 @@ class _BottomNav extends ConsumerWidget {
             'More' => context.l10n.more,
             _ => item.label,
           };
+          final canAdd = RbacHelper.canCreateTransactions(perms);
           return BottomNavigationBarItem(
-            icon: isAdd 
+            icon: isAdd
               ? Container(
                   key: addButtonKey,
                   width: 44, height: 44,
-                  decoration: const BoxDecoration(
-                    color: AppColors.primaryColor, 
+                  decoration: BoxDecoration(
+                    color: canAdd ? AppColors.primaryColor : AppColors.bgElevated,
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(color: AppColors.primaryColor, blurRadius: 12, spreadRadius: -4),
-                    ],
+                    border: canAdd ? null : Border.all(color: AppColors.border),
+                    boxShadow: canAdd
+                        ? const [BoxShadow(color: AppColors.primaryColor, blurRadius: 12, spreadRadius: -4)]
+                        : null,
                   ),
-                  child: Icon(item.icon, size: 24, color: Colors.white),
+                  child: Icon(canAdd ? item.icon : PhosphorIcons.lock(), size: canAdd ? 24 : 18, color: canAdd ? Colors.white : AppColors.textMuted),
                 )
               : Icon(item.icon, size: 24),
             label: isAdd ? '' : displayLabel,

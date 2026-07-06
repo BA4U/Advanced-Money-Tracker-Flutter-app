@@ -6,12 +6,17 @@ class EmptyState extends StatelessWidget {
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  // When true, the action button is shown muted with a lock icon instead of
+  // being hidden — so a view-only user sees *why* they can't act instead of
+  // the button just disappearing.
+  final bool actionDisabled;
 
   const EmptyState({
     super.key,
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.actionDisabled = false,
   });
 
   @override
@@ -29,13 +34,22 @@ class EmptyState extends StatelessWidget {
               style: const TextStyle(color: AppColors.textMuted, fontSize: 16)),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: onAction,
-                style: ElevatedButton.styleFrom(
-                  minimumSize: const Size(160, 44),
+              Opacity(
+                opacity: actionDisabled ? 0.45 : 1.0,
+                child: ElevatedButton.icon(
+                  onPressed: onAction,
+                  icon: Icon(actionDisabled ? PhosphorIcons.lock() : PhosphorIcons.plus(), size: 16),
+                  label: Text(actionLabel!),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(160, 44),
+                  ),
                 ),
-                child: Text(actionLabel!),
               ),
+              if (actionDisabled) ...[
+                const SizedBox(height: 8),
+                Text('View-only access in this workspace',
+                  style: TextStyle(color: AppColors.textMuted.withOpacity(0.6), fontSize: 12)),
+              ],
             ],
           ],
         ),

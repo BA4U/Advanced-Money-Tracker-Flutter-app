@@ -61,8 +61,11 @@ class LoansScreen extends ConsumerWidget {
       body: loans.isEmpty && !isLoading
           ? EmptyState(
               message: 'No loans yet',
-              actionLabel: RbacHelper.canCreateLoans(perms) ? 'Add Loan' : null,
-              onAction: RbacHelper.canCreateLoans(perms) ? () => _showAddLoan(context) : null,
+              actionLabel: 'Add Loan',
+              onAction: RbacHelper.canCreateLoans(perms)
+                  ? () => _showAddLoan(context)
+                  : () => RbacHelper.showNoPermissionSnackbar(context),
+              actionDisabled: !RbacHelper.canCreateLoans(perms),
             )
           : Center(
               child: Container(
@@ -86,16 +89,20 @@ class LoansScreen extends ConsumerWidget {
                         itemCount: loans.length,
                         itemBuilder: (context, index) => _LoanCard(
                           loan: loans[index],
-                          onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loans[index]) : null,
+                          onTap: RbacHelper.canEditLoans(perms)
+                              ? () => _showEditLoan(context, loans[index])
+                              : () => RbacHelper.showNoPermissionSnackbar(context),
                         ),
                       )
                     else
                       ...loans.map((loan) => _LoanCard(
                             loan: loan,
-                            onTap: RbacHelper.canEditLoans(perms) ? () => _showEditLoan(context, loan) : null,
+                            onTap: RbacHelper.canEditLoans(perms)
+                                ? () => _showEditLoan(context, loan)
+                                : () => RbacHelper.showNoPermissionSnackbar(context),
                           )),
                       const SizedBox(height: 24),
-                      if (RbacHelper.canCreateLoans(perms)) _buildAddLoanButton(context, isWeb),
+                      _buildAddLoanButton(context, isWeb, RbacHelper.canCreateLoans(perms)),
                       const SizedBox(height: 32),
                       _buildSmartAdviceSection(context, loans, isWeb),
                       const SizedBox(height: 100),
@@ -175,22 +182,25 @@ class LoansScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildAddLoanButton(BuildContext context, bool isWeb) {
+  Widget _buildAddLoanButton(BuildContext context, bool isWeb, bool canCreate) {
     return Center(
       child: Container(
         width: double.infinity,
         constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
-        child: ElevatedButton.icon(
-          onPressed: () => _showAddLoan(context),
-          icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
-          label: const Text('ADD LOAN & EMI', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryColor,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            elevation: 8,
-            shadowColor: AppColors.primaryColor.withOpacity(0.4),
+        child: Opacity(
+          opacity: canCreate ? 1.0 : 0.45,
+          child: ElevatedButton.icon(
+            onPressed: canCreate ? () => _showAddLoan(context) : () => RbacHelper.showNoPermissionSnackbar(context),
+            icon: Icon(canCreate ? PhosphorIcons.plus(PhosphorIconsStyle.bold) : PhosphorIcons.lock(), size: 20),
+            label: const Text('ADD LOAN & EMI', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              elevation: 8,
+              shadowColor: AppColors.primaryColor.withOpacity(0.4),
+            ),
           ),
         ),
       ),

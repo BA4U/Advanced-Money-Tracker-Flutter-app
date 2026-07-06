@@ -50,8 +50,11 @@ class ScheduledScreen extends ConsumerWidget {
       body: items.isEmpty && !isLoading
           ? EmptyState(
               message: 'Automate your regular expenses and income.',
-              actionLabel: RbacHelper.canCreateScheduled(perms) ? 'Add Recurring' : null,
-              onAction: RbacHelper.canCreateScheduled(perms) ? () => _showAddModal(context) : null,
+              actionLabel: 'Add Recurring',
+              onAction: RbacHelper.canCreateScheduled(perms)
+                  ? () => _showAddModal(context)
+                  : () => RbacHelper.showNoPermissionSnackbar(context),
+              actionDisabled: !RbacHelper.canCreateScheduled(perms),
             )
           : Center(
               child: Container(
@@ -77,7 +80,9 @@ class ScheduledScreen extends ConsumerWidget {
                               itemCount: items.length,
                               itemBuilder: (context, index) => _RecurringCard(
                                 item: items[index],
-                                onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, items[index]) : null,
+                                onTap: RbacHelper.canEditScheduled(perms)
+                                    ? () => _showEditModal(context, items[index])
+                                    : () => RbacHelper.showNoPermissionSnackbar(context),
                               ),
                             )
                           : ListView.builder(
@@ -87,7 +92,9 @@ class ScheduledScreen extends ConsumerWidget {
                                 final item = items[index];
                                 return _RecurringCard(
                                   item: item,
-                                  onTap: RbacHelper.canEditScheduled(perms) ? () => _showEditModal(context, item) : null,
+                                  onTap: RbacHelper.canEditScheduled(perms)
+                                      ? () => _showEditModal(context, item)
+                                      : () => RbacHelper.showNoPermissionSnackbar(context),
                                 );
                               },
                             ),
@@ -96,13 +103,18 @@ class ScheduledScreen extends ConsumerWidget {
                 ),
               ),
             ),
-      floatingActionButton: (!isWeb && RbacHelper.canCreateScheduled(perms))
-          ? FloatingActionButton(
-              onPressed: () => _showAddModal(context),
-              backgroundColor: AppColors.primaryColor,
-              child: Icon(PhosphorIcons.plus(), color: Colors.white),
-            )
-          : null,
+      floatingActionButton: isWeb
+          ? null
+          : Opacity(
+              opacity: RbacHelper.canCreateScheduled(perms) ? 1.0 : 0.45,
+              child: FloatingActionButton(
+                onPressed: RbacHelper.canCreateScheduled(perms)
+                    ? () => _showAddModal(context)
+                    : () => RbacHelper.showNoPermissionSnackbar(context),
+                backgroundColor: AppColors.primaryColor,
+                child: Icon(RbacHelper.canCreateScheduled(perms) ? PhosphorIcons.plus() : PhosphorIcons.lock(), color: Colors.white),
+              ),
+            ),
     );
   }
 

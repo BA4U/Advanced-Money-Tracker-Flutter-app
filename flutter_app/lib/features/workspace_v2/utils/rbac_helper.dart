@@ -1,9 +1,41 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/colors.dart';
 import '../models/permissions.dart';
+import '../../workspace/models/workspace.dart';
 
 class RbacHelper {
   RbacHelper._();
+
+  /// Human-readable role label for [ws] from [userId]'s point of view.
+  /// "Personal" for a user's own workspace, otherwise the role capitalized.
+  static String roleDisplayName(Workspace ws, String? userId) {
+    if (ws.isPersonal) return 'Personal';
+    if (ws.ownerId == userId) return 'Owner';
+    final member = ws.members[userId];
+    if (member == null) return 'Viewer';
+    final r = member.role;
+    return r.isEmpty ? 'Viewer' : r[0].toUpperCase() + r.substring(1);
+  }
+
+  /// Color associated with a role/personal label — used to tint workspace
+  /// tiles so it's obvious at a glance what you can/can't do there:
+  /// personal (blue, "this is just mine"), owner (gold, full control),
+  /// admin (red, can manage members — treat with care), editor (green,
+  /// can add/edit data), viewer (yellow/amber, look-but-don't-touch).
+  static Color roleColor(String role) {
+    switch (role.toLowerCase()) {
+      case 'personal': return AppColors.primaryColor;
+      case 'owner': return const Color(0xFFFFD700);
+      case 'admin': return AppColors.danger;
+      case 'editor': return AppColors.success;
+      case 'viewer': return AppColors.warning;
+      default: return AppColors.textMuted;
+    }
+  }
+
+  /// Convenience: role color for [ws] from [userId]'s point of view.
+  static Color roleColorForWorkspace(Workspace ws, String? userId) =>
+      roleColor(roleDisplayName(ws, userId));
 
   static void showNoPermissionSnackbar(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(

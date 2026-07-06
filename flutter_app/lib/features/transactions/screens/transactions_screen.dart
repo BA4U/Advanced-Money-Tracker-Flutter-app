@@ -225,7 +225,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                     tx: tx, 
                                     currency: currency,
                                     isWeb: isWeb,
-                                    onTap: RbacHelper.canEditTransactions(perms) ? () => _showEditTransaction(context, tx) : null,
+                                    onTap: RbacHelper.canEditTransactions(perms)
+                                        ? () => _showEditTransaction(context, tx)
+                                        : () => RbacHelper.showNoPermissionSnackbar(context),
                                   )),
                                   const SizedBox(height: 24),
                                 ],
