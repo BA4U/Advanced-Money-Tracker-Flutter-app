@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
-import '../../core/constants/app_constants.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../features/transactions/widgets/transaction_modal.dart';
 import '../../features/workspace/widgets/workspace_switcher.dart';
@@ -203,24 +203,10 @@ class _Sidebar extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.asset(
-                        'assets/images/logo_square.png',
-                        height: 36,
-                        width: 36,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            Image.asset('assets/images/app_icon_source.png', height: 36, width: 36),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Text('Advanced Money Tracker',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                  ],
+                Image.asset(
+                  'assets/images/logo_horizontal.png',
+                  height: 42,
+                  fit: BoxFit.contain,
                 ),
                 if (user != null) ...[
                   const SizedBox(height: 24),
@@ -302,7 +288,13 @@ class _Sidebar extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text('v${AppConstants.appVersion}', style: const TextStyle(color: AppColors.textMuted, fontSize: 9)),
+                FutureBuilder<PackageInfo>(
+                  future: PackageInfo.fromPlatform(),
+                  builder: (context, snapshot) {
+                    final version = snapshot.data?.version ?? '...';
+                    return Text('v$version', style: const TextStyle(color: AppColors.textMuted, fontSize: 9));
+                  },
+                ),
               ],
             ),
           ),

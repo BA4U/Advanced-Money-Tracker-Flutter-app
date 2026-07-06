@@ -12,7 +12,7 @@ class LoadingWidget extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Image.asset(
-            'assets/images/app_icon_source.png',
+            'assets/images/app_icon_mark.png',
             height: 60,
             width: 60,
             fit: BoxFit.contain,

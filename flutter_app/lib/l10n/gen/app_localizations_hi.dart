@@ -7,7 +7,7 @@ class AppLocalizationsHi extends AppLocalizations {
   AppLocalizationsHi([String locale = 'hi']) : super(locale);
 
   @override
-  String get appName => 'मनी ट्रैकर';
+  String get appName => 'एडवांस्ड मनी ट्रैकर';
 
   @override
   String get navDashboard => 'डैशबोर्ड';

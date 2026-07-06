@@ -82,9 +82,9 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   void initState() {
     super.initState();
-    // Minimum splash time — aligned just after the progress bar finishes
-    // filling (~1300ms) so the bar visibly completes, then the app loads.
-    Future.delayed(const Duration(milliseconds: 1450), () {
+    // Minimum splash time — aligned with the splash screen animation duration (1600ms)
+    // plus a small buffer to ensure the fade-out completes.
+    Future.delayed(const Duration(milliseconds: 1750), () {
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 
@@ -96,8 +96,7 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
 
       if (mounted) {
         // Splash logo first so it's decoded and fades in smoothly (no pop-in).
-        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
-        precacheImage(const AssetImage('assets/images/logo_horizontal.png'), context);
+        precacheImage(const AssetImage('assets/images/app_icon_mark.png'), context);
       }
     });
   }

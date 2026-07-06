@@ -7,7 +7,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appName => 'Money Tracker';
+  String get appName => 'Advanced Money Tracker';
 
   @override
   String get navDashboard => 'Dashboard';
