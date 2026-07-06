@@ -7,6 +7,17 @@ const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 const DURATION_DAYS = { monthly: 30, yearly: 365 };
 const AI_DAILY_LIMIT = { premium: 20, pro: 999 };
 
+// Server-fixed prices in INR paise — the independent source of truth this
+// endpoint checks the order against. Don't rely solely on "order.amount ==
+// payment.amount" (that only proves internal consistency, not that the
+// amount was ever correct) — some other order-creation path could have been
+// tricked into creating a cheap order in the first place. Keep in sync with
+// create-order.js and functions/index.js's RAZORPAY_PRICES_PAISE.
+const EXPECTED_PRICE_PAISE = {
+  premium: { monthly: 49900, yearly: 399900 },
+  pro: { monthly: 99900, yearly: 799900 },
+};
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -52,6 +63,15 @@ module.exports = async (req, res) => {
     const billingCycle = order.notes.billingCycle === 'yearly' ? 'yearly' : 'monthly';
     if (!AI_DAILY_LIMIT[tierId]) {
       return res.status(400).json({ error: 'Order has no valid tier', verified: false });
+    }
+
+    // Independent price check: whatever created this order, the amount must
+    // match the real price for this tier/cycle — not just be internally
+    // consistent with the payment.
+    const expectedAmount = EXPECTED_PRICE_PAISE[tierId] && EXPECTED_PRICE_PAISE[tierId][billingCycle];
+    if (!expectedAmount || order.amount !== expectedAmount) {
+      console.error(`[VerifyPayment] Amount mismatch for order ${orderId}: got ${order.amount}, expected ${expectedAmount} for ${tierId}/${billingCycle}`);
+      return res.status(400).json({ error: 'Order amount does not match the expected price', verified: false });
     }
 
     // Step 3: Fetch the payment and confirm it's captured, for this exact
