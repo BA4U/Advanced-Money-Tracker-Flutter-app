@@ -448,6 +448,7 @@ class _DashboardView extends ConsumerWidget {
     final perms = ref.watch(workspacePermissionsProvider);
     final workspace = ref.watch(currentWorkspaceProvider);
     final canCreate = workspace == null || RbacHelper.canCreateTransactions(perms);
+    final userId = ref.watch(currentUserProvider)?.uid;
     final range = ref.watch(timeRangeProvider);
     final customRange = ref.watch(customDateRangeProvider);
 
@@ -474,7 +475,7 @@ class _DashboardView extends ConsumerWidget {
                         children: [
                           RichText(
                             text: TextSpan(
-                              style: TextStyle(fontSize: isWeb ? 28 : 24, letterSpacing: -0.5),
+                              style: TextStyle(fontSize: isWeb ? 22 : 19, letterSpacing: -0.5),
                               children: [
                                 TextSpan(
                                   text: '${_getGreeting(context)}, ',
@@ -487,6 +488,37 @@ class _DashboardView extends ConsumerWidget {
                               ],
                             ),
                           ),
+                          if (workspace != null) ...[
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6, height: 6,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: RbacHelper.roleColorForWorkspace(workspace, userId),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    workspace.isPersonal
+                                        ? workspace.name
+                                        : '${workspace.name} · ${RbacHelper.roleDisplayName(workspace, userId)}',
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textMuted.withOpacity(0.8),
+                                      letterSpacing: 0.1,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                           if (range == TimeRange.custom && customRange != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
@@ -523,12 +555,13 @@ class _DashboardView extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (canCreate) ...[
-                              _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
-                              const SizedBox(height: 12),
-                              Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
-                              const SizedBox(height: 32),
-                            ],
+                            _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
+                            const SizedBox(height: 12),
+                            if (canCreate)
+                              Container(key: smartInputKey, child: SmartAiInput(currency: data.currency))
+                            else
+                              const _ViewOnlyQuickLogBanner(),
+                            const SizedBox(height: 32),
                             _RecentActivitySection(data: data),
                           ],
                         ),
@@ -553,12 +586,13 @@ class _DashboardView extends ConsumerWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (canCreate) ...[
-                        _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
-                        const SizedBox(height: 12),
-                        Container(key: smartInputKey, child: SmartAiInput(currency: data.currency)),
-                        const SizedBox(height: 32),
-                      ],
+                      _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
+                      const SizedBox(height: 12),
+                      if (canCreate)
+                        Container(key: smartInputKey, child: SmartAiInput(currency: data.currency))
+                      else
+                        const _ViewOnlyQuickLogBanner(),
+                      const SizedBox(height: 32),
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
@@ -705,6 +739,38 @@ class _GoalsSection extends StatelessWidget {
             ),
           )),
       ],
+    );
+  }
+}
+
+/// Shown instead of the Quick Log input for view-only members — explains
+/// why they can't log a transaction here, rather than the input just
+/// silently disappearing.
+class _ViewOnlyQuickLogBanner extends StatelessWidget {
+  const _ViewOnlyQuickLogBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.warning.withOpacity(0.2)),
+      ),
+      child: Row(
+        children: [
+          Icon(PhosphorIcons.lock(), size: 16, color: AppColors.warning),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              "You have view-only access here, so you can't log transactions.",
+              style: TextStyle(fontSize: 12.5, color: AppColors.textMuted.withOpacity(0.9), fontWeight: FontWeight.w500),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

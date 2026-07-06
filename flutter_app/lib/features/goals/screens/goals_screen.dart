@@ -63,8 +63,11 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
       body: rawGoals.isEmpty && !isLoading
           ? EmptyState(
               message: 'Plan targets. Track progress. Stay on pace.',
-              actionLabel: RbacHelper.canCreateGoals(perms) ? 'Create New Goal' : null,
-              onAction: RbacHelper.canCreateGoals(perms) ? () => _showAddGoal(context) : null,
+              actionLabel: 'Create New Goal',
+              onAction: RbacHelper.canCreateGoals(perms)
+                  ? () => _showAddGoal(context)
+                  : () => RbacHelper.showNoPermissionSnackbar(context),
+              actionDisabled: !RbacHelper.canCreateGoals(perms),
             )
           : Center(
               child: Container(
@@ -86,10 +89,12 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                         ..._sortedGoals(rawGoals, sortMode).map((goal) => GoalCard(
                               goal: goal,
                               compact: false,
-                              onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goal) : null,
+                              onTap: RbacHelper.canEditGoals(perms)
+                                  ? () => _showEditGoal(context, goal)
+                                  : () => RbacHelper.showNoPermissionSnackbar(context),
                             )),
                       const SizedBox(height: 24),
-                      if (RbacHelper.canCreateGoals(perms)) _buildAddGoalButton(context, isWeb),
+                      _buildAddGoalButton(context, isWeb, RbacHelper.canCreateGoals(perms)),
                       const SizedBox(height: 100),
                     ],
                   ),
@@ -122,7 +127,9 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
       final card = GoalCard(
         goal: goals[i],
         compact: false,
-        onTap: RbacHelper.canEditGoals(perms) ? () => _showEditGoal(context, goals[i]) : null,
+        onTap: RbacHelper.canEditGoals(perms)
+            ? () => _showEditGoal(context, goals[i])
+            : () => RbacHelper.showNoPermissionSnackbar(context),
       );
       (i.isEven ? left : right).add(card);
     }
@@ -136,23 +143,26 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     );
   }
 
-  Widget _buildAddGoalButton(BuildContext context, bool isWeb) {
+  Widget _buildAddGoalButton(BuildContext context, bool isWeb, bool canCreate) {
     return Center(
       child: Container(
         key: _createGoalKey,
         width: double.infinity,
         constraints: BoxConstraints(maxWidth: isWeb ? 400 : double.infinity),
-        child: ElevatedButton.icon(
-          onPressed: () => _showAddGoal(context),
-          icon: Icon(PhosphorIcons.plus(PhosphorIconsStyle.bold), size: 20),
-          label: Text(context.l10n.createNewGoal.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryColor,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            elevation: 8,
-            shadowColor: AppColors.primaryColor.withOpacity(0.4),
+        child: Opacity(
+          opacity: canCreate ? 1.0 : 0.45,
+          child: ElevatedButton.icon(
+            onPressed: canCreate ? () => _showAddGoal(context) : () => RbacHelper.showNoPermissionSnackbar(context),
+            icon: Icon(canCreate ? PhosphorIcons.plus(PhosphorIconsStyle.bold) : PhosphorIcons.lock(), size: 20),
+            label: Text(context.l10n.createNewGoal.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              elevation: 8,
+              shadowColor: AppColors.primaryColor.withOpacity(0.4),
+            ),
           ),
         ),
       ),
