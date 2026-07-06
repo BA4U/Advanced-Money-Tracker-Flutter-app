@@ -1,6 +1,6 @@
 {
     "name": "Advanced Money Tracker",
-    "short_name": "Money Tracker",
+    "short_name": "Advanced Money Tracker",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0B0F19",

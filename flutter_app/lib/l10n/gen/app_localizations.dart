@@ -106,7 +106,7 @@ abstract class AppLocalizations {
   /// No description provided for @appName.
   ///
   /// In en, this message translates to:
-  /// **'Money Tracker'**
+  /// **'Advanced Money Tracker'**
   String get appName;
 
   /// No description provided for @navDashboard.

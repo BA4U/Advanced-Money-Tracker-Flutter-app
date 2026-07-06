@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/colors.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -21,30 +22,43 @@ class _SplashScreenState extends State<SplashScreen>
     // Fill the progress bar over ~1.3s. The app transitions to content when
     // auth is ready AND the minimum splash time (main.dart) has elapsed, which
     // is aligned to be just after this — so the bar completes, then the app loads.
+    // Intro: 0.0 -> 0.8 (1.28s)
+    // Outro: 0.8 -> 1.0 (0.32s)
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1300),
+      duration: const Duration(milliseconds: 1600),
     );
-    // Logo + tagline: one calm entrance in the first ~45% of the timeline.
+    // Logo + tagline: entrance
     _fade = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
     );
+    // Exit fade: entire screen fades out at the very end
+    final exitFade = Tween<double>(begin: 1.0, end: 0.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.85, 1.0, curve: Curves.easeIn),
+      ),
+    );
+
     _scale = Tween<double>(begin: 0.97, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic),
       ),
     );
     _slide = Tween<Offset>(begin: const Offset(0, 0.05), end: Offset.zero)
         .animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.0, 0.55, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic),
       ),
     );
-    // Progress bar: fills smoothly across the whole timeline (0 -> 1).
-    _progress = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+    // Progress bar: fills smoothly
+    _progress = CurvedAnimation(
+      parent: _controller, 
+      curve: const Interval(0.0, 0.85, curve: Curves.easeInOut),
+    );
 
     // Start the entrance only after the first frame is painted, so the fade
     // genuinely begins at opacity 0 (prevents the logo popping in mid-fade
@@ -62,90 +76,148 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0B0F19),
-      body: Stack(
-        children: [
-          // Brand lockup — nudged slightly above true center so it reads as
-          // optically centered against the progress bar + brand name below.
-          Align(
-            alignment: const Alignment(0.0, -0.16),
-            child: FadeTransition(
-              opacity: _fade,
-              child: SlideTransition(
-                position: _slide,
-                child: ScaleTransition(
-                  scale: _scale,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset(
-                        'assets/images/logo_square.png',
-                        width: 130,
-                        fit: BoxFit.contain,
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        // Calculate exit opacity: 1.0 until 0.85, then fade to 0.0
+        double exitOpacity = 1.0;
+        if (_controller.value > 0.85) {
+          exitOpacity = (1.0 - _controller.value) / (1.0 - 0.85);
+        }
+
+        return Opacity(
+          opacity: exitOpacity.clamp(0.0, 1.0),
+          child: Scaffold(
+            backgroundColor: const Color(0xFF0B0F19),
+            body: Stack(
+              children: [
+                // 1. Premium Background Gradients
+                Positioned(
+                  top: -100,
+                  right: -100,
+                  child: Container(
+                    width: 400,
+                    height: 400,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          AppColors.primaryColor.withOpacity(0.08),
+                          Colors.transparent,
+                        ],
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Take control of your finances',
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.55),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
-          // Determinate progress bar + brand name at the bottom.
-          Positioned(
-            bottom: 54,
-            left: 0,
-            right: 0,
-            child: FadeTransition(
-              opacity: _fade,
-              child: Column(
-                children: [
-                  SizedBox(
-                    width: 150,
-                    child: AnimatedBuilder(
-                      animation: _progress,
-                      builder: (context, _) => ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: _progress.value,
-                          minHeight: 4,
-                          backgroundColor: const Color(0x14FFFFFF),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            Color(0xFF0088DD),
-                          ),
+                Positioned(
+                  bottom: -150,
+                  left: -100,
+                  child: Container(
+                    width: 500,
+                    height: 500,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          const Color(0xFF6366F1).withOpacity(0.05),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Brand lockup
+                Align(
+                  alignment: const Alignment(0.0, -0.16),
+                  child: FadeTransition(
+                    opacity: _fade,
+                    child: SlideTransition(
+                      position: _slide,
+                      child: ScaleTransition(
+                        scale: _scale,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.primaryColor.withOpacity(0.2),
+                                    blurRadius: 60,
+                                    spreadRadius: 10,
+                                  ),
+                                ],
+                              ),
+                              child: Image.asset(
+                                'assets/images/logo_square.png',
+                                width: 160,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Take control of your finances',
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(0.55),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Advanced Money Tracker',
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.visible,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.38),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.6,
+                ),
+                // Determinate progress bar
+                Positioned(
+                  bottom: 54,
+                  left: 0,
+                  right: 0,
+                  child: FadeTransition(
+                    opacity: _fade,
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          width: 150,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: _progress.value,
+                              minHeight: 4,
+                              backgroundColor: const Color(0x14FFFFFF),
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                Color(0xFF0088DD),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Advanced Money Tracker',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.38),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

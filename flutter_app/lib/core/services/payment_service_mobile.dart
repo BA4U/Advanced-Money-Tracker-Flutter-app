@@ -1,6 +1,6 @@
 import 'dart:convert';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 const _kApiBase = 'https://app.advancedmoneytracker.com/api';
@@ -45,38 +45,27 @@ class PlatformPaymentImpl {
     onVerificationStarted?.call();
 
     try {
-      // The order (and its price) is created server-side, at a fixed price
-      // looked up from tierId/billingCycle — the client can no longer set
-      // its own amount, closing the "pay ₹1, get Pro" hole.
-      final orderRes = await http.post(
-        Uri.parse('$_kApiBase/create-order'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'tierId': tierId,
-          'billingCycle': billingCycle,
-          'userId': userId,
-          'userEmail': email,
-          'userName': name,
-        }),
-      );
+      // SECURE CALLABLE: This automatically attaches the user's Firebase Auth token
+      final callable = FirebaseFunctions.instance.httpsCallable('createRazorpayOrder');
+      final result = await callable.call({
+        'tierId': tierId,
+        'billingCycle': billingCycle,
+        'amount': (amount * 100).round(), // Razorpay expects amount in paise (subunits)
+        'userId': userId,
+        'userEmail': email,
+        'userName': name,
+      });
 
-      if (orderRes.statusCode != 200) {
-        final err = (jsonDecode(orderRes.body) as Map)['error'] ?? 'Could not start payment.';
-        onPaymentError?.call(err.toString());
-        _pendingTierId = null;
-        return;
-      }
-
-      final order = jsonDecode(orderRes.body) as Map<String, dynamic>;
+      final order = Map<String, dynamic>.from(result.data as Map);
 
       var options = {
-        'key': order['keyId'],
+        'key': keyId, 
         'amount': order['amount'],
         'currency': order['currency'] ?? 'INR',
         'order_id': order['orderId'],
         'name': 'Advanced Money Tracker',
         'description': '${tierId.toUpperCase()} Plan Upgrade',
-        'timeout': 300, // in seconds
+        'timeout': 300,
         'prefill': {
           'contact': '',
           'email': email,
@@ -90,7 +79,14 @@ class PlatformPaymentImpl {
       _razorpay.open(options);
     } catch (e) {
       debugPrint('Razorpay Error: $e');
-      onPaymentError?.call('Could not start payment. Please try again.');
+      
+      String message = 'Could not start payment. Please try again.';
+      if (e is FirebaseFunctionsException) {
+        // Show the actual error message from your Cloud Function (e.g., "Please sign in.")
+        message = e.message ?? message;
+      }
+      
+      onPaymentError?.call(message);
       _pendingTierId = null;
     }
   }

@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
@@ -544,7 +545,13 @@ class _ProfileTab extends ConsumerWidget {
                     ListTile(
                       leading: Icon(PhosphorIcons.info(), color: AppColors.textMuted),
                       title: const Text('Version', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600, fontSize: 14)),
-                      trailing: Text(AppConstants.appVersion, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+                      trailing: FutureBuilder<PackageInfo>(
+                        future: PackageInfo.fromPlatform(),
+                        builder: (context, snapshot) {
+                          final version = snapshot.data?.version ?? '...';
+                          return Text(version, style: const TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.bold));
+                        },
+                      ),
                     ),
                     const Divider(height: 1, indent: 56),
                     ListTile(

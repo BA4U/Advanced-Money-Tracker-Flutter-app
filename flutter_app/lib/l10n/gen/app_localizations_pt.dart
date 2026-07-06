@@ -7,7 +7,7 @@ class AppLocalizationsPt extends AppLocalizations {
   AppLocalizationsPt([String locale = 'pt']) : super(locale);
 
   @override
-  String get appName => 'Money Tracker';
+  String get appName => 'Advanced Money Tracker';
 
   @override
   String get navDashboard => 'Painel';
