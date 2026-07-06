@@ -493,14 +493,12 @@ class _DashboardView extends ConsumerWidget {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 6, height: 6,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: RbacHelper.roleColorForWorkspace(workspace, userId),
-                                  ),
+                                Icon(
+                                  RbacHelper.roleIconForWorkspace(workspace, userId),
+                                  size: 11,
+                                  color: RbacHelper.roleColorForWorkspace(workspace, userId),
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 5),
                                 Flexible(
                                   child: Text(
                                     workspace.isPersonal

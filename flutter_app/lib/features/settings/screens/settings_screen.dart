@@ -41,6 +41,22 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+/// Wraps [child] in a tap handler only when [onTap] is non-null — avoids a
+/// GestureDetector that silently swallows taps and does nothing when a user
+/// lacks permission, which feels like the app is broken rather than just
+/// not offering that action to them.
+class _MaybeTappable extends StatelessWidget {
+  final VoidCallback? onTap;
+  final Widget child;
+  const _MaybeTappable({required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) return child;
+    return GestureDetector(onTap: onTap, child: child);
+  }
+}
+
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _nameController = TextEditingController();
@@ -1505,7 +1521,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      GestureDetector(
+                      _MaybeTappable(
                         onTap: canManage ? () => _showIconPicker(ws) : null,
                         child: Container(
                           padding: const EdgeInsets.all(12),
@@ -1525,7 +1541,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                             Row(
                               children: [
                                 Flexible(
-                                  child: GestureDetector(
+                                  child: _MaybeTappable(
                                     onTap: canManage ? () => _showRenameWorkspaceModal(context, ref, ws) : null,
                                     child: Text(ws.name,
                                       style: const TextStyle(color: AppColors.textMain, fontSize: 16, fontWeight: FontWeight.w900, letterSpacing: -0.5),
@@ -1550,8 +1566,15 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                                     color: roleColor.withOpacity(0.12),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: Text(roleLabel.toUpperCase(),
-                                    style: TextStyle(color: roleColor, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 0.4)),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(RbacHelper.roleIcon(roleLabel), size: 10, color: roleColor),
+                                      const SizedBox(width: 3),
+                                      Text(roleLabel.toUpperCase(),
+                                        style: TextStyle(color: roleColor, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 0.4)),
+                                    ],
+                                  ),
                                 ),
                                 const SizedBox(width: 6),
                                 Container(
@@ -1766,6 +1789,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Icon(RbacHelper.roleIcon(role), size: 11, color: color),
+          const SizedBox(width: 5),
           Text(role.toUpperCase(),
             style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.8)),
           if (isManageable) ...[
@@ -2294,6 +2319,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
   @override
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(categoryTypesProvider);
+    final canManageCategories = RbacHelper.canWriteData(ref.watch(workspacePermissionsProvider));
 
     return categoriesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -2327,6 +2353,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                   AppColors.success,
                   'income',
                   incomeCats,
+                  canManageCategories,
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
@@ -2335,6 +2362,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                   AppColors.expense,
                   'expense',
                   expenseCats,
+                  canManageCategories,
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
@@ -2343,6 +2371,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                   AppColors.primaryColor,
                   'goal',
                   goalCats,
+                  canManageCategories,
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
@@ -2351,6 +2380,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                   AppColors.warning,
                   'scheduled',
                   scheduledCats,
+                  canManageCategories,
                 ),
                 const SizedBox(height: 16),
                 _buildAccordion(
@@ -2359,6 +2389,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                   const Color(0xFF6366F1),
                   'loan',
                   loanCats,
+                  canManageCategories,
                 ),
                 if (categories.isEmpty) ...[
                   const SizedBox(height: 40),
@@ -2378,7 +2409,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     );
   }
 
-  Widget _buildAccordion(String title, IconData icon, Color color, String type, List<CategoryType> cats) {
+  Widget _buildAccordion(String title, IconData icon, Color color, String type, List<CategoryType> cats, bool canManageCategories) {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -2398,9 +2429,14 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                onPressed: () => _showCategoryEditor(context, ref, initialType: type),
-                icon: Icon(PhosphorIcons.plusCircle(), color: AppColors.primaryColor, size: 22),
+              Opacity(
+                opacity: canManageCategories ? 1.0 : 0.4,
+                child: IconButton(
+                  onPressed: canManageCategories
+                      ? () => _showCategoryEditor(context, ref, initialType: type)
+                      : () => RbacHelper.showNoPermissionSnackbar(context),
+                  icon: Icon(canManageCategories ? PhosphorIcons.plusCircle() : PhosphorIcons.lock(), color: AppColors.primaryColor, size: 22),
+                ),
               ),
               Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
             ],
@@ -2422,7 +2458,9 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                 itemCount: cats.length,
                 itemBuilder: (context, index) => _CategoryTile(
                   cat: cats[index],
-                  onTap: () => _showCategoryEditor(context, ref, category: cats[index]),
+                  onTap: canManageCategories
+                      ? () => _showCategoryEditor(context, ref, category: cats[index])
+                      : () => RbacHelper.showNoPermissionSnackbar(context),
                 ),
               ),
           ],

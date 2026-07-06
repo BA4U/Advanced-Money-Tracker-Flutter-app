@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
 import '../models/permissions.dart';
 import '../../workspace/models/workspace.dart';
@@ -36,6 +37,24 @@ class RbacHelper {
   /// Convenience: role color for [ws] from [userId]'s point of view.
   static Color roleColorForWorkspace(Workspace ws, String? userId) =>
       roleColor(roleDisplayName(ws, userId));
+
+  /// Icon paired with each role — color alone (especially red vs. green)
+  /// isn't reliable for colorblind users, so every role indicator should
+  /// show this icon alongside its color, not color on its own.
+  static IconData roleIcon(String role) {
+    switch (role.toLowerCase()) {
+      case 'personal': return PhosphorIcons.house();
+      case 'owner': return PhosphorIcons.crown();
+      case 'admin': return PhosphorIcons.shieldStar();
+      case 'editor': return PhosphorIcons.pencilLine();
+      case 'viewer': return PhosphorIcons.eye();
+      default: return PhosphorIcons.user();
+    }
+  }
+
+  /// Convenience: role icon for [ws] from [userId]'s point of view.
+  static IconData roleIconForWorkspace(Workspace ws, String? userId) =>
+      roleIcon(roleDisplayName(ws, userId));
 
   static void showNoPermissionSnackbar(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
