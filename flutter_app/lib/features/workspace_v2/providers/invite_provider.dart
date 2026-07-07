@@ -95,32 +95,6 @@ final sendInviteV2Provider = Provider.autoDispose<
       }
     }
 
-    // 2a. Verify the invitee already has an account BEFORE creating any invite doc.
-    // Prevents a false "sent successfully" (and a phantom pending invite) for an
-    // email that isn't registered in the app.
-    try {
-      final userQuery = await firestore.db
-          .collection(FirebaseConstants.usersCollection)
-          .where('email', isEqualTo: normalizedEmail)
-          .limit(1)
-          .get();
-
-      if (userQuery.docs.isEmpty) {
-        throw Exception(
-          'No Advanced Money Tracker account is registered with "$normalizedEmail". '
-          'Please double-check the email — the person must sign up in the app first.',
-        );
-      }
-    } catch (e) {
-      final msg = e.toString();
-      if (msg.contains('index') || msg.contains('permission-denied')) {
-        // Only ignore genuine infra issues; the "no account" error must surface.
-        debugPrint('User lookup skipped (non-blocking infra issue): $e');
-      } else {
-        rethrow;
-      }
-    }
-
     // 2b. Daily invite limit for Premium users (max 5/day to control email volume)
     final isPremium = ref.read(isPremiumProvider);
     final isPro = ref.read(isProProvider);
