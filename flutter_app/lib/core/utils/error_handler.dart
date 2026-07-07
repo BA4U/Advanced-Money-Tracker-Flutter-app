@@ -47,10 +47,11 @@ class ErrorHandler {
     }
 
     final String errorStr = error.toString();
-    if (errorStr.contains('Permission denied') || errorStr.contains('permission-denied')) {
-      return 'Permission denied. Please check your workspace access.';
+    if (errorStr.contains('Permission denied') ||
+        errorStr.contains('permission-denied')) {
+      return "You don't have permission to do that in this workspace.";
     }
-    
+
     if (errorStr.contains('not-found')) {
       return 'Data not found. It may have been deleted.';
     }
