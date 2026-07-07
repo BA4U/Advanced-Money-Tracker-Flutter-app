@@ -235,7 +235,8 @@ function buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay,
 
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:8px 0 12px;">
             <a href="${inviteLink}" target="_blank" style="display:inline-block;background-color:#0088DD;color:#ffffff;text-decoration:none;font-family:${font};font-size:16px;font-weight:600;padding:14px 40px;border-radius:10px;">Accept Invitation</a>
-            <p style="margin:12px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">Button not working? <a href="${inviteLink}" target="_blank" style="color:#0088DD;">Open Advanced Money Tracker</a> and go to your notifications.</p>
+            <p style="margin:12px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">New here? The button above will walk you through creating an account first, then join you to the workspace automatically.</p>
+            <p style="margin:6px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">Button not working? <a href="${inviteLink}" target="_blank" style="color:#0088DD;">${inviteLink}</a></p>
           </td></tr></table>
 
           <p style="margin:24px 0 10px;font-family:${font};font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;font-weight:600;">With Advanced Money Tracker you can</p>
