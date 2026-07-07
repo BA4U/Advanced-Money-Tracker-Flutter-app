@@ -475,48 +475,76 @@ class _DashboardView extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          RichText(
-                            text: TextSpan(
-                              style: TextStyle(fontSize: isWeb ? 22 : 19, letterSpacing: -0.5),
-                              children: [
-                                TextSpan(
-                                  text: '${_getGreeting(context)}, ',
-                                  style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
-                                ),
-                                TextSpan(
-                                  text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                                  style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
-                                ),
-                              ],
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: RichText(
+                              maxLines: 1,
+                              text: TextSpan(
+                                style: TextStyle(
+                                    fontSize: isWeb ? 32 : 28,
+                                    letterSpacing: -0.5),
+                                children: [
+                                  TextSpan(
+                                    text: '${_getGreeting(context)}, ',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.textMuted),
+                                  ),
+                                  TextSpan(
+                                    text: data.name == 'User'
+                                        ? 'Welcome'
+                                        : data.name.split(' ').first,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.primaryColor),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           if (workspace != null) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  RbacHelper.roleIconForWorkspace(workspace, userId),
-                                  size: 11,
-                                  color: RbacHelper.roleColorForWorkspace(workspace, userId),
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    workspace.isPersonal
-                                        ? workspace.name
-                                        : '${workspace.name} · ${RbacHelper.roleDisplayName(workspace, userId)}',
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textMuted.withOpacity(0.8),
-                                      letterSpacing: 0.1,
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: RbacHelper.roleColorForWorkspace(
+                                        workspace, userId)
+                                    .withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(100),
+                                border: Border.all(
+                                    color: RbacHelper.roleColorForWorkspace(
+                                            workspace, userId)
+                                        .withOpacity(0.2)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    RbacHelper.roleIconForWorkspace(
+                                        workspace, userId),
+                                    size: 11,
+                                    color: RbacHelper.roleColorForWorkspace(
+                                        workspace, userId),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      '${workspace.name} · ${RbacHelper.roleDisplayName(workspace, userId)}',
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: RbacHelper.roleColorForWorkspace(
+                                            workspace, userId),
+                                        letterSpacing: 0.1,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ],
                           if (range == TimeRange.custom && customRange != null)
