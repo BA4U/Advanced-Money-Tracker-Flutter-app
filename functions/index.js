@@ -506,6 +506,30 @@ exports.checkAndIncrementAiQuota = onCall({ region: "us-central1" }, async (requ
 });
 
 /**
+ * Refunds one AI quota unit after a Gemini call that already consumed
+ * quota (via checkAndIncrementAiQuota) ultimately fails to produce a
+ * response, so a failed attempt doesn't cost the user their daily credit.
+ * Only refunds usage recorded today, and never takes the counter below zero.
+ */
+exports.refundAiQuota = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  const userRef = db.collection('users').doc(request.auth.uid);
+  const today = new Date().toISOString().split('T')[0];
+
+  await db.runTransaction(async (tx) => {
+    const doc = await tx.get(userRef);
+    if (!doc.exists) return;
+    const data = doc.data() || {};
+    if (data.lastAiUsageDate !== today) return;
+    const currentUsage = data.aiUsageCount || 0;
+    if (currentUsage <= 0) return;
+    tx.update(userRef, { aiUsageCount: FieldValue.increment(-1) });
+  });
+
+  return { ok: true };
+});
+
+/**
  * Intelligent Key Rotation + Auto-Initialization
  */
 async function callGeminiWithRotation(executeTask) {

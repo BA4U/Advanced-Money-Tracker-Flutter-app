@@ -183,10 +183,22 @@ Format responses using clean Markdown.
           .call();
     } on FirebaseFunctionsException catch (e) {
       if (e.code == 'resource-exhausted') {
-        throw Exception(e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
+        throw AiQuotaExhaustedException(e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
       }
       rethrow;
     }
+  }
+
+  /// Best-effort refund of one quota unit after a Gemini call that
+  /// consumed quota ultimately failed. Never throws — a refund failure
+  /// must not mask or replace the original AI error shown to the user.
+  Future<void> _refundQuota(bool countUsage) async {
+    if (!countUsage) return;
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('refundAiQuota')
+          .call();
+    } catch (_) {}
   }
 
   Future<void> _reportError({
@@ -269,6 +281,7 @@ Format responses using clean Markdown.
     GenerationConfig? generationConfig,
     bool countUsage = true,
   }) async* {
+    bool quotaConsumed = false;
     try {
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
@@ -286,6 +299,7 @@ Format responses using clean Markdown.
 
       // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
       await _checkAndConsumeQuota(countUsage);
+      quotaConsumed = countUsage;
 
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
@@ -335,9 +349,13 @@ Format responses using clean Markdown.
           }
         }
       }
-      yield 'All internal AI channels are busy right now. Please try again in a few minutes.';
+      if (quotaConsumed) unawaited(_refundQuota(true));
+      yield "All internal AI channels are busy right now. This attempt won't count against your daily limit — please try again in a few minutes.";
+    } on AiQuotaExhaustedException catch (e) {
+      yield e.message;
     } catch (e) {
-      yield "I'm having trouble processing your request right now. Please try again in a moment.";
+      if (quotaConsumed) unawaited(_refundQuota(true));
+      yield "We couldn't process that just now. This attempt won't count against your daily AI limit — please try again in a moment.";
     }
   }
 
@@ -411,6 +429,7 @@ Format responses using clean Markdown.
     // quota (used by the once-a-day insight, which is capped by its own cache).
     bool countUsage = true,
   }) async {
+    bool quotaConsumed = false;
     try {
       // 1. Fetch User Tier and Local API Key
       final userDoc = await _db.collection('users').doc(userId).get();
@@ -437,6 +456,7 @@ Format responses using clean Markdown.
       // --- STANDARD TIER LOGIC ---
       // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
       await _checkAndConsumeQuota(countUsage);
+      quotaConsumed = countUsage;
 
       // 2. Rotate through Global Keys (System Credits)
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
@@ -486,8 +506,13 @@ Format responses using clean Markdown.
           }
         }
       }
-      throw Exception('All internal AI channels are busy right now. Please try again in a few minutes.');
+      throw Exception("All internal AI channels are busy right now. This attempt won't count against your daily limit — please try again in a few minutes.");
+    } on AiQuotaExhaustedException {
+      rethrow;
+    } on _MockAIException {
+      rethrow;
     } catch (e) {
+      if (quotaConsumed) unawaited(_refundQuota(true));
       rethrow;
     }
   }
@@ -582,9 +607,11 @@ Format responses using clean Markdown.
         response = "Your goals look ambitious! To reach them faster, consider automating your savings directly from your paycheck. Even small daily amounts add up over time.";
       }
       return response;
+    } on AiQuotaExhaustedException catch (e) {
+      return e.message;
     } catch (e) {
       await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
-      return "I'm having trouble processing your request right now. Please try again in a moment.";
+      return "We couldn't process that just now. This attempt won't count against your daily AI limit — please try again in a moment.";
     }
   }
 
@@ -823,3 +850,14 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
 }
 
 class _MockAIException implements Exception {}
+
+/// Thrown when the user has genuinely hit their daily AI quota — distinct
+/// from a transient Gemini failure so callers can show the real reason
+/// instead of a generic "something went wrong" message, and so the quota
+/// refund logic knows not to refund (nothing was consumed in this case).
+class AiQuotaExhaustedException implements Exception {
+  final String message;
+  AiQuotaExhaustedException(this.message);
+  @override
+  String toString() => message;
+}
