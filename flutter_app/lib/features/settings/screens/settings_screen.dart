@@ -10,6 +10,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/widgets/app_scaffold.dart'
+    show unsavedChangesGuardProvider;
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/storage_service.dart';
@@ -86,20 +88,44 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   bool _profileFieldsDirty = false;
   bool _preferencesFieldsDirty = false;
 
+  // Baselines to diff text fields against. TextEditingController notifies
+  // listeners on selection changes too (e.g. just tapping into a field to
+  // place the cursor), not only on actual text edits — comparing against
+  // these lets us tell "touched" apart from "changed".
+  String _originalName = '';
+  String _originalAboutMe = '';
+  String _originalApiKey = '';
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
-    _nameController.addListener(() {
-      if (!_loading) setState(() => _profileFieldsDirty = true);
-    });
-    _aboutMeController.addListener(() {
-      if (!_loading) setState(() => _profileFieldsDirty = true);
-    });
+    _nameController.addListener(_recomputeProfileDirty);
+    _aboutMeController.addListener(_recomputeProfileDirty);
     _apiKeyController.addListener(() {
-      if (!_loading) setState(() => _preferencesFieldsDirty = true);
+      if (!_loading &&
+          _apiKeyController.text != _originalApiKey &&
+          !_preferencesFieldsDirty) {
+        setState(() => _preferencesFieldsDirty = true);
+      }
     });
     _loadSettings();
+    // Deferred: Riverpod disallows modifying provider state synchronously
+    // during a widget's own build/initState pass.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(unsavedChangesGuardProvider.notifier).state =
+            _unsavedChangesGuard;
+      }
+    });
+  }
+
+  void _recomputeProfileDirty() {
+    if (_loading) return;
+    final dirty = _nameController.text != _originalName ||
+        _aboutMeController.text != _originalAboutMe;
+    if (dirty != _profileFieldsDirty)
+      setState(() => _profileFieldsDirty = dirty);
   }
 
   Future<void> _loadSettings() async {
@@ -130,6 +156,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         _monthlyEarningGoal =
             (data['monthlyEarningGoal'] as num?)?.toDouble() ?? 0;
         _photoURL = data['photoURL'] as String?;
+        _originalName = _nameController.text;
+        _originalAboutMe = _aboutMeController.text;
+        _originalApiKey = _apiKeyController.text;
         _loading = false;
       });
     } catch (e) {
@@ -191,7 +220,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
 
       if (mounted) {
-        setState(() => _profileFieldsDirty = false);
+        setState(() {
+          _profileFieldsDirty = false;
+          _originalName = _nameController.text;
+          _originalAboutMe = _aboutMeController.text;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
               content: Text('Profile updated successfully'),
@@ -304,6 +337,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         setState(() {
           _profileFieldsDirty = false;
           _preferencesFieldsDirty = false;
+          _originalName = _nameController.text;
+          _originalAboutMe = _aboutMeController.text;
+          _originalApiKey = _apiKeyController.text;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -326,6 +362,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   @override
   void dispose() {
+    if (ref.read(unsavedChangesGuardProvider) == _unsavedChangesGuard) {
+      ref.read(unsavedChangesGuardProvider.notifier).state = null;
+    }
     _tabController.dispose();
     _nameController.dispose();
     _aboutMeController.dispose();
@@ -333,7 +372,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     super.dispose();
   }
 
-  Future<void> _handleUnsavedChangesPop() async {
+  /// Shows the Save/Discard/Keep Editing prompt and returns whether it's
+  /// safe to proceed with leaving the screen (true for Save-then-proceed or
+  /// Discard, false for Keep Editing / dismissed). Shared by the back-button
+  /// guard (PopScope, below) and the bottom-nav/sidebar guard registered
+  /// into [unsavedChangesGuardProvider] — GoRouter's `context.go()` from
+  /// those doesn't go through a Navigator pop, so PopScope alone can't
+  /// catch someone tapping "Dashboard" away from here with unsaved edits.
+  Future<bool> _confirmDiscardOrSave() async {
     final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -355,10 +401,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
     if (action == 'save') {
       await _saveAllSettings();
-      if (mounted) Navigator.of(context).pop();
-    } else if (action == 'discard') {
-      if (mounted) Navigator.of(context).pop();
+      return true;
     }
+    return action == 'discard';
+  }
+
+  Future<void> _handleUnsavedChangesPop() async {
+    final proceed = await _confirmDiscardOrSave();
+    if (proceed && mounted) Navigator.of(context).pop();
+  }
+
+  Future<bool> _unsavedChangesGuard() async {
+    if (!(_profileFieldsDirty || _preferencesFieldsDirty)) return true;
+    return _confirmDiscardOrSave();
   }
 
   @override
