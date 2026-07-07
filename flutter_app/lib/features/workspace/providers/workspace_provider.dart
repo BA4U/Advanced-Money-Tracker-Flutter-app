@@ -85,7 +85,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     await _loadWorkspaces(user.uid, user.email ?? '');
   }
 
-  Future<void> _loadWorkspaces(String userId, String email) async {
+  Future<void> _loadWorkspaces(String userId, String email, {int attempt = 0}) async {
     state = state.copyWith(loading: true);
     final firestore = ref.read(firestoreServiceProvider);
 
@@ -167,8 +167,17 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         }
       }
 
+      // Retry rather than committing an empty result — e.g. the safety net
+      // above wrote the personal workspace but the immediate read-after-write
+      // came back empty. Without this, a brand-new user could get stuck
+      // permanently downgraded to viewer for the rest of the session.
+      if (loadedWorkspaces.isEmpty && attempt < 2) {
+        await Future.delayed(Duration(seconds: 1 << attempt));
+        return _loadWorkspaces(userId, email, attempt: attempt + 1);
+      }
+
       String? activeId = userData['lastActiveWorkspace'] as String?;
-      
+
       if (activeId == null || !seenIds.contains(activeId)) {
         activeId = userId;
       }
@@ -178,11 +187,21 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         activeWorkspaceId: activeId,
         loading: false,
       );
-      
+
       // Refresh pending invites separately
       _loadPendingInvites(normalizedEmail);
     } catch (e) {
-      debugPrint('Error in _loadWorkspaces: $e');
+      // Retry with backoff instead of giving up on the first transient
+      // error (e.g. a network blip right after signup) — previously this
+      // left `loading: false` with no workspace, permanently downgrading a
+      // brand-new owner to viewer for the rest of the session with no way
+      // to self-heal short of a manual refresh.
+      if (attempt < 2) {
+        debugPrint('Error in _loadWorkspaces (attempt $attempt), retrying: $e');
+        await Future.delayed(Duration(seconds: 1 << attempt));
+        return _loadWorkspaces(userId, email, attempt: attempt + 1);
+      }
+      debugPrint('Error in _loadWorkspaces (giving up after $attempt retries): $e');
       state = state.copyWith(loading: false);
     }
   }
