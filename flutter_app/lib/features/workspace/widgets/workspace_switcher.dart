@@ -12,6 +12,7 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../premium/providers/premium_provider.dart';
+import 'pending_invite_card.dart';
 
 IconData _getWorkspaceIcon(String iconName) {
   switch (iconName) {
@@ -479,110 +480,8 @@ class WorkspaceMenu extends ConsumerWidget {
                     fontWeight: FontWeight.w800,
                     color: AppColors.textMain)),
             const SizedBox(height: 12),
-            ...state.pendingInvites.map((invite) => Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                      color: AppColors.bgElevated,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                          color: AppColors.warning.withOpacity(0.3))),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(invite.workspaceName,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textMain,
-                                    fontSize: 14)),
-                            Text('From ${invite.invitedByName}',
-                                style: const TextStyle(
-                                    fontSize: 11, color: AppColors.textMuted)),
-                          ],
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextButton(
-                            onPressed: () async {
-                              final messenger = ScaffoldMessenger.of(context);
-                              final navigator = Navigator.of(context);
-                              try {
-                                await ref.read(declineInviteProvider)(
-                                    invite: invite);
-                                await ref
-                                    .read(workspaceProvider.notifier)
-                                    .refresh();
-                                navigator.pop();
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                      content: Text('Invitation declined.')),
-                                );
-                              } catch (e) {
-                                navigator.pop();
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                      content: Text(
-                                          ErrorHandler.userFriendlyError(e)),
-                                      backgroundColor: AppColors.danger),
-                                );
-                              }
-                            },
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.textMuted,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
-                            ),
-                            child: const Text('Decline',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 12)),
-                          ),
-                          const SizedBox(width: 4),
-                          ElevatedButton(
-                            onPressed: () async {
-                              final messenger = ScaffoldMessenger.of(context);
-                              final navigator = Navigator.of(context);
-                              try {
-                                await ref.read(acceptInviteProvider)(
-                                    invite: invite);
-                                await ref
-                                    .read(workspaceProvider.notifier)
-                                    .refresh();
-                                navigator.pop();
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                      content: Text('Joined workspace!'),
-                                      backgroundColor: AppColors.success),
-                                );
-                              } catch (e) {
-                                navigator.pop();
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                      content: Text(
-                                          ErrorHandler.userFriendlyError(e)),
-                                      backgroundColor: AppColors.danger),
-                                );
-                              }
-                            },
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primaryColor,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
-                                elevation: 0),
-                            child: const Text('Join',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w900, fontSize: 13)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                )),
+            ...state.pendingInvites
+                .map((invite) => PendingInviteCard(invite: invite)),
           ],
         ],
       ),

@@ -27,6 +27,7 @@ import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/providers/invite_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
+import '../../workspace/widgets/pending_invite_card.dart';
 import '../../activity_logs/screens/activity_logs_screen.dart';
 import '../../transactions/models/category_type.dart';
 import '../../transactions/providers/category_provider.dart';
@@ -1932,6 +1933,18 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                         .map((ws) => _buildWorkspaceCard(
                             ws, activeWsId == ws.id, user?.uid, isFree))
                         .toList(),
+                    if (workspaceState.pendingInvites.isNotEmpty) ...[
+                      const SizedBox(height: 32),
+                      const Text('Invitations Received',
+                          style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.textMain,
+                              letterSpacing: -0.5)),
+                      const SizedBox(height: 16),
+                      ...workspaceState.pendingInvites
+                          .map((invite) => PendingInviteCard(invite: invite)),
+                    ],
                     const SizedBox(height: 32),
                     _buildCreateWorkspaceButton(isFree, workspaces.length),
                     if (isFree && workspaces.length >= 1)
