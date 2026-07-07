@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../../core/utils/validators.dart';
 import '../../../core/services/auth_service.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../models/permissions.dart';
@@ -160,8 +161,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
                     color: AppColors.primaryColor,
                   ),
                 ),
-                validator: (v) =>
-                    (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+                validator: Validators.email,
               ),
               const SizedBox(height: 16),
               const Text(

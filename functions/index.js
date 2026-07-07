@@ -6,6 +6,8 @@ const admin = require('firebase-admin');
 const crypto = require('crypto');
 const Razorpay = require('razorpay');
 
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advancedmoneytracker.advanced_money_tracker';
+
 // Resend API key — stored securely as a Firebase secret (never in code or the app).
 // Set it with:  firebase functions:secrets:set RESEND_API_KEY
 const resendApiKey = defineSecret("RESEND_API_KEY");
@@ -237,6 +239,7 @@ function buildInviteEmailHtml({ toName, inviterName, workspaceName, roleDisplay,
             <a href="${inviteLink}" target="_blank" style="display:inline-block;background-color:#0088DD;color:#ffffff;text-decoration:none;font-family:${font};font-size:16px;font-weight:600;padding:14px 40px;border-radius:10px;">Accept Invitation</a>
             <p style="margin:12px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">New here? The button above will walk you through creating an account first, then join you to the workspace automatically.</p>
             <p style="margin:6px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">Button not working? <a href="${inviteLink}" target="_blank" style="color:#0088DD;">${inviteLink}</a></p>
+            <p style="margin:14px 0 0;font-family:${font};font-size:12px;color:#64748b;line-height:1.5;">On Android? <a href="${PLAY_STORE_URL}" target="_blank" style="color:#0088DD;font-weight:600;">Get the app on Google Play</a> for the full experience.</p>
           </td></tr></table>
 
           <p style="margin:24px 0 10px;font-family:${font};font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;font-weight:600;">With Advanced Money Tracker you can</p>
