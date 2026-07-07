@@ -30,7 +30,7 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProviderStateMixin {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
@@ -38,16 +38,46 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _obscurePassword = true;
   bool _termsAccepted = false;
 
+  /// Drives a brief highlight on the terms checkbox when someone taps
+  /// Log In / Google without checking it first — makes it obvious what's
+  /// blocking them instead of the button just appearing to do nothing.
+  late final AnimationController _termsPulseController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  );
+  late final Animation<double> _termsScale = Tween<double>(begin: 1.0, end: 1.25).animate(
+    CurvedAnimation(parent: _termsPulseController, curve: Curves.easeInOut),
+  );
+
+  Future<void> _flagTermsRequired() async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Please check the Terms of Service & Privacy Policy box to continue'),
+        backgroundColor: AppColors.danger,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    for (var i = 0; i < 2; i++) {
+      await _termsPulseController.forward();
+      await _termsPulseController.reverse();
+    }
+  }
+
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _termsPulseController.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
+    if (!_termsAccepted) {
+      _flagTermsRequired();
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
-    
+
     // OFFLINE CHECK
     final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
     if (isOffline) {
@@ -88,6 +118,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _googleLogin() async {
+    if (!_termsAccepted) {
+      _flagTermsRequired();
+      return;
+    }
+
     // OFFLINE CHECK
     final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
     if (isOffline) {
@@ -308,22 +343,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.03),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.white.withOpacity(0.05)),
-                                  ),
+                                AnimatedBuilder(
+                                  animation: _termsPulseController,
+                                  builder: (context, child) {
+                                    final t = _termsPulseController.value;
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: Color.lerp(Colors.white.withOpacity(0.03), AppColors.danger.withOpacity(0.1), t),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Color.lerp(Colors.white.withOpacity(0.05), AppColors.danger, t)!, width: 1 + t),
+                                      ),
+                                      child: child,
+                                    );
+                                  },
                                   child: Row(
                                     children: [
-                                      SizedBox(
-                                        height: 24, width: 24,
-                                        child: Checkbox(
-                                          value: _termsAccepted,
-                                          onChanged: (v) => setState(() => _termsAccepted = v ?? false),
-                                          activeColor: AppColors.primaryColor,
-                                          side: const BorderSide(color: AppColors.textMuted),
+                                      ScaleTransition(
+                                        scale: _termsScale,
+                                        child: SizedBox(
+                                          height: 24, width: 24,
+                                          child: Checkbox(
+                                            value: _termsAccepted,
+                                            onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+                                            activeColor: AppColors.primaryColor,
+                                            side: const BorderSide(color: AppColors.textMuted),
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -354,44 +399,56 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 56,
-                                  child: ElevatedButton(
-                                    onPressed: _loading ? null : (!_termsAccepted ? null : _login),
-                                    child: _loading
-                                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                        : Text(context.l10n.login),
+                                AnimatedOpacity(
+                                  opacity: _termsAccepted ? 1.0 : 0.55,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    height: 56,
+                                    // Always tappable (never null) — a tap while terms
+                                    // are unchecked runs the guard clause in _login(),
+                                    // which shows a snackbar and pulses the checkbox
+                                    // above, instead of the button doing nothing.
+                                    child: ElevatedButton(
+                                      onPressed: _loading ? null : _login,
+                                      child: _loading
+                                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                          : Text(context.l10n.login),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 56,
-                                  child: OutlinedButton(
-                                    onPressed: _loading ? null : (!_termsAccepted ? null : _googleLogin),
-                                    style: OutlinedButton.styleFrom(
-                                      backgroundColor: Colors.white,
-                                      side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                      elevation: 0,
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        SvgPicture.string(
-                                          kGoogleLogoSvg,
-                                          height: 20,
-                                          width: 20,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Text(context.l10n.signInWithGoogle,
-                                            style: const TextStyle(
-                                              color: Color(0xFF1F2937),
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 16,
-                                            )),
-                                      ],
+                                AnimatedOpacity(
+                                  opacity: _termsAccepted ? 1.0 : 0.55,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    height: 56,
+                                    child: OutlinedButton(
+                                      onPressed: _loading ? null : _googleLogin,
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: Colors.white,
+                                        side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                        elevation: 0,
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          SvgPicture.string(
+                                            kGoogleLogoSvg,
+                                            height: 20,
+                                            width: 20,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Text(context.l10n.signInWithGoogle,
+                                              style: const TextStyle(
+                                                color: Color(0xFF1F2937),
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 16,
+                                              )),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
