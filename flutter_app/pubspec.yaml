@@ -1,7 +1,7 @@
 name: advanced_money_tracker
 description: Advanced Money Tracker - Cross-platform mobile app
 publish_to: 'none'
-version: 3.1.6+7
+version: 3.1.8+8
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -112,8 +112,8 @@ flutter_launcher_icons:
     background_color: "#0B0F19"
     theme_color: "#0B0F19"
   image_path: "assets/images/app_icon_source.png"
-  adaptive_icon_background: "#0B0F19"
-  adaptive_icon_foreground: "assets/images/app_icon_adaptive_foreground.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/images/app_icon_source.png"
   min_sdk_android: 21
 
 flutter:

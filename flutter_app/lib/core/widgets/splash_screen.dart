@@ -156,12 +156,12 @@ class _SplashScreenState extends State<SplashScreen>
                                 fit: BoxFit.contain,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 12),
                             Text(
                               'Take control of your finances',
                               style: TextStyle(
                                 color: Colors.white.withOpacity(0.55),
-                                fontSize: 13,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w500,
                                 letterSpacing: 0.3,
                               ),

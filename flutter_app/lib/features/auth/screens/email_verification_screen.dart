@@ -269,7 +269,12 @@ class _EmailVerificationScreenState extends ConsumerState<EmailVerificationScree
                   ),
                   const SizedBox(height: 24),
                   TextButton(
-                    onPressed: () => context.pushReplacement('/login'),
+                    onPressed: () async {
+                      await ref.read(authServiceProvider).signOut();
+                      if (context.mounted) {
+                        context.go('/login');
+                      }
+                    },
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

@@ -152,7 +152,14 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     child: _isProcessing 
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) 
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: const [
+                              Text('Joining...', style: TextStyle(fontWeight: FontWeight.bold)),
+                              SizedBox(width: 8),
+                              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
+                            ],
+                          )
                         : const Text('Accept', style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ),
@@ -178,7 +185,9 @@ class _NotificationCardState extends ConsumerState<_NotificationCard> {
                       side: BorderSide(color: AppColors.border.withOpacity(0.5)),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Decline'),
+                    child: _isProcessing
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Text('Decline'),
                   ),
                 ),
               ],
