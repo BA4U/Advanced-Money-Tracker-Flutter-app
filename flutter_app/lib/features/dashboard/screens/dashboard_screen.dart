@@ -198,7 +198,9 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
       recAsync.isLoading && !recAsync.hasValue;
   if (allLoadingNoData) return const AsyncValue.loading();
 
-  final name = wsData['name'] as String? ?? userData['displayName'] as String? ?? 'User';
+  // Always the signed-in user's own name — never the active workspace's
+  // name, which is shown separately below the greeting.
+  final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
   final totalBalance = (wsData['totalBalance'] as num?)?.toDouble() ?? 0.0;
   final showProjections = userData['showProjections'] as bool? ?? false;
