@@ -24,7 +24,20 @@ final currentUserRoleProvider = Provider<String?>((ref) {
 final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
   final workspace = ref.watch(currentWorkspaceProvider);
   final user = ref.watch(currentUserProvider);
-  if (workspace == null || user == null) return RolePresets.viewer;
+  if (user == null) return RolePresets.viewer;
+
+  if (workspace == null) {
+    // No active workspace resolved YET — most commonly right after signup,
+    // while the personal workspace is still being created/fetched. Falling
+    // back to viewer here locked brand-new users out of every action until
+    // something (e.g. Settings' refresh) forced a reload. A signed-in user
+    // is always the owner of their own (about-to-exist) personal workspace,
+    // so assume that while genuinely still loading rather than the most
+    // restrictive role. Once loading finishes and there's still no
+    // workspace, fall back to viewer as before.
+    if (ref.watch(workspaceProvider).loading) return RolePresets.owner;
+    return RolePresets.viewer;
+  }
 
   // MASTER KEY: If the user is the owner, grant Owner permissions immediately.
   // This prevents lockouts if the members map is inconsistent.
