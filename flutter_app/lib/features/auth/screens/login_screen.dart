@@ -30,7 +30,8 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProviderStateMixin {
+class _LoginScreenState extends ConsumerState<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
@@ -45,14 +46,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
     vsync: this,
     duration: const Duration(milliseconds: 250),
   );
-  late final Animation<double> _termsScale = Tween<double>(begin: 1.0, end: 1.25).animate(
+  late final Animation<double> _termsScale =
+      Tween<double>(begin: 1.0, end: 1.08).animate(
     CurvedAnimation(parent: _termsPulseController, curve: Curves.easeInOut),
   );
 
   Future<void> _flagTermsRequired() async {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Please check the Terms of Service & Privacy Policy box to continue'),
+        content: Text(
+            'Please check the Terms of Service & Privacy Policy box to continue'),
         backgroundColor: AppColors.danger,
         behavior: SnackBarBehavior.floating,
       ),
@@ -94,22 +97,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
     setState(() => _loading = true);
     try {
       final result = await ref.read(authServiceProvider).signInWithEmail(
-        _emailController.text.trim(),
-        _passwordController.text,
-      );
+            _emailController.text.trim(),
+            _passwordController.text,
+          );
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
         await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
-          user.uid,
-          user.email ?? _emailController.text.trim(),
-          user.displayName,
-        );
+              user.uid,
+              user.email ?? _emailController.text.trim(),
+              user.displayName,
+            );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          SnackBar(
+              content: Text(ErrorHandler.userFriendlyError(e)),
+              backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -143,10 +148,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
         await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
-          user.uid,
-          user.email ?? '',
-          user.displayName,
-        );
+              user.uid,
+              user.email ?? '',
+              user.displayName,
+            );
       }
     } catch (e) {
       if (mounted) {
@@ -154,7 +159,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
         if (e.toString().contains('cancelled')) return;
 
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          SnackBar(
+              content: Text(ErrorHandler.userFriendlyError(e)),
+              backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -213,16 +220,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                 if (isOffline)
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
                     color: AppColors.danger.withOpacity(0.15),
                     child: Row(
                       children: [
-                        Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold), color: AppColors.danger, size: 16),
+                        Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold),
+                            color: AppColors.danger, size: 16),
                         const SizedBox(width: 12),
                         const Expanded(
                           child: Text(
                             'Your internet connectivity is turned off',
-                            style: TextStyle(color: AppColors.danger, fontSize: 13, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                                color: AppColors.danger,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold),
                           ),
                         ),
                         InkWell(
@@ -230,12 +242,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                             ref.invalidate(isOfflineProvider);
                           },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
                               color: AppColors.danger.withOpacity(0.2),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Text('Retry', style: TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.bold)),
+                            child: const Text('Retry',
+                                style: TextStyle(
+                                    color: AppColors.danger,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold)),
                           ),
                         ),
                       ],
@@ -248,14 +265,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.all(24),
                         child: Container(
-                          padding: isWide ? const EdgeInsets.fromLTRB(40, 48, 40, 32) : EdgeInsets.zero,
+                          padding: isWide
+                              ? const EdgeInsets.fromLTRB(40, 48, 40, 32)
+                              : EdgeInsets.zero,
                           decoration: isWide
                               ? BoxDecoration(
                                   color: AppColors.surface,
                                   borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: AppColors.border.withOpacity(0.4)),
+                                  border: Border.all(
+                                      color: AppColors.border.withOpacity(0.4)),
                                   boxShadow: [
-                                    BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 32, offset: const Offset(0, 12)),
+                                    BoxShadow(
+                                        color: Colors.black.withOpacity(0.25),
+                                        blurRadius: 32,
+                                        offset: const Offset(0, 12)),
                                   ],
                                 )
                               : null,
@@ -269,7 +292,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                     shape: BoxShape.circle,
                                     boxShadow: [
                                       BoxShadow(
-                                        color: AppColors.primaryColor.withOpacity(0.2),
+                                        color: AppColors.primaryColor
+                                            .withOpacity(0.2),
                                         blurRadius: 40,
                                         spreadRadius: 2,
                                       ),
@@ -283,10 +307,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                 ),
                                 const SizedBox(height: 16),
                                 const Text('Advanced Money Tracker',
-                                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                                    style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.textMain)),
                                 const SizedBox(height: 8),
                                 Text(context.l10n.tagline,
-                                    style: const TextStyle(color: AppColors.textMuted)),
+                                    style: const TextStyle(
+                                        color: AppColors.textMuted)),
                                 const SizedBox(height: 48),
                                 TextFormField(
                                   controller: _emailController,
@@ -312,13 +340,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                     suffixIcon: IconButton(
                                       padding: EdgeInsets.zero,
                                       constraints: const BoxConstraints(),
-                                      icon: Icon(_obscurePassword ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
-                                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                      icon: Icon(_obscurePassword
+                                          ? PhosphorIcons.eye()
+                                          : PhosphorIcons.eyeSlash()),
+                                      onPressed: () => setState(() =>
+                                          _obscurePassword = !_obscurePassword),
                                     ),
                                   ),
                                   obscureText: _obscurePassword,
                                   validator: (v) {
-                                    if (v == null || v.isEmpty) return 'Password is required';
+                                    if (v == null || v.isEmpty)
+                                      return 'Password is required';
                                     return null;
                                   },
                                 ),
@@ -326,20 +358,34 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                   alignment: Alignment.centerRight,
                                   child: TextButton(
                                     onPressed: () {
-                                      final email = _emailController.text.trim();
+                                      final email =
+                                          _emailController.text.trim();
                                       if (email.isEmpty) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(content: Text('Enter your email first'), backgroundColor: AppColors.danger),
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                              content: Text(
+                                                  'Enter your email first'),
+                                              backgroundColor:
+                                                  AppColors.danger),
                                         );
                                         return;
                                       }
-                                      ref.read(authServiceProvider).sendPasswordResetEmail(email);
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Password reset email sent'), backgroundColor: AppColors.success),
+                                      ref
+                                          .read(authServiceProvider)
+                                          .sendPasswordResetEmail(email);
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                            content: Text(
+                                                'Password reset email sent'),
+                                            backgroundColor: AppColors.success),
                                       );
                                     },
                                     child: const Text('Forgot Password?',
-                                        style: TextStyle(color: AppColors.primaryColor, fontSize: 13)),
+                                        style: TextStyle(
+                                            color: AppColors.primaryColor,
+                                            fontSize: 13)),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -348,11 +394,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                   builder: (context, child) {
                                     final t = _termsPulseController.value;
                                     return Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 8),
                                       decoration: BoxDecoration(
-                                        color: Color.lerp(Colors.white.withOpacity(0.03), AppColors.danger.withOpacity(0.1), t),
+                                        color: Color.lerp(
+                                            Colors.white.withOpacity(0.03),
+                                            AppColors.danger.withOpacity(0.1),
+                                            t),
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(color: Color.lerp(Colors.white.withOpacity(0.05), AppColors.danger, t)!, width: 1 + t),
+                                        border: Border.all(
+                                            color: Color.lerp(
+                                                Colors.white.withOpacity(0.05),
+                                                AppColors.danger,
+                                                t)!,
+                                            width: 1.2),
                                       ),
                                       child: child,
                                     );
@@ -362,34 +417,59 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                       ScaleTransition(
                                         scale: _termsScale,
                                         child: SizedBox(
-                                          height: 24, width: 24,
+                                          height: 24,
+                                          width: 24,
                                           child: Checkbox(
                                             value: _termsAccepted,
-                                            onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+                                            onChanged: (v) => setState(() =>
+                                                _termsAccepted = v ?? false),
                                             activeColor: AppColors.primaryColor,
-                                            side: const BorderSide(color: AppColors.textMuted),
+                                            side: const BorderSide(
+                                                color: AppColors.textMuted),
                                           ),
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: 6),
                                       Expanded(
                                         child: Text.rich(
                                           TextSpan(
                                             text: 'I agree to the ',
-                                            style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                            style: const TextStyle(
+                                                color: AppColors.textMuted,
+                                                fontSize: 12),
                                             children: [
                                               TextSpan(
                                                 text: 'Terms of Service',
-                                                style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                                style: const TextStyle(
+                                                    color:
+                                                        AppColors.primaryColor,
+                                                    decoration: TextDecoration
+                                                        .underline,
+                                                    fontWeight:
+                                                        FontWeight.bold),
                                                 recognizer: TapGestureRecognizer()
-                                                  ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                                                  ..onTap = () => launchUrl(
+                                                      Uri.parse(
+                                                          'https://www.advancedmoneytracker.com/terms/'),
+                                                      mode: LaunchMode
+                                                          .externalApplication),
                                               ),
                                               const TextSpan(text: ' and '),
                                               TextSpan(
                                                 text: 'Privacy Policy',
-                                                style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                                style: const TextStyle(
+                                                    color:
+                                                        AppColors.primaryColor,
+                                                    decoration: TextDecoration
+                                                        .underline,
+                                                    fontWeight:
+                                                        FontWeight.bold),
                                                 recognizer: TapGestureRecognizer()
-                                                  ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                                                  ..onTap = () => launchUrl(
+                                                      Uri.parse(
+                                                          'https://www.advancedmoneytracker.com/privacy/'),
+                                                      mode: LaunchMode
+                                                          .externalApplication),
                                               ),
                                             ],
                                           ),
@@ -412,7 +492,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                     child: ElevatedButton(
                                       onPressed: _loading ? null : _login,
                                       child: _loading
-                                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                          ? const SizedBox(
+                                              height: 20,
+                                              width: 20,
+                                              child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: Colors.white))
                                           : Text(context.l10n.login),
                                     ),
                                   ),
@@ -428,12 +513,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                       onPressed: _loading ? null : _googleLogin,
                                       style: OutlinedButton.styleFrom(
                                         backgroundColor: Colors.white,
-                                        side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                        side: BorderSide(
+                                            color: AppColors.textMuted
+                                                .withOpacity(0.2)),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(12)),
                                         elevation: 0,
                                       ),
                                       child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
                                         children: [
                                           SvgPicture.string(
                                             kGoogleLogoSvg,
@@ -455,11 +545,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                 const SizedBox(height: 24),
                                 TextButton(
                                   onPressed: () {
-                                    final redirect = GoRouterState.of(context).uri.queryParameters['redirect'] ?? '';
-                                    context.push('/signup?redirect=${Uri.encodeComponent(redirect)}');
+                                    final redirect = GoRouterState.of(context)
+                                            .uri
+                                            .queryParameters['redirect'] ??
+                                        '';
+                                    context.push(
+                                        '/signup?redirect=${Uri.encodeComponent(redirect)}');
                                   },
                                   child: Text(context.l10n.noAccountSignUp,
-                                      style: const TextStyle(color: AppColors.primaryColor)),
+                                      style: const TextStyle(
+                                          color: AppColors.primaryColor)),
                                 ),
                               ],
                             ),
