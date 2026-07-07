@@ -821,6 +821,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                             },
                           ),
                   ),
+                  if (_messages.isNotEmpty) ...[
+                    _buildQuickSuggestionsRow(),
+                    const SizedBox(height: 8),
+                  ],
                   _buildInputArea(isWeb),
                   Padding(
                     padding: EdgeInsets.only(bottom: isWeb ? 8 : 16, top: 4),
@@ -1085,6 +1089,50 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildQuickSuggestionsRow() {
+    if (_dynamicSuggestions.isEmpty) return const SizedBox.shrink();
+    final suggestions = _dynamicSuggestions.take(3).toList();
+
+    return SizedBox(
+      height: 38,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        itemCount: suggestions.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final text = suggestions[index];
+          return Material(
+            color: AppColors.surface.withOpacity(0.6),
+            borderRadius: BorderRadius.circular(19),
+            child: InkWell(
+              onTap: () {
+                _messageController.text = text;
+                _messageController.selection = TextSelection.fromPosition(
+                  TextPosition(offset: _messageController.text.length),
+                );
+              },
+              borderRadius: BorderRadius.circular(19),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: AppColors.border.withOpacity(0.4)),
+                ),
+                child: Center(
+                  child: Text(
+                    text,
+                    style: TextStyle(color: AppColors.textMuted.withOpacity(0.9), fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
