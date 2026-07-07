@@ -10,7 +10,6 @@ class RbacHelper {
   /// Human-readable role label for [ws] from [userId]'s point of view.
   /// "Personal" for a user's own workspace, otherwise the role capitalized.
   static String roleDisplayName(Workspace ws, String? userId) {
-    if (ws.isPersonal) return 'Personal';
     if (ws.ownerId == userId) return 'Owner';
     final member = ws.members[userId];
     if (member == null) return 'Viewer';
