@@ -41,8 +41,8 @@ class AiConfig {
   final bool insightEnabled;
 
   const AiConfig({
-    this.coachModel = 'gemini-2.5-flash',
-    this.parserModel = 'gemini-2.5-flash-lite',
+    this.coachModel = 'gemini-1.5-flash',
+    this.parserModel = 'gemini-1.5-flash',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 20,
     this.contextTransactionCount = 25,
@@ -55,9 +55,17 @@ class AiConfig {
 
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
+    
+    // Sanitize model names: fallback if remote config has non-existent version 2.5
+    String cModel = data['coachModel'] as String? ?? def.coachModel;
+    String pModel = data['parserModel'] as String? ?? def.parserModel;
+    
+    if (cModel.contains('2.5')) cModel = def.coachModel;
+    if (pModel.contains('2.5')) pModel = def.parserModel;
+
     return AiConfig(
-      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel'] : def.coachModel,
-      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel'] : def.parserModel,
+      coachModel: cModel.trim().isNotEmpty ? cModel : def.coachModel,
+      parserModel: pModel.trim().isNotEmpty ? pModel : def.parserModel,
       freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
@@ -336,6 +344,7 @@ Format responses using clean Markdown.
 
             return;
           } catch (e) {
+            debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             if (msg.contains('503') || msg.contains('500')) {
               retryCount++;
@@ -489,6 +498,7 @@ Format responses using clean Markdown.
 
             return result;
           } catch (e) {
+            debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             
             // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
