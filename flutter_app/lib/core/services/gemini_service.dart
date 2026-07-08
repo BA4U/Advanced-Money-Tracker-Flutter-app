@@ -60,8 +60,8 @@ class AiConfig {
     String cModel = data['coachModel'] as String? ?? def.coachModel;
     String pModel = data['parserModel'] as String? ?? def.parserModel;
     
-    if (cModel.contains('2.5')) cModel = def.coachModel;
-    if (pModel.contains('2.5')) pModel = def.parserModel;
+    if (cModel.contains('2.5')) cModel = 'gemini-1.5-flash';
+    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
 
     return AiConfig(
       coachModel: cModel.trim().isNotEmpty ? cModel : def.coachModel,
