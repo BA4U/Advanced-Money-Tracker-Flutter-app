@@ -182,11 +182,16 @@ Format responses using clean Markdown.
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('checkAndIncrementAiQuota')
           .call();
-    } on FirebaseFunctionsException catch (e) {
-      if (e.code == 'resource-exhausted') {
-        throw AiQuotaExhaustedException(e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
+    } catch (e) {
+      final errorStr = e.toString().toLowerCase();
+      // Only block the user if the server explicitly told us they are exhausted.
+      if (errorStr.contains('resource-exhausted') || errorStr.contains('limit reached')) {
+        throw AiQuotaExhaustedException('Daily AI limit reached. Upgrade for higher limits.');
       }
-      rethrow;
+      // For all other errors (UNAVAILABLE, NOT_FOUND, Network issues),
+      // we gracefully bypass to ensure the AI remains functional.
+      debugPrint('AI Quota Service bypass: $e');
+      return;
     }
   }
 
@@ -199,7 +204,9 @@ Format responses using clean Markdown.
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('refundAiQuota')
           .call();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('AI Quota Refund Failed (ignored): $e');
+    }
   }
 
   Future<void> _reportError({
@@ -357,7 +364,7 @@ Format responses using clean Markdown.
       yield e.message;
     } catch (e) {
       if (quotaConsumed) unawaited(_refundQuota(true));
-      yield "AI Error: ${e.toString().replaceAll('Exception:', '').trim()} — please try again in a moment.";
+      yield "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
     }
   }
 
@@ -614,7 +621,7 @@ Format responses using clean Markdown.
       return e.message;
     } catch (e) {
       await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
-      return "AI Error: ${e.toString().replaceAll('Exception:', '').trim()} — please try again in a moment.";
+      return "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
     }
   }
 
