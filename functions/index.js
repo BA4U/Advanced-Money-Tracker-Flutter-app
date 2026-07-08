@@ -873,6 +873,159 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
   res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
 });
 
+/**
+ * Send a push notification to a specific user by their Firebase UID.
+ * Callable from the Flutter/web client. Uses Admin SDK to look up
+ * the user's FCM tokens and send via sendEachForMulticast.
+ * Also writes to pending_push for guaranteed foreground delivery.
+ */
+exports.sendPushNotification = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { userId, title, body, data } = request.data;
+  if (!userId || !title || !body) {
+    throw new HttpsError("invalid-argument", "userId, title, and body are required.");
+  }
+
+  // Reuse the existing private helper that sends via Admin SDK
+  await sendFCMNotification(userId, { title, body, data: data || {} });
+
+  // Also write to pending_push for guaranteed in-app delivery
+  try {
+    await db.collection("users").doc(userId).collection("pending_push").add({
+      title,
+      body,
+      payload: JSON.stringify(data || {}),
+      data: data || {},
+      expiresAt: admin.firestore.Timestamp.fromDate(
+        new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      ),
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (err) {
+    console.error("[sendPushNotification] pending_push error:", err.message);
+  }
+
+  return { success: true };
+});
+
+/**
+ * Subscribe one or more device tokens to an FCM topic.
+ * Topics allow broadcasting to groups (e.g. all users on a workspace).
+ */
+exports.subscribeToTopic = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { topic, tokens } = request.data;
+  if (!topic || !tokens || !Array.isArray(tokens) || tokens.length === 0) {
+    throw new HttpsError("invalid-argument", "topic and tokens (non-empty array) are required.");
+  }
+
+  try {
+    const response = await admin.messaging().subscribeToTopic(tokens, topic);
+    console.log(`[Topic] Subscribed ${response.successCount} tokens to "${topic}"; ${response.failureCount} failed.`);
+    return { success: true, successCount: response.successCount, failureCount: response.failureCount };
+  } catch (err) {
+    console.error("[Topic] subscribe error:", err);
+    throw new HttpsError("internal", "Failed to subscribe to topic.");
+  }
+});
+
+/**
+ * Unsubscribe one or more device tokens from an FCM topic.
+ */
+exports.unsubscribeFromTopic = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { topic, tokens } = request.data;
+  if (!topic || !tokens || !Array.isArray(tokens) || tokens.length === 0) {
+    throw new HttpsError("invalid-argument", "topic and tokens (non-empty array) are required.");
+  }
+
+  try {
+    const response = await admin.messaging().unsubscribeFromTopic(tokens, topic);
+    console.log(`[Topic] Unsubscribed ${response.successCount} tokens from "${topic}"; ${response.failureCount} failed.`);
+    return { success: true, successCount: response.successCount, failureCount: response.failureCount };
+  } catch (err) {
+    console.error("[Topic] unsubscribe error:", err);
+    throw new HttpsError("internal", "Failed to unsubscribe from topic.");
+  }
+});
+
+/**
+ * Send a notification to all subscribers of an FCM topic.
+ * Useful for workspace-wide announcements or global broadcasts.
+ */
+exports.sendToTopic = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { topic, title, body, data } = request.data;
+  if (!topic || !title || !body) {
+    throw new HttpsError("invalid-argument", "topic, title, and body are required.");
+  }
+
+  const message = {
+    notification: { title, body },
+    data: (data || {}),
+    topic: topic,
+  };
+
+  try {
+    const response = await admin.messaging().send(message);
+    console.log(`[Topic] Sent to topic "${topic}": ${response}`);
+    return { success: true, messageId: response };
+  } catch (err) {
+    console.error("[Topic] sendToTopic error:", err);
+    throw new HttpsError("internal", "Failed to send to topic.");
+  }
+});
+
+/**
+ * Firestore trigger: when a new notification is created in the
+ * `notifications` collection, automatically deliver it via:
+ *   1. pending_push (Firestore) — foreground in-app delivery
+ *   2. FCM (Admin SDK) — background push notification
+ */
+exports.onNotificationCreated = onDocumentCreated(
+  { document: "notifications/{notificationId}" },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data) return;
+
+    const userId = data.userId;
+    const title = data.title || "New Update";
+    const body = data.message || "";
+    if (!userId || !body) return;
+
+    // Method 1: Write to pending_push for guaranteed in-app delivery
+    try {
+      await db.collection("users").doc(userId).collection("pending_push").add({
+        title,
+        body,
+        payload: JSON.stringify(data),
+        data: data,
+        expiresAt: admin.firestore.Timestamp.fromDate(
+          new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+        ),
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("[onNotificationCreated] pending_push error:", err.message);
+    }
+
+    // Method 2: Send FCM push for background delivery
+    try {
+      await sendFCMNotification(userId, {
+        title,
+        body,
+        data: { type: data.type || "notification", ...(data.link ? { link: data.link } : {}) },
+      });
+    } catch (err) {
+      console.error("[onNotificationCreated] FCM error:", err.message);
+    }
+  }
+);
+
 // ─────────────────────────────────────────────
 // SLACK NOTIFICATIONS (Feedback, Errors, etc.)
 // ─────────────────────────────────────────────
