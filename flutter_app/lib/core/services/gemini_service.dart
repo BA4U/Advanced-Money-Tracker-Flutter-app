@@ -41,8 +41,8 @@ class AiConfig {
   final bool insightEnabled;
 
   const AiConfig({
-    this.coachModel = 'gemini-1.5-flash',
-    this.parserModel = 'gemini-1.5-flash',
+    this.coachModel = 'gemini-2.5-flash',
+    this.parserModel = 'gemini-2.5-flash-lite',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 20,
     this.contextTransactionCount = 25,
@@ -56,16 +56,9 @@ class AiConfig {
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
     
-    // Sanitize model names: fallback if remote config has non-existent version 2.5
-    String cModel = data['coachModel'] as String? ?? def.coachModel;
-    String pModel = data['parserModel'] as String? ?? def.parserModel;
-    
-    if (cModel.contains('2.5')) cModel = 'gemini-1.5-flash';
-    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
-
     return AiConfig(
-      coachModel: cModel.trim().isNotEmpty ? cModel : def.coachModel,
-      parserModel: pModel.trim().isNotEmpty ? pModel : def.parserModel,
+      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel,
+      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel,
       freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
@@ -364,7 +357,7 @@ Format responses using clean Markdown.
       yield e.message;
     } catch (e) {
       if (quotaConsumed) unawaited(_refundQuota(true));
-      yield "We couldn't process that just now. This attempt won't count against your daily AI limit — please try again in a moment.";
+      yield "AI Error: ${e.toString().replaceAll('Exception:', '').trim()} — please try again in a moment.";
     }
   }
 
@@ -621,7 +614,7 @@ Format responses using clean Markdown.
       return e.message;
     } catch (e) {
       await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
-      return "We couldn't process that just now. This attempt won't count against your daily AI limit — please try again in a moment.";
+      return "AI Error: ${e.toString().replaceAll('Exception:', '').trim()} — please try again in a moment.";
     }
   }
 
