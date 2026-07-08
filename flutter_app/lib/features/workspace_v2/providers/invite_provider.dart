@@ -204,26 +204,19 @@ Future<void> _notifyInvitee({
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
-    // Step 3: Send FCM push notification (non-critical)
+    // Step 3: Send FCM push notification via Cloud Function (non-critical)
     try {
-      final userDoc = await firestore.db
-          .collection(FirebaseConstants.usersCollection)
-          .doc(targetUid)
-          .get();
-      final fcmTokens = userDoc.data()?['fcmTokens'] as List<dynamic>?;
-      if (fcmTokens != null && fcmTokens.isNotEmpty) {
-        await FcmSender.sendToMultipleTokens(
-          tokens: fcmTokens.cast<String>(),
-          title: 'Workspace Invitation',
-          body: '$invitedByName invited you to "$workspaceName"',
-          data: {
-            'type': 'workspace_invite',
-            'route': '/notifications',
-            'workspaceId': workspaceId,
-            'inviteId': inviteId,
-          },
-        );
-      }
+      await FcmSender.sendToUser(
+        userId: targetUid,
+        title: 'Workspace Invitation',
+        body: '$invitedByName invited you to "$workspaceName"',
+        data: {
+          'type': 'workspace_invite',
+          'route': '/notifications',
+          'workspaceId': workspaceId,
+          'inviteId': inviteId,
+        },
+      );
     } catch (e) {
       debugPrint('FCM push failed (non-critical): $e');
     }
