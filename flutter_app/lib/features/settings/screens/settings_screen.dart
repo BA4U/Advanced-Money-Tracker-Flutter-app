@@ -1249,7 +1249,7 @@ class _ProfileTab extends ConsumerWidget {
       required IconData icon}) {
     return TextFormField(
       controller: controller,
-      maxLength: 30,
+      maxLength: 20,
       keyboardType: TextInputType.name,
       style: const TextStyle(
           color: AppColors.textMain, fontWeight: FontWeight.w600),
@@ -1446,103 +1446,78 @@ class _PreferencesTab extends ConsumerWidget {
                     onChanged: onMonthlyCycleStartChanged,
                   ),
                   const SizedBox(height: 24),
-                  const Text('Voice & Accessibility',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryColor)),
-                  const SizedBox(height: 16),
-                  FutureBuilder<List<Map<String, dynamic>>>(
-                    future: FlutterTts()
-                        .getVoices
-                        .then((v) => List<Map<String, dynamic>>.from(v)),
-                    builder: (context, snapshot) {
-                      final voices = snapshot.data ?? [];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          FutureBuilder<String?>(
-                            future: SharedPreferences.getInstance()
-                                .then((p) => p.getString('tts_voice_name')),
-                            builder: (ctx, prefSnap) {
-                              final selectedVoice = prefSnap.data ?? '';
-                              return _buildVoiceDropdown(voices, selectedVoice,
-                                  (voiceName) async {
-                                final prefs =
-                                    await SharedPreferences.getInstance();
-                                await prefs.setString(
-                                    'tts_voice_name', voiceName);
-                              });
-                            },
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 24),
                   const Text('AI Configuration',
                       style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                           color: AppColors.primaryColor)),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   if (tier != 'pro')
                     GestureDetector(
                       onTap: () => context.push('/subscription'),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: Colors.purple.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border:
-                              Border.all(color: Colors.purple.withOpacity(0.3)),
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: AppColors.border.withOpacity(0.4)),
                         ),
                         child: Row(
                           children: [
-                            Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill),
-                                color: Colors.purple, size: 18),
-                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.purple.withOpacity(0.1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(PhosphorIcons.lockKey(),
+                                  color: Colors.purple.withOpacity(0.6),
+                                  size: 20),
+                            ),
+                            const SizedBox(width: 16),
                             const Expanded(
-                              child: Text(
-                                  'Unlimited AI is a PRO feature. Upgrade to use your own Gemini API key and remove all limits.',
-                                  style: TextStyle(
-                                      color: Colors.purple,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Gemini API Key',
+                                      style: TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14)),
+                                  SizedBox(height: 2),
+                                  Text(
+                                      'Unlimited AI is a PRO feature. Upgrade to unlock.',
+                                      style: TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500)),
+                                ],
+                              ),
                             ),
                             Icon(PhosphorIcons.caretRight(),
-                                color: Colors.purple, size: 16),
+                                color: AppColors.textMuted.withOpacity(0.5),
+                                size: 16),
                           ],
                         ),
                       ),
-                    ),
-                  const SizedBox(height: 16),
-                  Opacity(
-                    opacity: tier == 'pro' ? 1.0 : 0.4,
-                    child: TextFormField(
+                    )
+                  else
+                    TextFormField(
                       controller: apiKeyController,
                       obscureText: true,
-                      enabled: tier == 'pro',
                       style: const TextStyle(color: AppColors.textMain),
                       decoration: InputDecoration(
-                        labelText: 'Enter your AI API Key',
+                        labelText: 'Gemini API Key',
                         prefixIcon: Icon(PhosphorIcons.key(),
-                            color: tier == 'pro'
-                                ? AppColors.primaryColor
-                                : AppColors.textMuted),
+                            color: AppColors.primaryColor),
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16)),
                         filled: true,
                         fillColor: AppColors.surface,
-                        hintText: tier == 'pro'
-                            ? 'Paste your Gemini API key here'
-                            : 'Locked Feature',
-                        suffixIcon: tier != 'pro'
-                            ? Icon(PhosphorIcons.lockKey(), size: 16)
-                            : null,
+                        hintText: 'Paste your Gemini API key here',
                       ),
                     ),
-                  ),
                   const SizedBox(height: 24),
                   SwitchListTile(
                     title: const Text('Show End-of-Month Projections',
@@ -1628,90 +1603,6 @@ class _PreferencesTab extends ConsumerWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildVoiceDropdown(List<Map<String, dynamic>> voices,
-      String selectedVoice, ValueChanged<String> onChanged) {
-    if (voices.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border.withOpacity(0.3)),
-        ),
-        child: Row(
-          children: [
-            Icon(PhosphorIcons.waveform(),
-                color: AppColors.textMuted, size: 18),
-            const SizedBox(width: 12),
-            const Text('Default system voice',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('AI Voice',
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textMuted)),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border.withOpacity(0.3)),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: voices.any((v) => v['name'] == selectedVoice)
-                  ? selectedVoice
-                  : null,
-              isExpanded: true,
-              hint: Row(
-                children: [
-                  Icon(PhosphorIcons.waveform(),
-                      color: AppColors.textMuted, size: 18),
-                  const SizedBox(width: 12),
-                  const Text('Default system voice',
-                      style:
-                          TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                ],
-              ),
-              items: voices.map((v) {
-                final name = v['name'] as String? ?? 'Unknown';
-                final locale = v['locale'] as String? ?? '';
-                return DropdownMenuItem(
-                  value: name,
-                  child: Text(
-                    '${name}${locale.isNotEmpty ? ' ($locale)' : ''}',
-                    style: const TextStyle(
-                        color: AppColors.textMain, fontSize: 13),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value != null) onChanged(value);
-              },
-              icon: Icon(PhosphorIcons.caretDown(), size: 18),
-              style: const TextStyle(
-                  color: AppColors.textMain, fontWeight: FontWeight.w600),
-              dropdownColor: AppColors.surface,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text('Select a TTS voice for AI Coach responses',
-            style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-      ],
     );
   }
 
@@ -1969,6 +1860,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   Widget _buildWorkspaceCard(
       Workspace ws, bool isActive, String? userId, bool isFree) {
     final isOwner = ws.ownerId == userId;
+    final isPersonal = ws.id == userId;
     final currentMember = userId != null ? ws.members[userId] : null;
     final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
     final perms = ref.watch(workspacePermissionsProvider);
@@ -1978,7 +1870,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final roleColor = RbacHelper.roleColor(roleLabel);
 
     return GestureDetector(
-      onLongPress: isOwner ? () => _confirmDeleteWorkspace(ws) : null,
+      onLongPress: (isOwner && !isPersonal) ? () => _confirmDeleteWorkspace(ws) : null,
       onTap: !isActive
           ? () {
               if (ws.id != null)
@@ -2950,7 +2842,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          maxLength: 30,
+          maxLength: 20,
           keyboardType: TextInputType.name,
           inputFormatters: [
             FilteringTextInputFormatter.allow(
@@ -3791,10 +3683,12 @@ class _RoleOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = role == 'admin'
-        ? const Color(0xFFFF9800)
-        : role == 'editor'
-            ? const Color(0xFF4CAF50)
-            : AppColors.textMuted;
+        ? AppColors.warning
+        : role == 'viewer'
+            ? AppColors.success
+            : role == 'editor'
+                ? const Color(0xFF00ACC1)
+                : AppColors.textMuted;
 
     return InkWell(
       onTap: onTap,

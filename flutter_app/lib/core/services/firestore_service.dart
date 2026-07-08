@@ -111,6 +111,7 @@ class FirestoreService {
       if (!doc.exists) {
         // New User: Create with full template
         await docRef.set(masterTemplate);
+        await ensurePersonalWorkspace(user.uid, user.email ?? '', user.displayName);
         await initializeDefaultCategories(user.uid);
       } else {
         // Existing User: Check for missing "New Features"
@@ -328,21 +329,37 @@ class FirestoreService {
 
   Future<void> initializeDefaultCategories(String userId) async {
     final defaults = [
+      // Income
       {'name': 'Salary', 'color': '#10B981', 'transactionType': 'income', 'icon': 'money'},
       {'name': 'Freelance', 'color': '#8B5CF6', 'transactionType': 'income', 'icon': 'briefcase'},
       {'name': 'Other', 'color': '#64748B', 'transactionType': 'income', 'icon': 'tag'},
+      
+      // Expense
       {'name': 'Food', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'pizza'},
       {'name': 'Need', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'bag'},
       {'name': 'Want', 'color': '#F59E0B', 'transactionType': 'expense', 'icon': 'gameController'},
-      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'piggyBank'},
       {'name': 'Investment', 'color': '#10B981', 'transactionType': 'expense', 'icon': 'chartLineUp'},
+      {'name': 'Shopping', 'color': '#EC4899', 'transactionType': 'expense', 'icon': 'bag'},
+      {'name': 'Healthcare', 'color': '#EF4444', 'transactionType': 'expense', 'icon': 'heart'},
+      {'name': 'Transport', 'color': '#3B82F6', 'transactionType': 'expense', 'icon': 'car'},
+      
+      // Goals
+      {'name': 'Personal', 'color': '#6366F1', 'transactionType': 'goal', 'icon': 'user'},
+      {'name': 'Financial', 'color': '#10B981', 'transactionType': 'goal', 'icon': 'chartLineUp'},
+      {'name': 'Savings', 'color': '#3B82F6', 'transactionType': 'goal', 'icon': 'piggyBank'},
       {'name': 'Emergency', 'color': '#EF4444', 'transactionType': 'goal', 'icon': 'heart'},
-      {'name': 'Retirement', 'color': '#8B5CF6', 'transactionType': 'goal', 'icon': 'piggyBank'},
-      {'name': 'Home', 'color': '#3B82F6', 'transactionType': 'goal', 'icon': 'house'},
+      
+      // Scheduled
       {'name': 'Rent', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'house'},
-      {'name': 'Internet', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'lightning'},
-      {'name': 'Home Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'house'},
+      {'name': 'Internet Bill', 'color': '#3B82F6', 'transactionType': 'scheduled', 'icon': 'lightning'},
+      {'name': 'Electricity Bill', 'color': '#F59E0B', 'transactionType': 'scheduled', 'icon': 'lightning'},
+      {'name': 'Subscription', 'color': '#8B5CF6', 'transactionType': 'scheduled', 'icon': 'repeat'},
+      
+      // Loans
       {'name': 'Personal Loan', 'color': '#6366F1', 'transactionType': 'loan', 'icon': 'money'},
+      {'name': 'Home Loan', 'color': '#3B82F6', 'transactionType': 'loan', 'icon': 'house'},
+      {'name': 'Vehicle Loan', 'color': '#10B981', 'transactionType': 'loan', 'icon': 'car'},
+      {'name': 'Education Loan', 'color': '#8B5CF6', 'transactionType': 'loan', 'icon': 'graduationCap'},
     ];
 
     // GET EXISTING CATEGORIES TO PREVENT DUPLICATES

@@ -521,6 +521,14 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    if (workspaceId == user.uid) {
+      throw Exception('You cannot delete your Personal Workspace.');
+    }
+
+    if (state.workspaces.length <= 1) {
+      throw Exception('You must have at least one workspace.');
+    }
+
     final firestore = ref.read(firestoreServiceProvider);
     
     try {

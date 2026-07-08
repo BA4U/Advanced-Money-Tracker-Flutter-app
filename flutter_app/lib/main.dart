@@ -14,12 +14,18 @@ import 'core/services/auth_service.dart';
 import 'core/services/offline_sync_service.dart';
 import 'core/widgets/splash_screen.dart';
 
+import 'core/providers/common_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
     if (dart.library.js_interop) 'core/platform/web_initializer.dart' as platform;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize SharedPreferences early
+  final prefs = await SharedPreferences.getInstance();
 
   // Initialize Cache (Hive) before Firebase to prevent "Box not found" errors
   try {
@@ -51,8 +57,11 @@ void main() async {
 
   // Show splash immediately while deferred init runs in background
   runApp(
-    const ProviderScope(
-      child: MoneyTrackerApp(),
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+      child: const MoneyTrackerApp(),
     ),
   );
 }
@@ -104,27 +113,14 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
+    final userSync = ref.watch(userSyncProvider);
     final locale = ref.watch(localeProvider);
 
-    final showSplash = authState.isLoading || !_minimumSplashDone;
-
-    if (showSplash) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        locale: locale,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const SplashScreen(),
-      );
-    }
+    final isSyncing = authState.valueOrNull != null && userSync.isLoading;
+    final showSplash = authState.isLoading || !_minimumSplashDone || isSyncing;
 
     final router = ref.watch(routerProvider);
+
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
       debugShowCheckedModeBanner: false,
@@ -138,6 +134,15 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) {
+        return Stack(
+          children: [
+            if (child != null) child,
+            if (showSplash)
+              const SplashScreen(),
+          ],
+        );
+      },
     );
   }
 }

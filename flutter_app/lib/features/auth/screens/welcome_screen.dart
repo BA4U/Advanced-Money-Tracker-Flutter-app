@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/providers/common_providers.dart';
 
-class WelcomeScreen extends StatelessWidget {
+class WelcomeScreen extends ConsumerWidget {
   const WelcomeScreen({super.key});
 
-  Future<void> _markWelcomeSeen(BuildContext context, String route) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('has_seen_welcome', true);
+  Future<void> _markWelcomeSeen(BuildContext context, WidgetRef ref, String route) async {
+    await ref.read(hasSeenWelcomeProvider.notifier).markSeen();
     if (context.mounted) {
       context.go(route);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       body: Stack(
@@ -151,7 +151,7 @@ class WelcomeScreen extends StatelessWidget {
                     width: double.infinity,
                     height: 60,
                     child: ElevatedButton(
-                      onPressed: () => _markWelcomeSeen(context, '/signup'),
+                      onPressed: () => _markWelcomeSeen(context, ref, '/signup'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primaryColor,
                         foregroundColor: Colors.white,
@@ -171,7 +171,7 @@ class WelcomeScreen extends StatelessWidget {
                     width: double.infinity,
                     height: 60,
                     child: OutlinedButton(
-                      onPressed: () => _markWelcomeSeen(context, '/login'),
+                      onPressed: () => _markWelcomeSeen(context, ref, '/login'),
                       style: OutlinedButton.styleFrom(
                         side: BorderSide(color: Colors.white.withOpacity(0.12)),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),

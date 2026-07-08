@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/signup_screen.dart';
 import '../../features/auth/screens/welcome_screen.dart';
@@ -21,46 +20,57 @@ import '../../features/premium/screens/premium_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../services/auth_service.dart';
 import '../services/analytics_service.dart';
+import '../providers/common_providers.dart';
+import '../theme/colors.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
+  final userSync = ref.watch(userSyncProvider);
+  final hasSeenWelcome = ref.watch(hasSeenWelcomeProvider);
   final analytics = ref.watch(analyticsServiceProvider);
 
   return GoRouter(
     initialLocation: '/',
     observers: [analytics.observer],
-    redirect: (context, state) async {
-      final isLoggedIn = authState.valueOrNull != null;
+    redirect: (context, state) {
       final user = authState.valueOrNull;
+      final isLoggedIn = user != null;
 
-      // Handle Welcome Screen Logic (Show only once for new users)
-      final prefs = await SharedPreferences.getInstance();
-      final hasSeenWelcome = prefs.getBool('has_seen_welcome') ?? false;
+      // 1. Loading Guard: If auth is ready but sync is still running, 
+      // the App already shows the SplashScreen (in main.dart).
+      // We return null here to let GoRouter wait for the next state update.
+      if (isLoggedIn && userSync.isLoading) return null;
 
       final isAuthRoute = state.matchedLocation == '/login' ||
           state.matchedLocation == '/signup' ||
           state.matchedLocation == '/welcome' ||
           state.matchedLocation == '/verify-email';
 
+      // 2. Welcome Screen Logic (Show only once for new users)
       if (!isLoggedIn && !hasSeenWelcome && state.matchedLocation != '/welcome') {
         return '/welcome';
       }
 
+      // 3. Auth Redirection
       if (!isLoggedIn && !isAuthRoute) {
         final original = state.uri.toString();
         return '/login?redirect=${Uri.encodeComponent(original)}';
       }
+
       if (isLoggedIn && isAuthRoute) {
         if (state.matchedLocation == '/verify-email') return null;
         final redirect = state.uri.queryParameters['redirect'];
         if (redirect != null && redirect.isNotEmpty) return redirect;
         return '/';
       }
-      if (isLoggedIn && user != null && !user.emailVerified && !user.isAnonymous &&
+
+      // 4. Verification Guard
+      if (isLoggedIn && !user.emailVerified && !user.isAnonymous &&
           state.matchedLocation != '/verify-email') {
         final original = state.uri.toString();
         return '/verify-email?redirect=${Uri.encodeComponent(original)}';
       }
+
       return null;
     },
     routes: [
@@ -141,6 +151,34 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
     ],
-    errorBuilder: (context, state) => const SizedBox(),
+    errorBuilder: (context, state) => Scaffold(
+      backgroundColor: AppColors.bgDeep,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.error_outline, size: 64, color: AppColors.danger),
+              const SizedBox(height: 24),
+              const Text('Navigation Error',
+                  style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textMain)),
+              const SizedBox(height: 12),
+              Text(state.error?.toString() ?? 'An unexpected error occurred.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted)),
+              const SizedBox(height: 32),
+              ElevatedButton(
+                onPressed: () => context.go('/'),
+                child: const Text('Go to Home'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 });
