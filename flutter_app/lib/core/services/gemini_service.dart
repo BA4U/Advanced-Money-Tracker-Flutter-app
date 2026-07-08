@@ -94,6 +94,8 @@ class GeminiService {
   static String _defaultCoachPromptTemplate(String extraInstructions) => '''
 You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
 
+Greeting: Always start your first response in a conversation by saying "Hey {username}," or "Hello {username}," to make it personal.
+
 User's financial snapshot:
 {snapshot}
 
@@ -379,7 +381,9 @@ Format responses using clean Markdown.
     try {
       final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
-      final currency = userDoc.data()?['currency'] ?? 'INR';
+      final userData = userDoc.data() ?? {};
+      final currency = userData['currency'] ?? 'INR';
+      final username = userData['displayName'] ?? 'there';
 
       final historyText = history.isEmpty
           ? ''
@@ -397,6 +401,7 @@ Format responses using clean Markdown.
         'query': query,
         'currency': currency,
         'language': languageCode,
+        'username': username,
       });
 
       // Check cache for first-turn (no-history) queries
@@ -569,7 +574,9 @@ Format responses using clean Markdown.
     try {
       final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
-      final currency = userDoc.data()?['currency'] ?? 'INR';
+      final userData = userDoc.data() ?? {};
+      final currency = userData['currency'] ?? 'INR';
+      final username = userData['displayName'] ?? 'there';
 
       // Conversation memory: include the last few turns so follow-up
       // questions ("what about last week?") actually work.
@@ -590,6 +597,7 @@ Format responses using clean Markdown.
         'query': query,
         'currency': currency,
         'language': languageCode,
+        'username': username,
       });
 
       // Check response cache (24h TTL) for identical prompts
