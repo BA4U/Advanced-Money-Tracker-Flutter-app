@@ -401,11 +401,20 @@ class _TopBar extends ConsumerWidget {
             const SizedBox(width: 16),
           ],
           Expanded(
-              child: Text(title,
-                  style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.textMain))),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                title,
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textMain,
+                ),
+              ),
+            ),
+          ),
           const SizedBox(width: 16),
           _OfflineIndicator(),
           const SizedBox(width: 16),

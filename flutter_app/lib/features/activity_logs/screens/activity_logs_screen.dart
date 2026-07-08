@@ -26,7 +26,19 @@ class ActivityLogsScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Monitor account activity and changes', style: TextStyle(fontSize: 16, color: AppColors.white, fontWeight: FontWeight.w500)),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Monitor account activity and changes',
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 15,
+              color: AppColors.white,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
         backgroundColor: Colors.transparent,
         centerTitle: false,
       ),
