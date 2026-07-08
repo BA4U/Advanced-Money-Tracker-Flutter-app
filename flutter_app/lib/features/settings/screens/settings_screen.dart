@@ -432,11 +432,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       child: Scaffold(
         backgroundColor: AppColors.bgDeep,
         appBar: AppBar(
-          title: const Text('Profile, preferences & workspace',
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Profile, preferences & workspace',
+              maxLines: 1,
               style: TextStyle(
-                  fontSize: 18,
-                  color: AppColors.white,
-                  fontWeight: FontWeight.w500)),
+                fontSize: 17,
+                color: AppColors.white,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
           backgroundColor: Colors.transparent,
           elevation: 0,
           bottom: TabBar(
