@@ -362,6 +362,68 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
+  void _showQuotaExhaustedDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(PhosphorIcons.lightning(PhosphorIconsStyle.fill), color: Colors.orange, size: 32),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Daily Limit Reached',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w900, fontSize: 22),
+            ),
+          ],
+        ),
+        content: const Text(
+          'You have used all your free AI credits for today. Upgrade to Premium for higher limits and smarter insights!',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textMuted, fontSize: 15, fontWeight: FontWeight.w500, height: 1.5),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actions: [
+          Column(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    context.push('/subscription');
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    elevation: 0,
+                  ),
+                  child: const Text('Upgrade to Premium', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Maybe later', style: TextStyle(color: AppColors.textMuted.withOpacity(0.7), fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showOfflineVoiceWarning() {
     showDialog(
       context: context,
@@ -500,9 +562,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         }
       }
 
+      final fullResponse = responseBuffer.toString();
+      
+      // Check for quota exhaustion message to show upgrade dialog
+      if (fullResponse.contains('Daily AI limit reached')) {
+        if (mounted) _showQuotaExhaustedDialog();
+      }
+
       if (mounted) {
         setState(() => _loading = false);
-        final fullResponse = responseBuffer.toString();
         final assistantMsgId = await _saveMessage(user.uid, 'assistant', fullResponse);
         if (assistantMsgId != null) {
           setState(() {
