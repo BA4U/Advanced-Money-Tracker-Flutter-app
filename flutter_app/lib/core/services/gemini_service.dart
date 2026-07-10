@@ -41,8 +41,8 @@ class AiConfig {
   final bool insightEnabled;
 
   const AiConfig({
-    this.coachModel = 'gemini-2.5-flash',
-    this.parserModel = 'gemini-2.5-flash-lite',
+    this.coachModel = 'gemini-1.5-flash',
+    this.parserModel = 'gemini-1.5-flash',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 20,
     this.contextTransactionCount = 25,
@@ -55,10 +55,24 @@ class AiConfig {
 
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
-    
+
+    // Sanitize model names: this app's Gemini API key/project setup doesn't
+    // reliably serve the 2.5 model family — an earlier commit deliberately
+    // reverted 2.5 -> 1.5 for exactly this reason ("non-existent Gemini
+    // model names"), but a later change flipped it back to 2.5 and dropped
+    // this guard, which broke every AI feature that shares this config
+    // (Coach chat, the dashboard's daily AI tip, and transaction parsing).
+    // Force back to the known-working 1.5 family regardless of what's in
+    // the remote Firestore override, so a stale/bad remote value can't
+    // silently break AI again.
+    String cModel = (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel;
+    String pModel = (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel;
+    if (cModel.contains('2.5')) cModel = 'gemini-1.5-flash';
+    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
+
     return AiConfig(
-      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel,
-      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel,
+      coachModel: cModel,
+      parserModel: pModel,
       freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
