@@ -92,6 +92,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   DateTimeRange? _customDateRange;
   int _displayedPages = 1;
   static const int _pageSize = 20;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +156,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               return date.isAfter(start.subtract(const Duration(seconds: 1))) &&
                      date.isBefore(end.add(const Duration(days: 1)));
             }).toList();
+          }
+
+          // 4. Filter by search text (note or category)
+          if (_searchQuery.trim().isNotEmpty) {
+            final q = _searchQuery.trim().toLowerCase();
+            filtered = filtered.where((t) =>
+                t.note.toLowerCase().contains(q) ||
+                t.category.toLowerCase().contains(q)).toList();
           }
 
           final currency = currencyAsync.valueOrNull ?? 'INR';
@@ -262,6 +278,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       clipBehavior: Clip.none, // Allows shadows or slight overflows to show
       child: Row(
         children: [
+          // 0. Search — same pill chrome as the dropdowns below, added to
+          // the same horizontally-scrolling row so it costs zero extra
+          // vertical space.
+          _buildSearchField(),
+          const SizedBox(width: 8),
+
           // 1. Type Dropdown
           _buildDropdown(
             value: _typeFilter,
@@ -321,6 +343,50 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               }
             },
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField() {
+    return Container(
+      width: 130,
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(PhosphorIcons.magnifyingGlass(), size: 13, color: AppColors.textMuted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMain),
+              decoration: InputDecoration(
+                isDense: true,
+                isCollapsed: true,
+                hintText: 'Search',
+                hintStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textMuted),
+                border: InputBorder.none,
+              ),
+              onChanged: (v) => setState(() {
+                _searchQuery = v;
+                ref.read(transactionsLimitProvider.notifier).state = 20;
+              }),
+            ),
+          ),
+          if (_searchQuery.isNotEmpty)
+            InkWell(
+              onTap: () => setState(() {
+                _searchController.clear();
+                _searchQuery = '';
+              }),
+              child: Icon(PhosphorIcons.x(), size: 12, color: AppColors.textMuted),
+            ),
         ],
       ),
     );

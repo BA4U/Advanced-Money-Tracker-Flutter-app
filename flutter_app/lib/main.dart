@@ -12,7 +12,9 @@ import 'l10n/gen/app_localizations.dart';
 import 'core/services/cache_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/offline_sync_service.dart';
+import 'core/services/app_lock_service.dart';
 import 'core/widgets/splash_screen.dart';
+import 'core/widgets/lock_screen.dart';
 
 import 'core/providers/common_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,12 +87,15 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
   ConsumerState<MoneyTrackerApp> createState() => _MoneyTrackerAppState();
 }
 
-class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsBindingObserver {
   bool _minimumSplashDone = false;
+  bool _pendingLockOnResume = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
     // Minimum splash time — aligned with the splash screen animation duration (1600ms)
     // plus a small buffer to ensure the fade-out completes.
     Future.delayed(const Duration(milliseconds: 1750), () {
@@ -102,12 +107,42 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _deferredInit();
       platform.getPlatformInitializer().initAppState(ref);
+      _engageLockIfEnabled(); // cold start — lock immediately if enabled
 
       if (mounted) {
         // Splash logo first so it's decoded and fades in smoothly (no pop-in).
         precacheImage(const AssetImage('assets/images/app_icon_mark.png'), context);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Engaging on `paused` (confirmed backgrounded) rather than `inactive`
+  // (a brief transient state also hit during normal transitions like
+  // opening a system picker) avoids locking the app on every incidental
+  // focus change.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pendingLockOnResume = true;
+    } else if (state == AppLifecycleState.resumed && _pendingLockOnResume) {
+      _pendingLockOnResume = false;
+      _engageLockIfEnabled();
+    }
+  }
+
+  Future<void> _engageLockIfEnabled() async {
+    final lockService = ref.read(appLockServiceProvider);
+    final enabled = await lockService.isEnabled();
+    final hasPin = await lockService.hasPin();
+    if (enabled && hasPin && mounted) {
+      ref.read(appLockEngagedProvider.notifier).state = true;
+    }
   }
 
   @override
@@ -120,6 +155,7 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     final showSplash = authState.isLoading || !_minimumSplashDone || isSyncing;
 
     final router = ref.watch(routerProvider);
+    final lockEngaged = ref.watch(appLockEngagedProvider);
 
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
@@ -138,6 +174,8 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
         return Stack(
           children: [
             if (child != null) child,
+            if (!showSplash && lockEngaged)
+              const LockScreen(),
             if (showSplash)
               const SplashScreen(),
           ],

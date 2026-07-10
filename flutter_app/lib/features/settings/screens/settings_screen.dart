@@ -18,6 +18,7 @@ import '../../../core/services/storage_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
+import '../../../core/services/app_lock_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
@@ -1580,6 +1581,8 @@ class _PreferencesTab extends ConsumerWidget {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  const _AppLockSetting(),
                   const SizedBox(height: 40),
                   AnimatedOpacity(
                     opacity: hasChanges ? 1.0 : 0.5,
@@ -1649,6 +1652,182 @@ class _PreferencesTab extends ConsumerWidget {
               dropdownColor: AppColors.surface,
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Self-contained: reads/writes secure storage directly rather than going
+/// through the Save Preferences flow, since app lock is a per-device
+/// security setting (not synced to Firestore) and should take effect the
+/// moment it's toggled, not after a separate explicit save.
+class _AppLockSetting extends ConsumerStatefulWidget {
+  const _AppLockSetting();
+
+  @override
+  ConsumerState<_AppLockSetting> createState() => _AppLockSettingState();
+}
+
+class _AppLockSettingState extends ConsumerState<_AppLockSetting> {
+  bool _loading = true;
+  bool _enabled = false;
+  bool _hasPin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final service = ref.read(appLockServiceProvider);
+    final enabled = await service.isEnabled();
+    final hasPin = await service.hasPin();
+    if (mounted) {
+      setState(() {
+        _enabled = enabled;
+        _hasPin = hasPin;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _onToggle(bool value) async {
+    final service = ref.read(appLockServiceProvider);
+    if (value && !_hasPin) {
+      final pinSet = await _showSetPinDialog();
+      if (pinSet != true) return; // cancelled — leave the toggle off
+      if (mounted) setState(() => _hasPin = true);
+    }
+    await service.setEnabled(value);
+    if (mounted) setState(() => _enabled = value);
+  }
+
+  Future<bool?> _showSetPinDialog() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _SetPinDialog(onSet: (pin) => ref.read(appLockServiceProvider).setPin(pin)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          title: const Text('App Lock',
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+          subtitle: const Text(
+              'Require a PIN to open the app after it\'s been in the background',
+              style: TextStyle(fontSize: 11)),
+          value: _enabled,
+          onChanged: _onToggle,
+          activeColor: AppColors.primaryColor,
+          contentPadding: EdgeInsets.zero,
+        ),
+        if (_enabled)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 2),
+            child: TextButton(
+              onPressed: () async {
+                final changed = await _showSetPinDialog();
+                if (changed == true && mounted) setState(() => _hasPin = true);
+              },
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 0), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              child: const Text('Change PIN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryColor)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Two-step "enter new PIN, then confirm it" dialog used both when first
+/// enabling App Lock and when changing an existing PIN.
+class _SetPinDialog extends StatefulWidget {
+  final Future<void> Function(String pin) onSet;
+  const _SetPinDialog({required this.onSet});
+
+  @override
+  State<_SetPinDialog> createState() => _SetPinDialogState();
+}
+
+class _SetPinDialogState extends State<_SetPinDialog> {
+  final _pinController = TextEditingController();
+  final _confirmController = TextEditingController();
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pin = _pinController.text.trim();
+    final confirm = _confirmController.text.trim();
+    if (pin.length != 4 || int.tryParse(pin) == null) {
+      setState(() => _error = 'Enter a 4-digit PIN');
+      return;
+    }
+    if (pin != confirm) {
+      setState(() => _error = 'PINs don\'t match');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _saving = true;
+    });
+    await widget.onSet(pin);
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text('Set App Lock PIN', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _pinController,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            maxLength: 4,
+            style: const TextStyle(color: AppColors.textMain, letterSpacing: 4),
+            decoration: const InputDecoration(labelText: 'New 4-digit PIN', counterText: ''),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _confirmController,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            maxLength: 4,
+            style: const TextStyle(color: AppColors.textMain, letterSpacing: 4),
+            decoration: const InputDecoration(labelText: 'Confirm PIN', counterText: ''),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+          ],
+        ],
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      actions: [
+        TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: _saving ? null : _submit,
+          child: _saving
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Set PIN', style: TextStyle(fontWeight: FontWeight.bold)),
         ),
       ],
     );
