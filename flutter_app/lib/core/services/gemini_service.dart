@@ -41,7 +41,7 @@ class AiConfig {
   final bool insightEnabled;
 
   const AiConfig({
-    this.coachModel = 'gemini-1.5-flash',
+    this.coachModel = 'gemini-2.5-flash',
     this.parserModel = 'gemini-1.5-flash',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 20,
@@ -56,18 +56,15 @@ class AiConfig {
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
 
-    // Sanitize model names: this app's Gemini API key/project setup doesn't
-    // reliably serve the 2.5 model family — an earlier commit deliberately
-    // reverted 2.5 -> 1.5 for exactly this reason ("non-existent Gemini
-    // model names"), but a later change flipped it back to 2.5 and dropped
-    // this guard, which broke every AI feature that shares this config
-    // (Coach chat, the dashboard's daily AI tip, and transaction parsing).
-    // Force back to the known-working 1.5 family regardless of what's in
-    // the remote Firestore override, so a stale/bad remote value can't
-    // silently break AI again.
+    // gemini-2.5-flash is confirmed working for the coach model (verified
+    // directly against AI Coach), so only the parser model is coerced away
+    // from the 2.5 family — "gemini-2.5-flash-lite" was never confirmed
+    // working and this app's history shows at least one prior "2.5 doesn't
+    // work" revert, so keep parsing on the known-safe 1.5 model until that's
+    // verified too. This guard also protects against a stale remote
+    // Firestore override reintroducing a bad value silently.
     String cModel = (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel;
     String pModel = (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel;
-    if (cModel.contains('2.5')) cModel = 'gemini-1.5-flash';
     if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
 
     return AiConfig(
@@ -828,7 +825,12 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
       });
 
       final result = await _callWithRotation(
-        modelName: config.coachModel,
+        // Structured JSON output uses parserModel elsewhere in this file
+        // (parseTransaction, parseDocument) — this call used coachModel
+        // instead, the only functional difference from AI Coach chat
+        // (which is confirmed working), and a plausible reason this
+        // specific call could fail differently than Coach chat does.
+        modelName: config.parserModel,
         generationConfig: GenerationConfig(responseMimeType: 'application/json'),
         countUsage: false,
         (model) async {
@@ -841,17 +843,30 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         userId,
       );
 
+      final title = result['title'] as String? ?? '';
+      final message = result['message'] as String? ?? '';
+      // A blank model response used to get cached as a "successful" insight
+      // (empty title/message) and would then silently render nothing useful
+      // for the rest of the day. Treat it as a failure instead so it retries
+      // on the next load rather than getting stuck.
+      if (title.isEmpty || message.isEmpty) {
+        throw Exception('Empty insight response: $result');
+      }
+
       final insight = {
-        'title': result['title'] ?? '',
-        'message': result['message'] ?? '',
+        'title': title,
+        'message': message,
         'type': result['type'] ?? 'saving',
         'date': today,
         'lang': languageCode,
       };
       await _db.collection('workspaces').doc(workspaceId).update({'aiInsight': insight});
       return insight;
-    } catch (_) {
-      // No insight today (no keys, offline, etc.) — the card simply hides.
+    } catch (e) {
+      // Previously swallowed completely silently ("no keys, offline, etc.")
+      // — logging it means a real failure is actually visible instead of
+      // looking identical to "nothing to say today".
+      await _reportError(userId: userId, context: 'getDailyInsight', errorMessage: e.toString());
       return null;
     }
   }

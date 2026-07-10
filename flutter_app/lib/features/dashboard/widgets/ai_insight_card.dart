@@ -23,6 +23,10 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
   SmartTip? _tip;
   bool _loaded = false;
   bool _isDismissed = false;
+  // Smart AI Advisor defaults to OFF and previously hid this card with zero
+  // indication why — most users would never discover the setting. Surface a
+  // small hint pointing at it instead of showing nothing at all.
+  bool _advisorDisabled = false;
 
   @override
   void initState() {
@@ -40,7 +44,10 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
     final bool isAdvisorEnabled = userData['smartAdvisor'] as bool? ?? false;
 
     if (!isAdvisorEnabled) {
-      if (mounted) setState(() => _loaded = true);
+      if (mounted) setState(() {
+        _loaded = true;
+        _advisorDisabled = true;
+      });
       return;
     }
 
@@ -106,7 +113,43 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _tip == null || _isDismissed) return const SizedBox.shrink();
+    if (!_loaded) return const SizedBox.shrink();
+
+    if (_advisorDisabled) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => context.push('/settings'),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border.withOpacity(0.4)),
+              ),
+              child: Row(
+                children: [
+                  Icon(PhosphorIcons.sparkle(), size: 16, color: AppColors.textMuted),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Turn on Smart AI Advisor in Preferences for personalized money tips',
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Icon(PhosphorIcons.caretRight(), size: 14, color: AppColors.textMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_tip == null || _isDismissed) return const SizedBox.shrink();
 
     final (icon, color) = _styleFor(_tip!.type);
 
