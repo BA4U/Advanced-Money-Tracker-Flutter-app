@@ -18,6 +18,7 @@ import 'core/widgets/lock_screen.dart';
 
 import 'core/providers/common_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -77,6 +78,18 @@ Future<void> _deferredInit() async {
     await platform.getPlatformInitializer().initMain();
   } catch (e) {
     debugPrint('Deferred init error: $e');
+  }
+
+  // Initialize RevenueCat for in-app purchases (mobile only — web uses Razorpay)
+  if (!kIsWeb) {
+    try {
+      await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.error);
+      await Purchases.configure(PurchasesConfiguration(
+        'test_dxxAFGPFLJvqPZjojYlhEPFpIjJ',
+      ));
+    } catch (e) {
+      debugPrint('RevenueCat init error: $e');
+    }
   }
 }
 

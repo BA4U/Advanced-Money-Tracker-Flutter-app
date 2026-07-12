@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 import 'firestore_service.dart';
 
 final authServiceProvider = Provider<AuthService>((ref) => AuthService());
@@ -65,12 +66,20 @@ class AuthService {
 
   User? get currentUser => _auth.currentUser;
 
-  Future<UserCredential> signInWithEmail(String email, String password) {
-    return _auth.signInWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> signInWithEmail(String email, String password) async {
+    final result = await _auth.signInWithEmailAndPassword(email: email, password: password);
+    if (result.user != null) {
+      await Purchases.logIn(result.user!.uid);
+    }
+    return result;
   }
 
-  Future<UserCredential> signUpWithEmail(String email, String password) {
-    return _auth.createUserWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> signUpWithEmail(String email, String password) async {
+    final result = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+    if (result.user != null) {
+      await Purchases.logIn(result.user!.uid);
+    }
+    return result;
   }
 
   Future<void> sendVerificationEmail() async {
@@ -80,6 +89,7 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    await Purchases.logOut();
     if (!kIsWeb) await _googleSignIn.signOut();
     await _auth.signOut();
   }
@@ -108,6 +118,9 @@ class AuthService {
 
         final result = await _auth.signInWithCredential(credential);
         debugPrint('Google Sign In: Firebase sign-in successful');
+        if (result.user != null) {
+          await Purchases.logIn(result.user!.uid);
+        }
         return result;
       }
     } catch (e) {
@@ -160,6 +173,7 @@ class AuthService {
     }
 
     // 3. Force sign out locally just to clear any cached tokens
+    await Purchases.logOut();
     await _auth.signOut();
   }
 }

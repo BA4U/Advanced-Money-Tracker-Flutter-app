@@ -18,6 +18,10 @@ class PaymentService {
 
   void dispose() => _impl.dispose();
 
+  Future<void> presentPaywall() => _impl.presentPaywall();
+
+  Future<void> presentPaywallIfNeeded() => _impl.presentPaywallIfNeeded();
+
   Future<void> startUpgrade({
     required String tierId,
     required double amount,
