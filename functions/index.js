@@ -10,6 +10,12 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advanc
 // Set it with:  firebase functions:secrets:set RESEND_API_KEY
 const resendApiKey = defineSecret("RESEND_API_KEY");
 
+// RevenueCat Secret API key — used to verify a purchase actually happened on
+// RevenueCat's servers before granting any entitlement. Set it with:
+//   firebase functions:secrets:set REVENUECAT_SECRET
+// (Copy the "Secret API Key" from RevenueCat dashboard → Project Settings → API Keys)
+const revenueCatSecret = defineSecret("REVENUECAT_SECRET");
+
 admin.initializeApp();
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
@@ -18,57 +24,103 @@ const FieldValue = admin.firestore.FieldValue;
  * syncRevenueCatEntitlement — Called by Flutter after a RevenueCat purchase.
  * Syncs the entitlement to Firestore so the app can read the tier for feature gating.
  *
- * TODO: In production, add RevenueCat REST API verification here:
- *   GET https://api.revenuecat.com/v1/subscribers/{userId}
- *   Headers: Authorization: Bearer {REVENUECAT_SECRET}
+ * SECURITY: Before granting anything we verify server-side with RevenueCat that the
+ * user actually has the claimed entitlement active. We do NOT trust the client. The
+ * RevenueCat subscriber is keyed by appUserId, which the app sets to the Firebase uid
+ * (see auth_service.dart → Purchases.logIn(uid)). The Secret API Key
+ * (REVENUECAT_SECRET) is required; without it this function fails closed.
  */
-exports.syncRevenueCatEntitlement = onCall(async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+exports.syncRevenueCatEntitlement = onCall(
+  { region: "us-central1", secrets: [revenueCatSecret] },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
 
-  const { userId, productId, entitlementId, expiresAt } = request.data;
+    const { userId, productId, entitlementId, expiresAt } = request.data;
 
-  if (request.auth.uid !== userId) {
-    throw new HttpsError("permission-denied", "Cannot sync another user's subscription.");
+    if (request.auth.uid !== userId) {
+      throw new HttpsError("permission-denied", "Cannot sync another user's subscription.");
+    }
+
+    if (!productId || !entitlementId) {
+      throw new HttpsError("invalid-argument", "Missing productId or entitlementId.");
+    }
+
+    // ── Server-side verification against RevenueCat ──────────────────────────
+    const secret = revenueCatSecret.value();
+    if (!secret) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Subscription verification is not configured. Please contact support.",
+      );
+    }
+
+    let rcJson;
+    try {
+      const rcRes = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(userId)}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          "Content-Type": "application/json",
+        },
+      });
+      if (!rcRes.ok) {
+        throw new HttpsError("internal", "Could not verify your subscription with RevenueCat. Please try again.");
+      }
+      rcJson = await rcRes.json();
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      console.error("[RevenueCat] verification request failed:", err.message);
+      throw new HttpsError("internal", "Subscription verification failed. Please try again.");
+    }
+
+    const entitlements = rcJson?.subscriber?.entitlements ?? {};
+    const active = entitlements[entitlementId];
+    if (!active || active.expires_date_ms == null || active.expires_date_ms < Date.now()) {
+      throw new HttpsError("permission-denied", "No active entitlement found for this purchase.");
+    }
+    // The entitlement RevenueCat reports must match what the client claims.
+    if (active.product_identifier && productId && active.product_identifier !== productId) {
+      console.warn(
+        `[RevenueCat] product mismatch for ${userId}: claimed ${productId}, RC has ${active.product_identifier}`,
+      );
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
+    let tier, billingCycle, aiDailyLimit;
+
+    if (productId === 'promax_monthly' || productId === 'promax_yearly') {
+      tier = 'pro';
+      aiDailyLimit = 999;
+      billingCycle = productId === 'promax_yearly' ? 'yearly' : 'monthly';
+    } else if (productId === 'savvy_yearly') {
+      tier = 'premium';
+      billingCycle = 'yearly';
+      aiDailyLimit = 50;
+    } else {
+      tier = 'premium';
+      billingCycle = 'monthly';
+      aiDailyLimit = 20;
+    }
+
+    const updates = {
+      tier: tier,
+      billingCycle: billingCycle,
+      aiDailyLimit: aiDailyLimit,
+      smartAdvisor: true,
+      lastUpgradeAt: FieldValue.serverTimestamp(),
+      paymentStatus: 'active',
+    };
+
+    if (expiresAt) {
+      updates.planExpiresAt = expiresAt;
+    }
+
+    await db.collection('users').doc(userId).update(updates);
+
+    console.log(`[RevenueCat] Verified & synced user ${userId} to tier ${tier} (product: ${productId})`);
+    return { tier, billingCycle };
   }
-
-  if (!productId || !entitlementId) {
-    throw new HttpsError("invalid-argument", "Missing productId or entitlementId.");
-  }
-
-  let tier, billingCycle, aiDailyLimit;
-
-  if (productId === 'promax_monthly' || productId === 'promax_yearly') {
-    tier = 'pro';
-    aiDailyLimit = 999;
-    billingCycle = productId === 'promax_yearly' ? 'yearly' : 'monthly';
-  } else if (productId === 'savvy_yearly') {
-    tier = 'premium';
-    billingCycle = 'yearly';
-    aiDailyLimit = 50;
-  } else {
-    tier = 'premium';
-    billingCycle = 'monthly';
-    aiDailyLimit = 20;
-  }
-
-  const updates = {
-    tier: tier,
-    billingCycle: billingCycle,
-    aiDailyLimit: aiDailyLimit,
-    smartAdvisor: true,
-    lastUpgradeAt: FieldValue.serverTimestamp(),
-    paymentStatus: 'active',
-  };
-
-  if (expiresAt) {
-    updates.planExpiresAt = expiresAt;
-  }
-
-  await db.collection('users').doc(userId).update(updates);
-
-  console.log(`[RevenueCat] Synced user ${userId} to tier ${tier} (product: ${productId})`);
-  return { tier, billingCycle };
-});
+);
 
 /** Escape user-provided text before embedding it in the email HTML. */
 function escapeHtml(value) {

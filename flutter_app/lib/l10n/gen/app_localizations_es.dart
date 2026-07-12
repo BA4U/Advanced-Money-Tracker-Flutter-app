@@ -1,3 +1,5 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -199,7 +201,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get aiCoach => 'Coach IA';
 
   @override
-  String get aiCoachWelcome => 'Soy tu coach financiero de IA. ¡Pregúntame lo que quieras sobre tus finanzas!';
+  String get aiCoachWelcome =>
+      'Soy tu coach financiero de IA. ¡Pregúntame lo que quieras sobre tus finanzas!';
 
   @override
   String get aiCoachPlaceholder => 'Pregunta sobre tus finanzas...';
@@ -334,7 +337,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get smartInput => 'Entrada inteligente';
 
   @override
-  String get smartInputHint => 'p. ej. \'gasté 50 en comida\' o \'salario 50000\'';
+  String get smartInputHint =>
+      'p. ej. \'gasté 50 en comida\' o \'salario 50000\'';
 
   @override
   String get voiceInput => 'Entrada de voz';
@@ -574,7 +578,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get logOutConfirmTitle => '¿Cerrar sesión?';
 
   @override
-  String get logOutConfirmBody => '¿Seguro que quieres cerrar sesión? Tendrás que iniciar sesión de nuevo para acceder a tus datos.';
+  String get logOutConfirmBody =>
+      '¿Seguro que quieres cerrar sesión? Tendrás que iniciar sesión de nuevo para acceder a tus datos.';
 
   @override
   String get saveChanges => 'Guardar cambios';
@@ -655,5 +660,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get setFirstGoal => '¡Crea tu primera meta!';
 
   @override
-  String get noTransactionsFound => 'No hay transacciones que coincidan con tus filtros';
+  String get noTransactionsFound =>
+      'No hay transacciones que coincidan con tus filtros';
 }
