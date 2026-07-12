@@ -368,19 +368,23 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final members = wsData?['members'] as Map<String, dynamic>?;
     final memberName = members?[memberId]?['displayName'] ?? members?[memberId]?['email'] ?? 'Member';
 
-    final batch = firestore.db.batch();
-
-    // 1. Remove from workspace members
-    batch.update(firestore.workspaces.doc(workspaceId), {
+    // Only the workspace-side removal — NOT batched with a write to the
+    // target member's own user doc. Firestore rules only let a user write
+    // their own users/{uid} document (isOwner(userId) in firestore.rules),
+    // so a batch that included cleaning up the target's own
+    // acceptedWorkspaceInvites array would fail that rule and, since a
+    // batch is atomic, take the whole removal down with it — which is
+    // exactly the "you don't have permission" error reported, even though
+    // the owner is fully authorized to remove a member from their own
+    // workspace. That stray array entry is harmless: security rules
+    // already deny the removed member read access to this workspace
+    // (isMember fails once their entry is gone), so it's silently skipped
+    // by the existing per-workspace try/catch in _loadWorkspaces(); it's
+    // cleaned up for real if they ever explicitly leave a workspace
+    // themselves via leaveWorkspace(), which writes to their own doc.
+    await firestore.workspaces.doc(workspaceId).update({
       'members.$memberId': FieldValue.delete(),
     });
-    
-    // 2. Cleanup target user record (if exists)
-    batch.set(firestore.userDoc(memberId), {
-      'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
-    }, SetOptions(merge: true));
-
-    await batch.commit();
     
     final user = ref.read(currentUserProvider);
     if (user != null) {
