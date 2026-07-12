@@ -1856,35 +1856,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     }
   }
 
-  final Map<String, String?> _memberPhotoUrls = {};
-
-  Future<void> _loadMemberPhotos(String workspaceId) async {
-    final firestore = ref.read(firestoreServiceProvider);
-    try {
-      final doc = await firestore.db
-          .collection(FirebaseConstants.workspacesCollection)
-          .doc(workspaceId)
-          .get();
-      final members = doc.data()?['members'] as Map<String, dynamic>?;
-      if (members == null) return;
-      for (final memberId in members.keys) {
-        if (_memberPhotoUrls.containsKey(memberId)) continue;
-        try {
-          final userDoc = await firestore.db
-              .collection(FirebaseConstants.usersCollection)
-              .doc(memberId)
-              .get();
-          _memberPhotoUrls[memberId] = userDoc.data()?['photoURL'] as String?;
-        } catch (_) {
-          _memberPhotoUrls[memberId] = null;
-        }
-      }
-      if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('Load member photos error: $e');
-    }
-  }
-
   final List<Map<String, dynamic>> _workspaceIcons = [
     {'name': 'buildings', 'icon': PhosphorIcons.buildings()},
     {'name': 'user', 'icon': PhosphorIcons.user()},
@@ -1915,7 +1886,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         _expandedWsIds.remove(id);
       } else {
         _expandedWsIds.add(id);
-        _loadMemberPhotos(id);
       }
     });
   }
@@ -2332,7 +2302,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     String initials = member.displayName?.isNotEmpty == true
         ? member.displayName![0].toUpperCase()
         : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
-    final photoUrl = _memberPhotoUrls[memberId];
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -2342,8 +2311,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
             radius: 20,
             backgroundColor: AppColors.primaryColor.withOpacity(0.1),
             backgroundImage:
-                photoUrl != null ? _imageProviderFor(photoUrl) : null,
-            child: photoUrl != null
+                member.photoURL != null ? _imageProviderFor(member.photoURL) : null,
+            child: member.photoURL != null
                 ? null
                 : Text(initials,
                     style: const TextStyle(
