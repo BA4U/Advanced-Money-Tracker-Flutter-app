@@ -3,8 +3,6 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
-const crypto = require('crypto');
-const Razorpay = require('razorpay');
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advancedmoneytracker.advanced_money_tracker';
 
@@ -12,169 +10,64 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advanc
 // Set it with:  firebase functions:secrets:set RESEND_API_KEY
 const resendApiKey = defineSecret("RESEND_API_KEY");
 
-// Razorpay keys — stored securely as Firebase secrets.
-// Set them with: firebase functions:secrets:set RAZORPAY_KEY_ID
-//                firebase functions:secrets:set RAZORPAY_KEY_SECRET
-const razorpayKeyId = defineSecret("RAZORPAY_KEY_ID");
-const razorpayKeySecret = defineSecret("RAZORPAY_KEY_SECRET");
-
-
 admin.initializeApp();
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
 
-// Server-fixed prices in INR paise. Never trust a client-supplied amount for
-// a real charge — always look it up here by tierId/billingCycle instead.
-// Keep in sync with flutter_app/api/create-order.js and
-// flutter_app/lib/features/premium/providers/premium_provider.dart's tier prices.
-const RAZORPAY_PRICES_PAISE = {
-  premium: { monthly: 49900, yearly: 399900 },
-  pro: { monthly: 99900, yearly: 799900 },
-};
-
 /**
- * createRazorpayOrder — Called by Flutter BEFORE opening checkout.
- * Creates a signed Razorpay order server-side (required for live payments).
- * Credentials are loaded from Firebase Secrets or Firestore as fallback.
+ * syncRevenueCatEntitlement — Called by Flutter after a RevenueCat purchase.
+ * Syncs the entitlement to Firestore so the app can read the tier for feature gating.
+ *
+ * TODO: In production, add RevenueCat REST API verification here:
+ *   GET https://api.revenuecat.com/v1/subscribers/{userId}
+ *   Headers: Authorization: Bearer {REVENUECAT_SECRET}
  */
-exports.createRazorpayOrder = onCall({ region: "us-central1", secrets: [razorpayKeyId, razorpayKeySecret] }, async (request) => {
+exports.syncRevenueCatEntitlement = onCall(async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
 
-  const { tierId, billingCycle, userId } = request.data;
-  const cycle = billingCycle === 'yearly' ? 'yearly' : 'monthly';
-  // The order amount is looked up here, server-side, by tierId/billingCycle —
-  // NEVER taken from the client's own `amount` field. Otherwise a patched
-  // client could request an order for ₹1 and still be granted Pro once the
-  // (real, captured) payment comes back.
-  const amount = RAZORPAY_PRICES_PAISE[tierId] && RAZORPAY_PRICES_PAISE[tierId][cycle];
-  if (!amount) throw new HttpsError("invalid-argument", `Unknown tier/cycle: ${tierId}/${cycle}`);
+  const { userId, productId, entitlementId, expiresAt } = request.data;
 
-  // Resolve Keys: 1. Secrets (Secure) -> 2. Firestore Fallback
-  let keyId = razorpayKeyId.value();
-  let keySecret = razorpayKeySecret.value();
-
-  if (!keyId || !keySecret) {
-    console.log("[Razorpay] Secrets not found, attempting Firestore fallback...");
-    const configSnap = await admin.firestore().collection('system_config').doc('payments').get();
-    const config = configSnap.data() || {};
-    keyId = keyId || config.razorpay_key_id || process.env.RAZORPAY_KEY_ID;
-    keySecret = keySecret || config.razorpay_key_secret || process.env.RAZORPAY_KEY_SECRET;
+  if (request.auth.uid !== userId) {
+    throw new HttpsError("permission-denied", "Cannot sync another user's subscription.");
   }
 
-  if (!keyId || !keySecret) {
-    console.error("[Razorpay] Missing Key ID or Secret.");
-    throw new HttpsError("internal", "Payment gateway is not configured correctly.");
+  if (!productId || !entitlementId) {
+    throw new HttpsError("invalid-argument", "Missing productId or entitlementId.");
   }
 
-  const rzp = new Razorpay({
-    key_id: keyId,
-    key_secret: keySecret,
-  });
+  let tier, billingCycle, aiDailyLimit;
 
-  try {
-    const order = await rzp.orders.create({
-      amount: Math.round(amount),
-      currency: 'INR',
-      receipt: `rcpt_${userId.substring(0, 10)}_${Date.now()}`, // Optimized for Razorpay 40-char limit
-      notes: { userId: userId || 'anonymous', tierId: tierId || 'premium', billingCycle: cycle },
-    });
-
-    console.log(`[Razorpay] Order created: ${order.id} for user ${userId}`);
-    return { orderId: order.id, amount: order.amount, currency: order.currency };
-  } catch (err) {
-    console.error('[Razorpay] Order creation failed:', err);
-    throw new HttpsError("internal", "Could not create payment order. Please try again.");
-  }
-});
-
-/**
- * Razorpay Webhook - Robust Background Processing
- * This ensures users get upgraded even if their app crashes after payment.
- */
-exports.razorpayWebhook = onRequest({ secrets: [razorpayKeySecret] }, async (req, res) => {
-  const secret = razorpayKeySecret.value();
-  const signature = req.headers['x-razorpay-signature'];
-
-  // 1. Verify Signature
-  const shasum = crypto.createHmac('sha256', secret);
-  shasum.update(JSON.stringify(req.body));
-  const digest = shasum.digest('hex');
-
-  if (signature !== digest) {
-    console.error('[Razorpay] Invalid signature');
-    return res.status(400).send('Invalid signature');
+  if (productId === 'promax_monthly' || productId === 'promax_yearly') {
+    tier = 'pro';
+    aiDailyLimit = 999;
+    billingCycle = productId === 'promax_yearly' ? 'yearly' : 'monthly';
+  } else if (productId === 'savvy_yearly') {
+    tier = 'premium';
+    billingCycle = 'yearly';
+    aiDailyLimit = 50;
+  } else {
+    tier = 'premium';
+    billingCycle = 'monthly';
+    aiDailyLimit = 20;
   }
 
-  const event = req.body.event;
-  const payload = req.body.payload;
+  const updates = {
+    tier: tier,
+    billingCycle: billingCycle,
+    aiDailyLimit: aiDailyLimit,
+    smartAdvisor: true,
+    lastUpgradeAt: FieldValue.serverTimestamp(),
+    paymentStatus: 'active',
+  };
 
-  console.log(`[Razorpay] Received event: ${event}`);
-
-  const isSubscriptionEvent = event === 'subscription.activated' || event === 'subscription.charged';
-  const isPaymentEvent = event === 'payment.captured' || event === 'order.paid';
-
-  if (isPaymentEvent || isSubscriptionEvent) {
-    let payment, notes;
-    if (isSubscriptionEvent) {
-      const sub = payload.subscription?.entity || {};
-      notes = sub.notes || {};
-      payment = { id: sub.id };
-    } else {
-      payment = payload.payment ? payload.payment.entity : payload.order.entity;
-      notes = payment.notes || {};
-    }
-    const userId = notes.userId;
-    const tierId = notes.tierId;
-    const billingCycle = notes.billingCycle === 'yearly' ? 'yearly' : 'monthly';
-
-    // For one-time orders, independently confirm the amount actually paid
-    // matches the real price for this tier/cycle — never trust `notes.tierId`
-    // alone, since notes are set at order-creation time and this webhook has
-    // no other guarantee that step used the correct server-side price.
-    // (Subscription events are priced via Razorpay's own Plan IDs, not this
-    // table, so they're exempt from this specific check.)
-    const expectedAmount = RAZORPAY_PRICES_PAISE[tierId] && RAZORPAY_PRICES_PAISE[tierId][billingCycle];
-    const amountOk = isSubscriptionEvent || (expectedAmount && payment.amount === expectedAmount);
-
-    if (userId && tierId && amountOk) {
-      console.log(`[Razorpay] Upgrading user ${userId} to ${tierId}`);
-
-      const updates = {
-        tier: tierId,
-        lastUpgradeAt: admin.firestore.FieldValue.serverTimestamp(),
-        paymentId: payment.id,
-        paymentStatus: 'captured'
-      };
-
-      if (tierId === 'premium' || tierId === 'pro') {
-        updates.aiDailyLimit = tierId === 'pro' ? 999 : 50;
-        updates.smartAdvisor = true;
-      }
-
-      if (!isSubscriptionEvent) {
-        const durationDays = billingCycle === 'yearly' ? 365 : 30;
-        updates.planExpiresAt = Date.now() + durationDays * 24 * 60 * 60 * 1000;
-      }
-
-      await db.collection('users').doc(userId).update(updates);
-
-      // Record in activity logs
-      await db.collection('activity_logs').add({
-        userId: userId,
-        userName: notes.userName || 'User',
-        action: 'upgraded',
-        entityType: 'subscription',
-        entityName: tierId.toUpperCase(),
-        timestamp: Date.now(),
-        workspaceId: notes.workspaceId || userId,
-        details: { method: 'webhook', paymentId: payment.id }
-      });
-    } else if (userId && tierId && !amountOk) {
-      console.error(`[Razorpay] Amount mismatch for user ${userId}, tier ${tierId}: got ${payment.amount}, expected ${expectedAmount}. Refusing to upgrade.`);
-    }
+  if (expiresAt) {
+    updates.planExpiresAt = expiresAt;
   }
 
-  res.status(200).send('ok');
+  await db.collection('users').doc(userId).update(updates);
+
+  console.log(`[RevenueCat] Synced user ${userId} to tier ${tier} (product: ${productId})`);
+  return { tier, billingCycle };
 });
 
 /** Escape user-provided text before embedding it in the email HTML. */
@@ -427,6 +320,7 @@ exports.acceptWorkspaceInvite = onCall({ region: "us-central1" }, async (request
   };
   if (invite.permissions) memberData.permissions = invite.permissions;
   if (displayName) memberData.displayName = displayName;
+  if (request.auth.token.picture) memberData.photoURL = request.auth.token.picture;
 
   const batch = db.batch();
   batch.set(wsRef, { members: { [uid]: memberData } }, { merge: true });

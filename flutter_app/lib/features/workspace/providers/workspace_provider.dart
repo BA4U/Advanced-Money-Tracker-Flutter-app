@@ -143,7 +143,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
             }
           } else if (id == userId) {
             // Create personal workspace if it doesn't exist in Firestore but is the user's ID
-            await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
+            await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName'], photoURL: userData['photoURL'] as String?);
             final newWsDoc = await firestore.workspaces.doc(id).get();
             if (newWsDoc.exists) {
               loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
@@ -159,7 +159,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
       // SAFETY NET: If no workspaces were loaded at all, create personal workspace
       if (loadedWorkspaces.isEmpty) {
-        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
+        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName'], photoURL: userData['photoURL'] as String?);
         final newWsDoc = await firestore.workspaces.doc(userId).get();
         if (newWsDoc.exists) {
           loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
@@ -232,7 +232,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     }
   }
 
-  Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName) async {
+  Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName, {String? photoURL}) async {
     final firestore = ref.read(firestoreServiceProvider);
     
     // Use part of email if displayName is 'User' or null
@@ -252,6 +252,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
           'userId': userId,
           'email': email,
           'displayName': effectiveName,
+          if (photoURL != null) 'photoURL': photoURL,
           'role': 'owner',
           'joinedAt': DateTime.now().millisecondsSinceEpoch,
           'status': 'accepted',
@@ -300,6 +301,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       userId: user.uid,
       email: user.email ?? '',
       displayName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+      photoURL: user.photoURL,
       invitedBy: invite.invitedBy,
       invitedByName: invite.invitedByName,
       inviteId: invite.id,
@@ -465,6 +467,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
           'userId': user.uid,
           'email': user.email ?? '',
           'displayName': effectiveName,
+          if (user.photoURL != null) 'photoURL': user.photoURL,
           'role': 'owner',
           'joinedAt': now,
           'status': 'accepted',
