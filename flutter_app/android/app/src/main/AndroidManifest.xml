@@ -52,6 +52,15 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Without this, background/terminated FCM pushes fall back to
+             Firebase's own auto-created default channel instead of the
+             channel foreground notifications actually use
+             (smart_fin_channel, in local_notification_service.dart) — so
+             users couldn't control importance/sound for the same kind of
+             alert consistently from Android's system notification settings. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="smart_fin_channel" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
