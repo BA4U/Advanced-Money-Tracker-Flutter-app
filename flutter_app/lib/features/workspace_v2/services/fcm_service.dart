@@ -18,7 +18,6 @@ class FcmService {
   }
 
   Future<void> initialize() async {
-    // ... (keep permission request)
     NotificationSettings settings = await _messaging.requestPermission(
       alert: true,
       badge: true,

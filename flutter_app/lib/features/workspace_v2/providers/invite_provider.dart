@@ -8,7 +8,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../workspace/models/workspace.dart';
 import '../models/permissions.dart';
-import '../services/fcm_sender.dart';
 import '../../premium/providers/premium_provider.dart';
 
 /// In-memory rate limiter: max 5 invites per 60s per workspace
@@ -189,7 +188,11 @@ Future<void> _notifyInvitee({
 
     final targetUid = userQuery.docs.first.id;
 
-    // Create in-app notification (appears in notification bell + screen)
+    // Create in-app notification (appears in notification bell + screen).
+    // This alone is enough to also trigger the FCM push, via the
+    // onNotificationCreated Cloud Function watching this collection — a
+    // separate direct FcmSender.sendToUser() call used to also fire here
+    // for the exact same event, so every invite sent two pushes.
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
         .add({
@@ -197,29 +200,14 @@ Future<void> _notifyInvitee({
       'type': 'workspace_invite',
       'title': 'Workspace Invitation',
       'message': '$invitedByName invited you to "$workspaceName"',
-      'link': '/invite?id=$inviteId',
+      // 'route', not 'link' — this is the field name the FCM tap-to-open
+      // handler (fcm_service.dart) actually reads from the data payload.
+      'route': '/invite?id=$inviteId',
       'inviteId': inviteId,
       'workspaceId': workspaceId,
       'read': false,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
-
-    // Step 3: Send FCM push notification via Cloud Function (non-critical)
-    try {
-      await FcmSender.sendToUser(
-        userId: targetUid,
-        title: 'Workspace Invitation',
-        body: '$invitedByName invited you to "$workspaceName"',
-        data: {
-          'type': 'workspace_invite',
-          'route': '/notifications',
-          'workspaceId': workspaceId,
-          'inviteId': inviteId,
-        },
-      );
-    } catch (e) {
-      debugPrint('FCM push failed (non-critical): $e');
-    }
   } catch (e) {
     debugPrint('In-app notification creation failed (non-critical): $e');
   }

@@ -573,6 +573,10 @@ exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}",
   const userDoc = await db.collection('users').doc(userId).get();
   const userData = userDoc.data() || {};
   const userName = userData.displayName || "there";
+  // Settings > Preferences > "Smart Budget Alerts" toggle (defaults true to
+  // match the client's own default). These rules previously fired
+  // regardless of this setting, so turning it off in the app did nothing.
+  const budgetAlertsEnabled = userData.budgetAlerts !== false;
 
   // 3. Fetch active rules
   const configsSnapshot = await db.collection('notification_configs')
@@ -586,7 +590,7 @@ exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}",
 
     try {
       // RULE: Overspending Alert
-      if (doc.id === 'budget_alert' && txData.type === 'expense') {
+      if (doc.id === 'budget_alert' && txData.type === 'expense' && budgetAlertsEnabled) {
         const budgetSnap = await db.collection('categories')
           .where('userId', '==', userId)
           .where('name', '==', category)
@@ -608,7 +612,7 @@ exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}",
       }
 
       // RULE: Savings Milestone
-      if (doc.id === 'savings_milestone' && txData.type === 'income') {
+      if (doc.id === 'savings_milestone' && txData.type === 'income' && budgetAlertsEnabled) {
         const allTx = await db.collection('transactions')
           .where('userId', '==', userId)
           .get();
@@ -619,10 +623,20 @@ exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}",
           totalBalance += (d.type === 'income' ? d.amount : -d.amount);
         });
 
-        if (totalBalance >= (config.threshold || 50000)) {
+        const threshold = config.threshold || 50000;
+        // Dedupe: without this, every qualifying transaction after crossing
+        // the threshold re-sent the same notification forever. Track which
+        // threshold multiples have already been notified, per user.
+        const notifiedMilestones = userData.notifiedSavingsMilestones || [];
+        const milestone = Math.floor(totalBalance / threshold) * threshold;
+
+        if (milestone > 0 && totalBalance >= milestone && !notifiedMilestones.includes(milestone)) {
           await sendPersonalizedNotification(userId, config.message, {
             '{{name}}': userName,
             '{{amount}}': totalBalance.toLocaleString('en-IN')
+          });
+          await db.collection('users').doc(userId).update({
+            notifiedSavingsMilestones: FieldValue.arrayUnion(milestone),
           });
         }
       }
@@ -668,13 +682,17 @@ async function sendPersonalizedNotification(userId, template, placeholders) {
 
   await sendFCMNotification(userId, {
     title: "Financial Insight 💡",
+    // 'route' is the key the client's tap-to-navigate handler actually
+    // reads (fcm_service.dart) — 'screen' was never recognized there, so
+    // tapping this notification silently did nothing.
     body: messageBody,
-    data: { type: "promotion", screen: "premium_upgrade" }
+    data: { type: "promotion", route: "/subscription" }
   });
 }
 
 async function sendFCMNotification(userId, notification) {
-  const userDoc = await db.collection('users').doc(userId).get();
+  const userRef = db.collection('users').doc(userId);
+  const userDoc = await userRef.get();
   const tokens = userDoc.data()?.fcmTokens || [];
 
   if (tokens.length === 0) return;
@@ -691,6 +709,22 @@ async function sendFCMNotification(userId, notification) {
   try {
     const response = await admin.messaging().sendEachForMulticast(message);
     console.log(`[FCM] Successfully sent ${response.successCount} messages; ${response.failureCount} errors.`);
+
+    // Prune tokens FCM reports as dead — without this, every send() call
+    // outside sendToAllUsers() (i.e. most of them) let invalid tokens
+    // accumulate in fcmTokens forever.
+    const staleTokens = [];
+    response.responses.forEach((r, i) => {
+      const code = r.error?.code;
+      if (code === 'messaging/invalid-registration-token' ||
+          code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/unregistered') {
+        staleTokens.push(tokens[i]);
+      }
+    });
+    if (staleTokens.length > 0) {
+      await userRef.update({ fcmTokens: FieldValue.arrayRemove(...staleTokens) });
+    }
   } catch (error) {
     console.error("[FCM] Error sending messages:", error);
   }
@@ -823,7 +857,13 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
  * Send a push notification to a specific user by their Firebase UID.
  * Callable from the Flutter/web client. Uses Admin SDK to look up
  * the user's FCM tokens and send via sendEachForMulticast.
- * Also writes to pending_push for guaranteed foreground delivery.
+ *
+ * FCM messages sent with a `notification` block (which sendFCMNotification
+ * always includes) are already auto-displayed by the OS in background/
+ * terminated state, and by the client's own FirebaseMessaging.onMessage
+ * listener while foregrounded — so this does NOT also write to
+ * pending_push. It used to, which meant every call showed two banners
+ * for the same event on a foregrounded device.
  */
 exports.sendPushNotification = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
@@ -835,22 +875,6 @@ exports.sendPushNotification = onCall({ region: "us-central1" }, async (request)
 
   // Reuse the existing private helper that sends via Admin SDK
   await sendFCMNotification(userId, { title, body, data: data || {} });
-
-  // Also write to pending_push for guaranteed in-app delivery
-  try {
-    await db.collection("users").doc(userId).collection("pending_push").add({
-      title,
-      body,
-      payload: JSON.stringify(data || {}),
-      data: data || {},
-      expiresAt: admin.firestore.Timestamp.fromDate(
-        new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-      ),
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-  } catch (err) {
-    console.error("[sendPushNotification] pending_push error:", err.message);
-  }
 
   return { success: true };
 });
@@ -943,28 +967,20 @@ exports.onNotificationCreated = onDocumentCreated(
     const body = data.message || "";
     if (!userId || !body) return;
 
-    // Method 1: Write to pending_push for guaranteed in-app delivery
-    try {
-      await db.collection("users").doc(userId).collection("pending_push").add({
-        title,
-        body,
-        payload: JSON.stringify(data),
-        data: data,
-        expiresAt: admin.firestore.Timestamp.fromDate(
-          new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-        ),
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-    } catch (err) {
-      console.error("[onNotificationCreated] pending_push error:", err.message);
-    }
-
-    // Method 2: Send FCM push for background delivery
+    // Deliver via FCM only. This used to ALSO write to pending_push "for
+    // guaranteed in-app delivery" — but sendFCMNotification always sends a
+    // real `notification` block, which the OS auto-displays in background/
+    // terminated state and the client's own onMessage listener displays
+    // while foregrounded, so the pending_push write was producing a second,
+    // duplicate banner for every single notification (invites, invite
+    // acceptances, etc.) on any foregrounded device.
     try {
       await sendFCMNotification(userId, {
         title,
         body,
-        data: { type: data.type || "notification", ...(data.link ? { link: data.link } : {}) },
+        // 'route' (not 'link') is what the client's tap-to-open handler
+        // (fcm_service.dart) reads from the FCM data payload.
+        data: { type: data.type || "notification", ...(data.route ? { route: data.route } : {}) },
       });
     } catch (err) {
       console.error("[onNotificationCreated] FCM error:", err.message);
