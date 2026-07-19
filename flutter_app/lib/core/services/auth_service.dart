@@ -8,8 +8,9 @@ import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'firestore_service.dart';
+import '../providers/common_providers.dart';
 
-final authServiceProvider = Provider<AuthService>((ref) => AuthService());
+final authServiceProvider = Provider<AuthService>((ref) => AuthService(ref));
 
 final authStateProvider = StreamProvider<User?>((ref) {
   return ref.watch(authServiceProvider).authStateChanges;
@@ -61,8 +62,11 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
 });
 
 class AuthService {
+  final Ref _ref;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn();
+
+  AuthService(this._ref);
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
@@ -95,17 +99,43 @@ class AuthService {
     // registered under their uid) needs to still be known. Without this,
     // a signed-out device's token stayed in fcmTokens indefinitely, only
     // ever pruned reactively if a future send happened to fail against it.
+    // Each cleanup step is isolated so a failure/hang in one (e.g. RevenueCat
+    // or Google Sign-In) can't prevent _auth.signOut() from actually running.
     await _removeFcmToken();
-    await Purchases.logOut();
-    if (!kIsWeb) await _googleSignIn.signOut();
+    try {
+      await Purchases.logOut();
+    } catch (e) {
+      debugPrint('[RevenueCat] logOut on sign-out failed: $e');
+    }
+    if (!kIsWeb) {
+      try {
+        await _googleSignIn.signOut();
+      } catch (e) {
+        debugPrint('[GoogleSignIn] signOut failed: $e');
+      }
+    }
     await _auth.signOut();
+    // So the next visitor to this device (or this same user next time) sees
+    // the Welcome screen again instead of skipping straight to Login forever
+    // — this flag previously was only ever set to true, never cleared.
+    try {
+      await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
+    } catch (e) {
+      debugPrint('[Welcome] Resetting has_seen_welcome failed: $e');
+    }
   }
 
   Future<void> _removeFcmToken() async {
     try {
       final uid = _auth.currentUser?.uid;
       if (uid == null) return;
-      final token = await FirebaseMessaging.instance.getToken();
+      // getToken() has been observed to hang indefinitely (never throw) on
+      // devices with denied notification permissions or missing Google Play
+      // services — without a timeout that hang blocks sign-out forever.
+      final token = await FirebaseMessaging.instance.getToken().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => null,
+      );
       if (token == null) return;
       await FirestoreService().userDoc(uid).set({
         'fcmTokens': FieldValue.arrayRemove([token]),

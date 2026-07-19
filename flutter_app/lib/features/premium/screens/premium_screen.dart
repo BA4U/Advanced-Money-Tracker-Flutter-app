@@ -113,7 +113,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(premiumProvider);
-    final isWeb = kIsWeb || MediaQuery.of(context).size.width > 900;
     final currentTier = state.currentUserTier;
 
     return Stack(
@@ -132,94 +131,9 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
           ),
           body: state.loading
             ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
-            : SingleChildScrollView(
-                padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 20, vertical: 12),
-                child: Column(
-                  children: [
-                    if (!kIsWeb)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        child: ElevatedButton.icon(
-                          onPressed: _presentPaywall,
-                          icon: const Icon(Icons.rocket_launch, size: 18),
-                          label: const Text('View All Plans', style: TextStyle(fontWeight: FontWeight.bold)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryColor,
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(double.infinity, 52),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 4),
-                    Center(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.border.withOpacity(0.1)),
-                        ),
-                        padding: const EdgeInsets.all(4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _ToggleOption(
-                              label: 'Monthly',
-                              isActive: !_isYearly,
-                              onTap: () => setState(() => _isYearly = false),
-                            ),
-                            _ToggleOption(
-                              label: 'Yearly',
-                              isActive: _isYearly,
-                              onTap: () => setState(() => _isYearly = true),
-                              hasDiscount: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-
-                    if (state.tiers.isEmpty)
-                      const Center(child: Text('No plans available.', style: TextStyle(color: AppColors.textMuted)))
-                    else if (isWeb)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: state.tiers.map((tier) => Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: _PricingCard(
-                              tier: tier,
-                              onPurchase: () => _startPurchase(tier),
-                              isCurrent: currentTier?.id == tier.id,
-                              isYearly: _isYearly,
-                            ),
-                          ),
-                        )).toList(),
-                      )
-                    else
-                      Column(
-                        children: state.tiers.map((tier) => Padding(
-                          padding: const EdgeInsets.only(bottom: 24),
-                          child: _PricingCard(
-                            tier: tier,
-                            onPurchase: () => _startPurchase(tier),
-                            isCurrent: currentTier?.id == tier.id,
-                            isYearly: _isYearly,
-                          ),
-                        )).toList(),
-                      ),
-
-                    const SizedBox(height: 40),
-                    Text(
-                      'Secure payments via Google Play',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
+            : kIsWeb
+              ? _buildWebPricing(context, state, currentTier)
+              : _buildMobileFallback(),
         ),
         if (_isVerifying)
           Container(
@@ -239,6 +153,120 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  // Mobile purchases go through the RevenueCat paywall auto-launched in
+  // didChangeDependencies. This is only what's visible behind/after it (e.g.
+  // if the user dismisses the paywall without buying) — kept intentionally
+  // minimal so there's no second, differently-styled purchase path.
+  Widget _buildMobileFallback() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(PhosphorIcons.crownSimple(PhosphorIconsStyle.fill), color: AppColors.primaryColor, size: 48),
+            const SizedBox(height: 16),
+            const Text(
+              'Choose a plan to unlock premium features',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: _presentPaywall,
+              icon: const Icon(Icons.rocket_launch, size: 18),
+              label: const Text('View Plans', style: TextStyle(fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryColor,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 52),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Web has no RevenueCat paywall (no Flutter Web support), so this custom
+  // Firestore-tier UI + Razorpay checkout remains the only web purchase path.
+  Widget _buildWebPricing(BuildContext context, PremiumState state, SubscriptionTier? currentTier) {
+    final isWide = MediaQuery.of(context).size.width > 900;
+    return SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 20, vertical: 12),
+      child: Column(
+        children: [
+          Center(
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border.withOpacity(0.1)),
+              ),
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ToggleOption(
+                    label: 'Monthly',
+                    isActive: !_isYearly,
+                    onTap: () => setState(() => _isYearly = false),
+                  ),
+                  _ToggleOption(
+                    label: 'Yearly',
+                    isActive: _isYearly,
+                    onTap: () => setState(() => _isYearly = true),
+                    hasDiscount: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 32),
+
+          if (state.tiers.isEmpty)
+            const Center(child: Text('No plans available.', style: TextStyle(color: AppColors.textMuted)))
+          else if (isWide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: state.tiers.map((tier) => Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _PricingCard(
+                    tier: tier,
+                    onPurchase: () => _startPurchase(tier),
+                    isCurrent: currentTier?.id == tier.id,
+                    isYearly: _isYearly,
+                  ),
+                ),
+              )).toList(),
+            )
+          else
+            Column(
+              children: state.tiers.map((tier) => Padding(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: _PricingCard(
+                  tier: tier,
+                  onPurchase: () => _startPurchase(tier),
+                  isCurrent: currentTier?.id == tier.id,
+                  isYearly: _isYearly,
+                ),
+              )).toList(),
+            ),
+
+          const SizedBox(height: 40),
+          Text(
+            'Secure payments via Razorpay',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 }

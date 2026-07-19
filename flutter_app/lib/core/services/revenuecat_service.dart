@@ -4,7 +4,9 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 class RevenueCatService {
   static const String premiumEntitlementId = 'premium';
   static const String proEntitlementId = 'pro';
-  static const String apiKey = 'test_dxxAFGPFLJvqPZjojYlhEPFpIjJ';
+  // Google Play public API key (no App Store app exists in RevenueCat yet —
+  // add an `appl_...` key here behind a platform check if/when iOS ships).
+  static const String apiKey = 'goog_adBLQewuFqSuLDNcOjLDLTmeSwg';
 
   void Function(CustomerInfo)? onCustomerInfoUpdated;
   CustomerInfoUpdateListener? _listener;

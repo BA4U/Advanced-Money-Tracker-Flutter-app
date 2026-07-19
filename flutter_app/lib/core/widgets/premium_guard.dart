@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../theme/colors.dart';
 import '../services/capability_service.dart';
+import '../../features/premium/open_paywall.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 class PremiumGuard extends ConsumerWidget {
@@ -69,7 +69,7 @@ class PremiumGuard extends ConsumerWidget {
                         style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
                       const SizedBox(height: 20),
                       ElevatedButton(
-                        onPressed: () => context.push('/subscription'),
+                        onPressed: () => openPaywall(context),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.orange,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

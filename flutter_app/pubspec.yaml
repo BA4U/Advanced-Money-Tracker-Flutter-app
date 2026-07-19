@@ -1,7 +1,7 @@
 name: advanced_money_tracker
 description: Advanced Money Tracker - Cross-platform mobile app
 publish_to: 'none'
-version: 3.1.8+10
+version: 3.1.9+11
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -61,9 +61,14 @@ dependencies:
   purchases_flutter: ^10.4.1
   purchases_ui_flutter: ^10.4.1
 
+  # Web JS interop for Razorpay checkout (web only) — dart:js is removed in
+  # current Dart SDKs, replaced by dart:js_interop + this package.
+  web: ^1.1.0
+
   # Utils
   shared_preferences: ^2.2.3
   flutter_secure_storage: ^9.2.4
+  local_auth: ^2.3.0
   url_launcher: ^6.2.6
   image_picker: ^1.0.7
   share_plus: ^10.0.1
@@ -98,6 +103,8 @@ dependency_overrides:
   intl: 0.20.2
   phosphor_flutter:
     path: packages/phosphor_flutter_local
+  flutter_tts:
+    path: packages/flutter_tts_local
 
 dev_dependencies:
   flutter_test:

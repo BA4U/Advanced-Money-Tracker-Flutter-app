@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../providers/workspace_provider.dart';
@@ -10,10 +8,11 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
-import '../../workspace_v2/providers/invite_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../premium/providers/premium_provider.dart';
+import '../../premium/open_paywall.dart';
 import 'pending_invite_card.dart';
+import 'member_avatar.dart';
 
 IconData _getWorkspaceIcon(String iconName) {
   switch (iconName) {
@@ -153,10 +152,9 @@ class WorkspaceSwitcher extends ConsumerWidget {
       );
     }
 
-    final isPersonal = activeWorkspace.id == user?.uid;
-    final wsIcon = activeWorkspace.icon ?? (isPersonal ? 'user' : 'buildings');
     final userRole = _getUserRoleName(activeWorkspace, user?.uid);
     final roleColor = _roleColor(userRole);
+    final ownerMember = activeWorkspace.members[activeWorkspace.ownerId];
 
     return InkWell(
       onTap: () => _showWorkspaceMenu(context, ref),
@@ -174,12 +172,14 @@ class WorkspaceSwitcher extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                  color: roleColor.withOpacity(0.15), shape: BoxShape.circle),
-              child:
-                  Icon(_getWorkspaceIcon(wsIcon), size: 14, color: roleColor),
+            MemberAvatar(
+              userId: activeWorkspace.ownerId,
+              fallbackPhotoURL: ownerMember?.photoURL,
+              displayName: ownerMember?.displayName,
+              email: ownerMember?.email,
+              radius: 13,
+              borderColor: roleColor,
+              borderWidth: 2,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -258,7 +258,7 @@ class _InviteMemberAction extends ConsumerWidget {
           );
         } else {
           Navigator.pop(context); // Close menu
-          context.push('/subscription');
+          openPaywall(context);
         }
       },
       icon: Icon(canInvite ? PhosphorIcons.userPlus() : PhosphorIcons.crown(),
@@ -407,23 +407,14 @@ class WorkspaceMenu extends ConsumerWidget {
                               final member = entry.value.value;
                               return Positioned(
                                 left: idx * 14.0,
-                                child: CircleAvatar(
+                                child: MemberAvatar(
+                                  userId: member.userId,
+                                  fallbackPhotoURL: member.photoURL,
+                                  displayName: member.displayName,
+                                  email: member.email,
                                   radius: 11,
-                                  backgroundColor: AppColors.surface,
-                                  backgroundImage: member.photoURL != null
-                                      ? (member.photoURL!.startsWith('data')
-                                          ? MemoryImage(base64Decode(member.photoURL!.split(',').last)) as ImageProvider
-                                          : NetworkImage(member.photoURL!))
-                                      : null,
-                                  child: member.photoURL != null
-                                      ? null
-                                      : Text(
-                                          (member.displayName?.isNotEmpty == true
-                                                  ? member.displayName![0]
-                                                  : member.email[0])
-                                              .toUpperCase(),
-                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.primaryColor),
-                                        ),
+                                  borderColor: AppColors.surface,
+                                  borderWidth: 1.5,
                                 ),
                               );
                             }).toList(),

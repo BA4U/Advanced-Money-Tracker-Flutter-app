@@ -19,6 +19,15 @@ class HasSeenWelcomeNotifier extends Notifier<bool> {
     await prefs.setBool('has_seen_welcome', true);
     state = true;
   }
+
+  // Called on sign-out so a logged-out user lands back on the Welcome
+  // screen instead of skipping straight to Login forever (this flag used
+  // to only ever be set to true, never cleared).
+  Future<void> markUnseen() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setBool('has_seen_welcome', false);
+    state = false;
+  }
 }
 
 final hasSeenWelcomeProvider = NotifierProvider<HasSeenWelcomeNotifier, bool>(() {

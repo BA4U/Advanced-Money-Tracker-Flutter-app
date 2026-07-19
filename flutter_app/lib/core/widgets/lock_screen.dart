@@ -22,6 +22,32 @@ class _LockScreenState extends ConsumerState<LockScreen> {
   String _entered = '';
   bool _wrongPin = false;
   bool _verifying = false;
+  bool _biometricEnabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Auto-offer biometrics as soon as the lock screen appears (if enabled),
+    // so an enrolled user rarely needs to touch the PIN pad.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initBiometric());
+  }
+
+  Future<void> _initBiometric() async {
+    final service = ref.read(appLockServiceProvider);
+    final enabled = await service.isBiometricEnabled();
+    if (!mounted) return;
+    setState(() => _biometricEnabled = enabled);
+    if (enabled) _promptBiometric();
+  }
+
+  Future<void> _promptBiometric() async {
+    if (_verifying) return;
+    final ok = await ref.read(appLockServiceProvider).authenticateBiometric();
+    if (!mounted) return;
+    if (ok) {
+      ref.read(appLockEngagedProvider.notifier).state = false;
+    }
+  }
 
   Future<void> _onDigit(String digit) async {
     if (_verifying || _entered.length >= _kPinLength) return;
@@ -120,6 +146,15 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 ),
                 const SizedBox(height: 36),
                 _buildKeypad(),
+                if (_biometricEnabled) ...[
+                  const SizedBox(height: 10),
+                  TextButton.icon(
+                    onPressed: _promptBiometric,
+                    icon: const Icon(Icons.fingerprint, color: AppColors.primaryColor),
+                    label: const Text('Use fingerprint',
+                        style: TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w800)),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 TextButton(
                   onPressed: _onForgotPin,

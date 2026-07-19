@@ -19,6 +19,7 @@ import 'core/widgets/lock_screen.dart';
 import 'core/providers/common_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'core/services/revenuecat_service.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -85,7 +86,7 @@ Future<void> _deferredInit() async {
     try {
       await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.error);
       await Purchases.configure(PurchasesConfiguration(
-        'test_dxxAFGPFLJvqPZjojYlhEPFpIjJ',
+        RevenueCatService.apiKey,
       ));
     } catch (e) {
       debugPrint('RevenueCat init error: $e');
@@ -107,11 +108,14 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsB
   @override
   void initState() {
     super.initState();
+    debugPrint('[DIAG-APP] MoneyTrackerApp.initState @ ${DateTime.now()}');
     WidgetsBinding.instance.addObserver(this);
 
-    // Minimum splash time — aligned with the splash screen animation duration (1600ms)
-    // plus a small buffer to ensure the fade-out completes.
-    Future.delayed(const Duration(milliseconds: 1750), () {
+    // Minimum splash time — aligned with the splash screen animation duration (2400ms)
+    // plus a small buffer so the gentle fade-out fully completes before the
+    // splash is removed and content is revealed.
+    Future.delayed(const Duration(milliseconds: 2500), () {
+      debugPrint('[DIAG-APP] minimumSplashDone timer fired @ ${DateTime.now()}');
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 
@@ -124,7 +128,7 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsB
 
       if (mounted) {
         // Splash logo first so it's decoded and fades in smoothly (no pop-in).
-        precacheImage(const AssetImage('assets/images/app_icon_mark.png'), context);
+        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
       }
     });
   }
@@ -166,6 +170,8 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsB
 
     final isSyncing = authState.valueOrNull != null && userSync.isLoading;
     final showSplash = authState.isLoading || !_minimumSplashDone || isSyncing;
+    debugPrint('[DIAG-APP] build() authLoading=${authState.isLoading} minDone=$_minimumSplashDone '
+        'isSyncing=$isSyncing => showSplash=$showSplash @ ${DateTime.now()}');
 
     final router = ref.watch(routerProvider);
     final lockEngaged = ref.watch(appLockEngagedProvider);
