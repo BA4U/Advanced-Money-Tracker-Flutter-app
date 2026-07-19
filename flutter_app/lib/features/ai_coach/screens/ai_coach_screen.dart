@@ -7,6 +7,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/financial_snapshot_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../premium/open_paywall.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -400,7 +401,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                 child: ElevatedButton(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    context.push('/subscription');
+                    openPaywall(context);
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primaryColor,
@@ -946,7 +947,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         final progress = (displayCount / limit).clamp(0.0, 1.0);
 
         return GestureDetector(
-          onTap: isPro ? null : () => context.push('/subscription'),
+          onTap: isPro ? null : () => openPaywall(context),
           child: Container(
             margin: const EdgeInsets.only(right: 12),
             child: Column(

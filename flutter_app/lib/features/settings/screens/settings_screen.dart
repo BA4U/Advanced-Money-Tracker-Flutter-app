@@ -23,6 +23,8 @@ import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../premium/open_paywall.dart';
+import '../../workspace/widgets/member_avatar.dart';
 import '../../workspace/models/workspace.dart';
 import '../../workspace_v2/widgets/invite_modal_v2.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -1000,8 +1002,28 @@ class _ProfileTab extends ConsumerWidget {
       ),
     );
 
-    if (confirmed == true) {
+    if (confirmed != true) return;
+    if (!context.mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: AppColors.primaryColor)),
+    );
+
+    try {
       await ref.read(authServiceProvider).signOut();
+    } catch (e) {
+      debugPrint('Sign out error: $e');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(ErrorHandler.userFriendlyError(e)),
+              backgroundColor: AppColors.danger),
+        );
+      }
+    } finally {
+      if (context.mounted) Navigator.pop(context); // dismiss the loading dialog
     }
   }
 
@@ -1463,7 +1485,7 @@ class _PreferencesTab extends ConsumerWidget {
                   const SizedBox(height: 12),
                   if (tier != 'pro')
                     GestureDetector(
-                      onTap: () => context.push('/subscription'),
+                      onTap: () => openPaywall(context),
                       child: Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -1673,6 +1695,8 @@ class _AppLockSettingState extends ConsumerState<_AppLockSetting> {
   bool _loading = true;
   bool _enabled = false;
   bool _hasPin = false;
+  bool _canBiometric = false;
+  bool _biometricEnabled = false;
 
   @override
   void initState() {
@@ -1684,13 +1708,26 @@ class _AppLockSettingState extends ConsumerState<_AppLockSetting> {
     final service = ref.read(appLockServiceProvider);
     final enabled = await service.isEnabled();
     final hasPin = await service.hasPin();
+    final canBiometric = await service.canUseBiometrics();
+    final biometricEnabled = await service.isBiometricEnabled();
     if (mounted) {
       setState(() {
         _enabled = enabled;
         _hasPin = hasPin;
+        _canBiometric = canBiometric;
+        _biometricEnabled = biometricEnabled;
         _loading = false;
       });
     }
+  }
+
+  Future<void> _onToggleBiometric(bool value) async {
+    final service = ref.read(appLockServiceProvider);
+    // Confirm a working scan before switching it on, so the user isn't left
+    // relying on a biometric that turns out not to work.
+    if (value && !await service.authenticateBiometric()) return;
+    await service.setBiometricEnabled(value);
+    if (mounted) setState(() => _biometricEnabled = value);
   }
 
   Future<void> _onToggle(bool value) async {
@@ -1730,6 +1767,18 @@ class _AppLockSettingState extends ConsumerState<_AppLockSetting> {
           activeColor: AppColors.primaryColor,
           contentPadding: EdgeInsets.zero,
         ),
+        if (_enabled && _canBiometric)
+          SwitchListTile(
+            title: const Text('Unlock with fingerprint / face',
+                style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+            subtitle: const Text(
+                'Use your device biometrics instead of typing the PIN',
+                style: TextStyle(fontSize: 11)),
+            value: _biometricEnabled,
+            onChanged: _onToggleBiometric,
+            activeColor: AppColors.primaryColor,
+            contentPadding: EdgeInsets.zero,
+          ),
         if (_enabled)
           Padding(
             padding: const EdgeInsets.only(left: 4, top: 2),
@@ -1843,18 +1892,6 @@ class _WorkspaceTab extends ConsumerStatefulWidget {
 
 class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   final Set<String> _expandedWsIds = {};
-
-  ImageProvider? _imageProviderFor(String? url) {
-    if (url == null || url.isEmpty || url.contains(r'${')) return null;
-    try {
-      if (url.startsWith('data')) {
-        return MemoryImage(base64Decode(url.split(',').last));
-      }
-      return NetworkImage(url);
-    } catch (_) {
-      return null;
-    }
-  }
 
   final List<Map<String, dynamic>> _workspaceIcons = [
     {'name': 'buildings', 'icon': PhosphorIcons.buildings()},
@@ -2299,26 +2336,16 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         !isSelf &&
         !(currentUserRole == 'admin' && member.role == 'admin');
 
-    String initials = member.displayName?.isNotEmpty == true
-        ? member.displayName![0].toUpperCase()
-        : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
-
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          CircleAvatar(
+          MemberAvatar(
+            userId: memberId,
+            fallbackPhotoURL: member.photoURL,
+            displayName: member.displayName,
+            email: member.email,
             radius: 20,
-            backgroundColor: AppColors.primaryColor.withOpacity(0.1),
-            backgroundImage:
-                member.photoURL != null ? _imageProviderFor(member.photoURL) : null,
-            child: member.photoURL != null
-                ? null
-                : Text(initials,
-                    style: const TextStyle(
-                        color: AppColors.primaryColor,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 14)),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -2629,7 +2656,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
       child: InkWell(
         onTap: canCreate
             ? () => _showCreateWorkspaceDialog(context, ref)
-            : () => context.push('/subscription'),
+            : () => openPaywall(context),
         borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -2664,7 +2691,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
 
     return ElevatedButton.icon(
       onPressed: isLocked
-          ? () => context.push('/subscription')
+          ? () => openPaywall(context)
           : (ws.id != null)
               ? () => _showInviteModal(context, ref, ws.id!, ws.name)
               : null,

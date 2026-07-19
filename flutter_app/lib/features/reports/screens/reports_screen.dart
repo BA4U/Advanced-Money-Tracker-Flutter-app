@@ -12,6 +12,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../transactions/models/transaction.dart' as model;
+import '../../premium/open_paywall.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -21,7 +22,6 @@ import '../../transactions/models/category_type.dart';
 import '../../goals/screens/goals_screen.dart';
 import '../../loans/screens/loans_screen.dart';
 import '../../../core/services/capability_service.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/utils/l10n_ext.dart';
 
 class ReportsFilter {
@@ -745,7 +745,7 @@ class _ExportOptionsModalState extends ConsumerState<_ExportOptionsModal> {
         ),
         subtitle: Text(subtitle, style: const TextStyle(fontSize: 10)),
         value: value && !isLocked,
-        onChanged: isLocked ? (v) => context.push('/subscription') : onChanged,
+        onChanged: isLocked ? (v) => openPaywall(context) : onChanged,
         activeColor: AppColors.primaryColor,
       ),
     );

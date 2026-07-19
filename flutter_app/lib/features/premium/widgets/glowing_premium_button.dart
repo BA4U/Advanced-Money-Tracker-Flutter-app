@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme/colors.dart';
 import '../providers/premium_provider.dart';
+import '../open_paywall.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/l10n_ext.dart';
 
@@ -86,7 +86,7 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
                 if (Scaffold.maybeOf(context)?.isDrawerOpen ?? false) {
                   Navigator.pop(context);
                 }
-                context.push('/subscription');
+                openPaywall(context);
               },
               borderRadius: BorderRadius.circular(16),
               child: Container(

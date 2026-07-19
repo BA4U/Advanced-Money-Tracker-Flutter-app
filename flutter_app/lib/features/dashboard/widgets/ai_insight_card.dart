@@ -23,9 +23,6 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
   SmartTip? _tip;
   bool _loaded = false;
   bool _isDismissed = false;
-  // Smart AI Advisor defaults to OFF and previously hid this card with zero
-  // indication why — most users would never discover the setting. Surface a
-  // small hint pointing at it instead of showing nothing at all.
   bool _advisorDisabled = false;
 
   @override
@@ -115,39 +112,9 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
   Widget build(BuildContext context) {
     if (!_loaded) return const SizedBox.shrink();
 
-    if (_advisorDisabled) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 20),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => context.push('/settings'),
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border.withOpacity(0.4)),
-              ),
-              child: Row(
-                children: [
-                  Icon(PhosphorIcons.sparkle(), size: 16, color: AppColors.textMuted),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Turn on Smart AI Advisor in Preferences for personalized money tips',
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  Icon(PhosphorIcons.caretRight(), size: 14, color: AppColors.textMuted),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    // Advisor is off (by default or by explicit user choice) — show nothing,
+    // rather than nagging the user to turn it on.
+    if (_advisorDisabled) return const SizedBox.shrink();
 
     if (_tip == null || _isDismissed) return const SizedBox.shrink();
 

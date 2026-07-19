@@ -3,5 +3,5 @@
      The Flutter SplashScreen (logo + tagline + progress bar) draws on the
      same #0B0F19 color, so the handoff is a single seamless screen. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/ic_launcher_background" />
+    <item android:drawable="@color/splash_background" />
 </layer-list>

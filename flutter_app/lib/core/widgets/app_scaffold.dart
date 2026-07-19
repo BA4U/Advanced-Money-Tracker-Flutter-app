@@ -17,6 +17,8 @@ import '../../features/workspace_v2/widgets/notification_panel.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../core/services/offline_sync_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
+import '../../features/workspace/providers/workspace_provider.dart';
+import '../../features/workspace/providers/member_profile_provider.dart';
 import '../utils/l10n_ext.dart';
 
 /// Lets the currently-visible shell screen register a guard that runs
@@ -79,6 +81,19 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    // Warm the member-profile cache as soon as the active workspace (or its
+    // member list) is known — before the user opens the switcher sheet or
+    // Settings > Workspace. By the time they tap in, every member's photo
+    // fetch is already in flight (or done), so avatars render instantly
+    // instead of popping in one by one. ref.read is idempotent here — once a
+    // uid's provider has been created, re-reading it just returns the cached
+    // instance rather than refetching, so this is safe on every rebuild.
+    final activeMemberIds = ref.watch(
+        workspaceProvider.select((s) => s.activeWorkspace?.members.keys.toList()));
+    for (final uid in activeMemberIds ?? const <String>[]) {
+      ref.read(memberProfileProvider(uid));
+    }
+
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
     final isDesktop = size.width > 1200;
