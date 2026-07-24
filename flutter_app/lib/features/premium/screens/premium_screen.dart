@@ -20,6 +20,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   late PaymentService _paymentService;
   bool _isVerifying = false;
   bool _isYearly = false;
+  bool _paywallAttempted = false;
 
   @override
   void initState() {
@@ -32,29 +33,50 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!kIsWeb && !_paywallAttempted) {
+      _paywallAttempted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _presentPaywall());
+    }
+  }
+
+  @override
   void dispose() {
     _paymentService.dispose();
     super.dispose();
   }
 
+  Future<void> _presentPaywall() async {
+    if (!mounted) return;
+    _handleVerificationStarted();
+    await _paymentService.presentPaywall();
+    if (!mounted) return;
+    setState(() => _isVerifying = false);
+  }
+
   void _handleVerificationStarted() {
-    setState(() => _isVerifying = true);
+    if (mounted) setState(() => _isVerifying = true);
   }
 
   void _handlePaymentSuccess(String tierId, {Map<String, dynamic>? paymentData}) {
     if (!mounted) return;
     setState(() => _isVerifying = false);
     ref.read(premiumProvider.notifier).upgradeUserTier(tierId, paymentData: paymentData);
-    final tier = ref.read(premiumProvider).tiers.firstWhere((t) => t.id == tierId, orElse: () => SubscriptionTier(id: tierId, name: tierId.toUpperCase(), price: 0, currency: 'INR', billingCycle: 'month', features: []));
+    _showSuccessSnackBar(tierId.toUpperCase());
+    Navigator.pop(context);
+  }
+
+  void _showSuccessSnackBar(String planName) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('🎉 You\'re now on the ${tier.name} plan!'),
+        content: Text('You\'re now on the $planName plan!'),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 4),
       ),
     );
-    Navigator.pop(context);
   }
 
   void _handlePaymentError(String message) {
@@ -73,7 +95,6 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     final user = ref.read(currentUserProvider);
     final state = ref.read(premiumProvider);
     if (user == null) return;
-
     if (tier.price <= 0) return;
 
     final price = _isYearly ? (tier.yearlyPrice ?? (tier.price * 10)) : tier.price;
@@ -84,7 +105,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       name: user.displayName ?? 'User',
       email: user.email ?? '',
       userId: user.uid,
-      keyId: state.razorpayKeyId ?? '',
+      keyId: '',
       billingCycle: _isYearly ? 'yearly' : 'monthly',
     );
   }
@@ -92,7 +113,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(premiumProvider);
-    final isWeb = MediaQuery.of(context).size.width > 900;
+    final isWeb = kIsWeb || MediaQuery.of(context).size.width > 900;
     final currentTier = state.currentUserTier;
 
     return Stack(
@@ -109,12 +130,27 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
               onPressed: () => Navigator.pop(context),
             ),
           ),
-          body: state.loading 
+          body: state.loading
             ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
             : SingleChildScrollView(
                 padding: EdgeInsets.symmetric(horizontal: isWeb ? 40 : 20, vertical: 12),
                 child: Column(
                   children: [
+                    if (!kIsWeb)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        child: ElevatedButton.icon(
+                          onPressed: _presentPaywall,
+                          icon: const Icon(Icons.rocket_launch, size: 18),
+                          label: const Text('View All Plans', style: TextStyle(fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryColor,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(double.infinity, 52),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 4),
                     Center(
                       child: Container(
@@ -128,13 +164,13 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             _ToggleOption(
-                              label: 'Monthly', 
-                              isActive: !_isYearly, 
+                              label: 'Monthly',
+                              isActive: !_isYearly,
                               onTap: () => setState(() => _isYearly = false),
                             ),
                             _ToggleOption(
-                              label: 'Yearly', 
-                              isActive: _isYearly, 
+                              label: 'Yearly',
+                              isActive: _isYearly,
                               onTap: () => setState(() => _isYearly = true),
                               hasDiscount: true,
                             ),
@@ -143,7 +179,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                       ),
                     ),
                     const SizedBox(height: 32),
-                    
+
                     if (state.tiers.isEmpty)
                       const Center(child: Text('No plans available.', style: TextStyle(color: AppColors.textMuted)))
                     else if (isWeb)
@@ -154,7 +190,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: _PricingCard(
-                              tier: tier, 
+                              tier: tier,
                               onPurchase: () => _startPurchase(tier),
                               isCurrent: currentTier?.id == tier.id,
                               isYearly: _isYearly,
@@ -167,17 +203,17 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                         children: state.tiers.map((tier) => Padding(
                           padding: const EdgeInsets.only(bottom: 24),
                           child: _PricingCard(
-                            tier: tier, 
+                            tier: tier,
                             onPurchase: () => _startPurchase(tier),
                             isCurrent: currentTier?.id == tier.id,
                             isYearly: _isYearly,
                           ),
                         )).toList(),
                       ),
-                    
+
                     const SizedBox(height: 40),
-                    const Text(
-                      'Secure & encrypted payments',
+                    Text(
+                      'Secure payments via Google Play',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
@@ -195,7 +231,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                   CircularProgressIndicator(color: AppColors.primaryColor),
                   SizedBox(height: 16),
                   Text(
-                    'Verifying payment...',
+                    'Loading purchase options...',
                     style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
                   ),
                 ],
@@ -214,8 +250,8 @@ class _ToggleOption extends StatelessWidget {
   final bool hasDiscount;
 
   const _ToggleOption({
-    required this.label, 
-    required this.isActive, 
+    required this.label,
+    required this.isActive,
     required this.onTap,
     this.hasDiscount = false,
   });
@@ -233,9 +269,9 @@ class _ToggleOption extends StatelessWidget {
         child: Row(
           children: [
             Text(
-              label, 
+              label,
               style: TextStyle(
-                color: isActive ? Colors.white : AppColors.textMuted, 
+                color: isActive ? Colors.white : AppColors.textMuted,
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
               ),
@@ -265,7 +301,7 @@ class _PricingCard extends StatefulWidget {
   final bool isYearly;
 
   const _PricingCard({
-    required this.tier, 
+    required this.tier,
     required this.onPurchase,
     required this.isCurrent,
     this.isYearly = false,
@@ -309,12 +345,12 @@ class _PricingCardState extends State<_PricingCard> {
     final isPremium = tier.id == 'premium';
     final isMax = tier.id == 'pro';
     final isFree = tier.id == 'free';
-    
+
     final accentColor = isPremium ? Colors.orange.shade500 : (isMax ? Colors.purple.shade400 : Colors.green.shade400);
     final displayPrice = widget.isYearly ? (tier.yearlyPrice ?? (tier.price * 10)) : tier.price;
     final displayOriginalPrice = widget.isYearly ? tier.originalYearlyPrice : tier.originalPrice;
     final discountPercent = widget.isYearly ? tier.yearlyDiscountPercent : tier.monthlyDiscountPercent;
-    
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -337,7 +373,7 @@ class _PricingCardState extends State<_PricingCard> {
                 color: accentColor,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
               ),
-              child: const Text('YOUR CURRENT PLAN', 
+              child: const Text('YOUR CURRENT PLAN',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
             )
@@ -349,7 +385,7 @@ class _PricingCardState extends State<_PricingCard> {
                 color: Colors.orange.shade500,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
               ),
-              child: const Text('MOST POPULAR', 
+              child: const Text('MOST POPULAR',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
             ),
@@ -380,10 +416,10 @@ class _PricingCardState extends State<_PricingCard> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     if (displayOriginalPrice != null && displayOriginalPrice > displayPrice) ...[
-                      Text('₹${displayOriginalPrice.toInt()}', 
+                      Text('₹${displayOriginalPrice.toInt()}',
                         style: const TextStyle(
-                          fontSize: 16, 
-                          color: AppColors.textMuted, 
+                          fontSize: 16,
+                          color: AppColors.textMuted,
                           decoration: TextDecoration.lineThrough,
                           fontWeight: FontWeight.w600,
                         )),
@@ -401,7 +437,7 @@ class _PricingCardState extends State<_PricingCard> {
                           color: Colors.green.shade400.withOpacity(0.2),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Text('-${discountPercent}%', 
+                        child: Text('-${discountPercent}%',
                           style: TextStyle(color: Colors.green.shade400, fontSize: 11, fontWeight: FontWeight.w900)),
                       ),
                     ],

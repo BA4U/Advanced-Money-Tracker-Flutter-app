@@ -42,8 +42,10 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
   @override
   void initState() {
     super.initState();
-    _amountController = TextEditingController(text: widget.transaction?.amount.toString() ?? '');
-    _noteController = TextEditingController(text: widget.transaction?.note ?? '');
+    _amountController = TextEditingController(
+        text: widget.transaction?.amount.toString() ?? '');
+    _noteController =
+        TextEditingController(text: widget.transaction?.note ?? '');
     _category = widget.transaction?.category ?? 'General';
     _categoryId = widget.transaction?.categoryId;
     _type = widget.transaction?.type ?? 'expense';
@@ -69,21 +71,16 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
     final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
-    
+
     // ENSURE FALLBACK: If user hasn't selected a category, or list is empty, use 'General'
-    final selectedCat = categories.firstWhere(
-      (c) => c.name == _category, 
-      orElse: () => categories.firstWhere(
-        (c) => c.transactionType == _type,
-        orElse: () => CategoryType(
-          id: 'temp_others', 
-          name: _type == 'income' ? 'Salary' : 'Other', 
-          color: _type == 'income' ? '#10B981' : '#64748B', 
-          transactionType: _type, 
-          icon: _type == 'income' ? 'money' : 'tag'
-        )
-      )
-    );
+    final selectedCat = categories.firstWhere((c) => c.name == _category,
+        orElse: () => categories.firstWhere((c) => c.transactionType == _type,
+            orElse: () => CategoryType(
+                id: 'temp_others',
+                name: _type == 'income' ? 'Salary' : 'Other',
+                color: _type == 'income' ? '#10B981' : '#64748B',
+                transactionType: _type,
+                icon: _type == 'income' ? 'money' : 'tag')));
 
     final txn = Transaction(
       id: widget.transaction?.id,
@@ -107,7 +104,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     try {
       final firestore = ref.read(firestoreServiceProvider);
       final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
-      
+
       if (widget.transaction == null) {
         final saveFuture = firestore.addTransaction(txn);
         if (isOffline) {
@@ -117,32 +114,32 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         } else {
           await saveFuture;
         }
-        
+
         // Evaluate backend-driven notification rules (non-blocking)
         firestore.evaluateNotificationRules(
           user.uid,
           txn.toMap(),
           (title, body) {
             ref.read(localNotificationServiceProvider).showNotification(
-              id: DateTime.now().millisecondsSinceEpoch.hashCode,
-              title: title,
-              body: body,
-            );
+                  id: DateTime.now().millisecondsSinceEpoch.hashCode,
+                  title: title,
+                  body: body,
+                );
           },
         );
 
         // Check budget thresholds for expense transactions (non-blocking)
         ref.read(budgetAlertServiceProvider).checkTransactionBudget(
-          userId: user.uid,
-          txData: txn.toMap(),
-          showNotification: (title, body) {
-            ref.read(localNotificationServiceProvider).showNotification(
-              id: DateTime.now().millisecondsSinceEpoch.hashCode,
-              title: title,
-              body: body,
+              userId: user.uid,
+              txData: txn.toMap(),
+              showNotification: (title, body) {
+                ref.read(localNotificationServiceProvider).showNotification(
+                      id: DateTime.now().millisecondsSinceEpoch.hashCode,
+                      title: title,
+                      body: body,
+                    );
+              },
             );
-          },
-        );
 
         await firestore.recordLog(
           workspaceId: workspaceId,
@@ -151,10 +148,15 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           action: 'created',
           entityType: 'transaction',
           entityName: _category,
-          details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
+          details: {
+            'amount': txn.amount,
+            'type': _type,
+            'note': _noteController.text
+          },
         );
       } else {
-        final updateFuture = firestore.updateTransaction(widget.transaction!, txn);
+        final updateFuture =
+            firestore.updateTransaction(widget.transaction!, txn);
         if (isOffline) {
           unawaited(updateFuture);
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
@@ -162,7 +164,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         } else {
           await updateFuture;
         }
-        
+
         await firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
@@ -170,15 +172,20 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           action: 'updated',
           entityType: 'transaction',
           entityName: _category,
-          details: {'amount': txn.amount, 'type': _type, 'note': _noteController.text},
+          details: {
+            'amount': txn.amount,
+            'type': _type,
+            'note': _noteController.text
+          },
         );
       }
-      
+
       if (mounted && !isOffline) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('🎉 Transaction of ${Formatters.compactCurrency(txn.amount)} added!'),
+            content: Text(
+                '🎉 Transaction of ${Formatters.compactCurrency(txn.amount)} added!'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),
@@ -187,7 +194,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          SnackBar(
+              content: Text(ErrorHandler.userFriendlyError(e)),
+              backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -202,218 +211,285 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      padding: EdgeInsets.fromLTRB(
+          20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
       decoration: const BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40, height: 4,
-                  decoration: BoxDecoration(color: AppColors.border.withOpacity(0.5), borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(widget.transaction == null ? 'Add Transaction' : 'Edit Transaction',
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.5)),
-                  Row(
-                    children: [
-                      if (widget.transaction != null)
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: IconButton(
-                            padding: EdgeInsets.zero,
-                            icon: Icon(PhosphorIcons.downloadSimple(), color: AppColors.primaryColor),
-                            tooltip: 'Download Receipt',
-                            onPressed: () => ref.read(exportServiceProvider).generateTransactionReceipt(widget.transaction!),
-                          ),
-                        ),
-                      SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          icon: Icon(PhosphorIcons.x(), color: AppColors.textMuted),
-                          onPressed: () => Navigator.pop(context),
-                        ),
+      // Save/Delete live in a fixed footer below this (not inside the
+      // scroll view) so they stay reachable regardless of scroll position
+      // or how much space the keyboard takes up — previously they were the
+      // last items in the scrollable form, directly under the amount field
+      // that auto-focuses (and opens the keyboard) for a new transaction.
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                            color: AppColors.border.withOpacity(0.5),
+                            borderRadius: BorderRadius.circular(2)),
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  _TypeButton(
-                    label: 'Expense',
-                    isSelected: _type == 'expense',
-                    onTap: () => setState(() => _type = 'expense'),
-                    color: AppColors.expense,
-                  ),
-                  const SizedBox(width: 12),
-                  _TypeButton(
-                    label: 'Income',
-                    isSelected: _type == 'income',
-                    onTap: () => setState(() => _type = 'income'),
-                    color: AppColors.income,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 32),
-              TextFormField(
-                controller: _amountController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}'))],
-                maxLength: 12,
-                autofocus: widget.transaction == null,
-                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -1),
-                decoration: InputDecoration(
-                  hintText: '0.00',
-                  counterText: "",
-                  isDense: true,
-                  prefixIcon: Icon(PhosphorIcons.currencyInr(), color: AppColors.primaryColor, size: 28),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                ),
-                validator: (v) {
-                  if (v == null || v.isEmpty) return 'Required';
-                  if (double.tryParse(v) == null) return 'Invalid amount';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 24),
-              categoriesAsync.when(
-                data: (cats) {
-                  // Filter categories based on transaction type (income/expense)
-                  final List<String> catNames = cats
-                      .where((c) => c.transactionType == _type)
-                      .map((e) => e.name)
-                      .toList();
-                  
-                  // Fallback logic
-                  if (catNames.isEmpty) {
-                    catNames.add('General');
-                    catNames.add(_type == 'income' ? 'Salary' : 'Other');
-                  }
-                  
-                  if (!catNames.contains(_category)) {
-                    _category = catNames.first;
-                  }
-                  
-                  return DropdownButtonFormField<String>(
-                    value: _category,
-                    isExpanded: true,
-                    items: catNames.map((c) => DropdownMenuItem(
-                      value: c, 
-                      child: Text(c, 
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      )
-                    )).toList(),
-                    onChanged: (v) {
-                      setState(() {
-                        _category = v!;
-                        final catList = ref.read(categoryTypesProvider).valueOrNull ?? [];
-                        final matched = catList.where((c) => c.name == _category).firstOrNull;
-                        _categoryId = matched?.id;
-                      });
-                    },
-                    decoration: InputDecoration(
-                      labelText: 'Category',
-                      labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-                      isDense: true,
-                      prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
                     ),
-                  );
-                },
-                loading: () => const LinearProgressIndicator(),
-                error: (_, __) => const Text('Error loading categories'),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _noteController,
-                maxLength: 100,
-                decoration: InputDecoration(
-                  labelText: 'Note (Optional)',
-                  labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-                  isDense: true,
-                  prefixIcon: Icon(PhosphorIcons.note(), color: AppColors.primaryColor),
-                ),
-              ),
-              const SizedBox(height: 16),
-              InkWell(
-                onTap: () async {
-                  final date = await showDatePicker(
-                    context: context,
-                    initialDate: _selectedDate,
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime(2100),
-                    builder: (context, child) {
-                      return Theme(
-                        data: Theme.of(context).copyWith(
-                          colorScheme: const ColorScheme.dark(
-                            primary: AppColors.primaryColor,
-                            surface: AppColors.surface,
-                          ),
+                    const SizedBox(height: 20),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                            widget.transaction == null
+                                ? 'Add Transaction'
+                                : 'Edit Transaction',
+                            style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.textMain,
+                                letterSpacing: -0.5)),
+                        Row(
+                          children: [
+                            if (widget.transaction != null)
+                              SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: IconButton(
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(PhosphorIcons.downloadSimple(),
+                                      color: AppColors.primaryColor),
+                                  tooltip: 'Download Receipt',
+                                  onPressed: () => ref
+                                      .read(exportServiceProvider)
+                                      .generateTransactionReceipt(
+                                          widget.transaction!),
+                                ),
+                              ),
+                            SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: IconButton(
+                                padding: EdgeInsets.zero,
+                                icon: Icon(PhosphorIcons.x(),
+                                    color: AppColors.textMuted),
+                                onPressed: () => Navigator.pop(context),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: child!,
-                      );
-                    },
-                  );
-                  if (date != null) setState(() => _selectedDate = date);
-                },
-                child: InputDecorator(
-                  decoration: InputDecoration(
-                    labelText: 'Date',
-                    labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-                    isDense: true,
-                    prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
-                  ),
-                  child: Text(DateFormat('MMM dd, yyyy').format(_selectedDate), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        _TypeButton(
+                          label: 'Expense',
+                          isSelected: _type == 'expense',
+                          onTap: () => setState(() => _type = 'expense'),
+                          color: AppColors.expense,
+                        ),
+                        const SizedBox(width: 12),
+                        _TypeButton(
+                          label: 'Income',
+                          isSelected: _type == 'income',
+                          onTap: () => setState(() => _type = 'income'),
+                          color: AppColors.income,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 32),
+                    TextFormField(
+                      controller: _amountController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                            RegExp(r'^\d+\.?\d{0,2}'))
+                      ],
+                      maxLength: 12,
+                      autofocus: widget.transaction == null,
+                      style: const TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.textMain,
+                          letterSpacing: -1),
+                      decoration: InputDecoration(
+                        hintText: '0.00',
+                        counterText: "",
+                        isDense: true,
+                        prefixIcon: Icon(PhosphorIcons.currencyInr(),
+                            color: AppColors.primaryColor, size: 28),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Required';
+                        if (double.tryParse(v) == null) return 'Invalid amount';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                    categoriesAsync.when(
+                      data: (cats) {
+                        // Filter categories based on transaction type (income/expense)
+                        final List<String> catNames = cats
+                            .where((c) => c.transactionType == _type)
+                            .map((e) => e.name)
+                            .toList();
+
+                        // Fallback logic
+                        if (catNames.isEmpty) {
+                          catNames.add('General');
+                          catNames.add(_type == 'income' ? 'Salary' : 'Other');
+                        }
+
+                        if (!catNames.contains(_category)) {
+                          _category = catNames.first;
+                        }
+
+                        return DropdownButtonFormField<String>(
+                          value: _category,
+                          isExpanded: true,
+                          items: catNames
+                              .map((c) => DropdownMenuItem(
+                                  value: c,
+                                  child: Text(
+                                    c,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  )))
+                              .toList(),
+                          onChanged: (v) {
+                            setState(() {
+                              _category = v!;
+                              final catList =
+                                  ref.read(categoryTypesProvider).valueOrNull ??
+                                      [];
+                              final matched = catList
+                                  .where((c) => c.name == _category)
+                                  .firstOrNull;
+                              _categoryId = matched?.id;
+                            });
+                          },
+                          decoration: InputDecoration(
+                            labelText: 'Category',
+                            labelStyle:
+                                const TextStyle(fontWeight: FontWeight.bold),
+                            isDense: true,
+                            prefixIcon: Icon(PhosphorIcons.tag(),
+                                color: AppColors.primaryColor),
+                          ),
+                        );
+                      },
+                      loading: () => const LinearProgressIndicator(),
+                      error: (_, __) => const Text('Error loading categories'),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _noteController,
+                      maxLength: 100,
+                      decoration: InputDecoration(
+                        labelText: 'Note (Optional)',
+                        labelStyle:
+                            const TextStyle(fontWeight: FontWeight.bold),
+                        isDense: true,
+                        prefixIcon: Icon(PhosphorIcons.note(),
+                            color: AppColors.primaryColor),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: () async {
+                        final date = await showDatePicker(
+                          context: context,
+                          initialDate: _selectedDate,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime(2100),
+                          builder: (context, child) {
+                            return Theme(
+                              data: Theme.of(context).copyWith(
+                                colorScheme: const ColorScheme.dark(
+                                  primary: AppColors.primaryColor,
+                                  surface: AppColors.surface,
+                                ),
+                              ),
+                              child: child!,
+                            );
+                          },
+                        );
+                        if (date != null) setState(() => _selectedDate = date);
+                      },
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'Date',
+                          labelStyle:
+                              const TextStyle(fontWeight: FontWeight.bold),
+                          isDense: true,
+                          prefixIcon: Icon(PhosphorIcons.calendar(),
+                              color: AppColors.primaryColor),
+                        ),
+                        child: Text(
+                            DateFormat('MMM dd, yyyy').format(_selectedDate),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 40),
-              ElevatedButton(
-                onPressed: _loading ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _type == 'expense' ? AppColors.expense : AppColors.income,
-                  minimumSize: const Size(double.infinity, 60),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  elevation: 0,
-                ),
-                child: _loading
-                    ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : Text(widget.transaction == null ? 'Add Transaction' : 'Save Changes',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
-              ),
-              if (widget.transaction != null && RbacHelper.canDeleteTransactions(perms)) ...[
-                const SizedBox(height: 12),
-                TextButton.icon(
-                  onPressed: _loading ? null : _delete,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.danger,
-                    minimumSize: const Size(double.infinity, 50),
-                  ),
-                  icon: Icon(PhosphorIcons.trash()),
-                  label: const Text('Delete Transaction', style: TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: 20),
+          ElevatedButton(
+            onPressed: _loading ? null : _save,
+            style: ElevatedButton.styleFrom(
+              backgroundColor:
+                  _type == 'expense' ? AppColors.expense : AppColors.income,
+              minimumSize: const Size(double.infinity, 56),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
+              elevation: 0,
+            ),
+            child: _loading
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                        color: Colors.white, strokeWidth: 2))
+                : Text(
+                    widget.transaction == null
+                        ? 'Add Transaction'
+                        : 'Save Changes',
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5)),
+          ),
+          if (widget.transaction != null &&
+              RbacHelper.canDeleteTransactions(perms)) ...[
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _loading ? null : _delete,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                minimumSize: const Size(double.infinity, 56),
+              ),
+              icon: Icon(PhosphorIcons.trash()),
+              label: const Text('Delete Transaction',
+                  style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -436,10 +512,15 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text('Delete Transaction?', style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
-        content: const Text('This action cannot be undone.', style: TextStyle(color: AppColors.textMuted)),
+        title: const Text('Delete Transaction?',
+            style: TextStyle(
+                color: AppColors.textMain, fontWeight: FontWeight.bold)),
+        content: const Text('This action cannot be undone.',
+            style: TextStyle(color: AppColors.textMuted)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             style: TextButton.styleFrom(foregroundColor: AppColors.danger),
@@ -456,14 +537,14 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
         final firestore = ref.read(firestoreServiceProvider);
         final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
-        
+
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
           unawaited(firestore.deleteTransaction(widget.transaction!));
         } else {
           await firestore.deleteTransaction(widget.transaction!);
         }
-        
+
         if (workspaceId != null && user != null) {
           await firestore.recordLog(
             workspaceId: workspaceId,
@@ -479,8 +560,10 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         if (mounted) {
           if (isOffline) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Delete saved locally. Will sync when online.'),
-                backgroundColor: AppColors.warning, behavior: SnackBarBehavior.floating),
+              const SnackBar(
+                  content: Text('Delete saved locally. Will sync when online.'),
+                  backgroundColor: AppColors.warning,
+                  behavior: SnackBarBehavior.floating),
             );
           }
           Navigator.pop(context);
@@ -488,7 +571,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+            SnackBar(
+                content: Text(ErrorHandler.userFriendlyError(e)),
+                backgroundColor: AppColors.danger),
           );
         }
       } finally {
@@ -504,7 +589,11 @@ class _TypeButton extends StatelessWidget {
   final VoidCallback onTap;
   final Color color;
 
-  const _TypeButton({required this.label, required this.isSelected, required this.onTap, required this.color});
+  const _TypeButton(
+      {required this.label,
+      required this.isSelected,
+      required this.onTap,
+      required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -514,10 +603,15 @@ class _TypeButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          height: 52, // explicit height for consistency with the
+          // Save/Delete buttons below, instead of being purely font-driven
           decoration: BoxDecoration(
             color: isSelected ? color.withOpacity(0.1) : Colors.transparent,
-            border: Border.all(color: isSelected ? color.withOpacity(0.5) : AppColors.border.withOpacity(0.3), width: 1.5),
+            border: Border.all(
+                color: isSelected
+                    ? color.withOpacity(0.5)
+                    : AppColors.border.withOpacity(0.3),
+                width: 1.5),
             borderRadius: BorderRadius.circular(16),
           ),
           child: Center(

@@ -12,7 +12,13 @@ import 'l10n/gen/app_localizations.dart';
 import 'core/services/cache_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/offline_sync_service.dart';
+import 'core/services/app_lock_service.dart';
 import 'core/widgets/splash_screen.dart';
+import 'core/widgets/lock_screen.dart';
+
+import 'core/providers/common_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -20,6 +26,9 @@ import 'core/platform/mobile_initializer.dart'
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize SharedPreferences early
+  final prefs = await SharedPreferences.getInstance();
 
   // Initialize Cache (Hive) before Firebase to prevent "Box not found" errors
   try {
@@ -51,8 +60,11 @@ void main() async {
 
   // Show splash immediately while deferred init runs in background
   runApp(
-    const ProviderScope(
-      child: MoneyTrackerApp(),
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+      child: const MoneyTrackerApp(),
     ),
   );
 }
@@ -67,6 +79,18 @@ Future<void> _deferredInit() async {
   } catch (e) {
     debugPrint('Deferred init error: $e');
   }
+
+  // Initialize RevenueCat for in-app purchases (mobile only — web uses Razorpay)
+  if (!kIsWeb) {
+    try {
+      await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.error);
+      await Purchases.configure(PurchasesConfiguration(
+        'test_dxxAFGPFLJvqPZjojYlhEPFpIjJ',
+      ));
+    } catch (e) {
+      debugPrint('RevenueCat init error: $e');
+    }
+  }
 }
 
 class MoneyTrackerApp extends ConsumerStatefulWidget {
@@ -76,12 +100,15 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
   ConsumerState<MoneyTrackerApp> createState() => _MoneyTrackerAppState();
 }
 
-class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsBindingObserver {
   bool _minimumSplashDone = false;
+  bool _pendingLockOnResume = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+
     // Minimum splash time — aligned with the splash screen animation duration (1600ms)
     // plus a small buffer to ensure the fade-out completes.
     Future.delayed(const Duration(milliseconds: 1750), () {
@@ -93,6 +120,7 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _deferredInit();
       platform.getPlatformInitializer().initAppState(ref);
+      _engageLockIfEnabled(); // cold start — lock immediately if enabled
 
       if (mounted) {
         // Splash logo first so it's decoded and fades in smoothly (no pop-in).
@@ -102,29 +130,46 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
   }
 
   @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Engaging on `paused` (confirmed backgrounded) rather than `inactive`
+  // (a brief transient state also hit during normal transitions like
+  // opening a system picker) avoids locking the app on every incidental
+  // focus change.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pendingLockOnResume = true;
+    } else if (state == AppLifecycleState.resumed && _pendingLockOnResume) {
+      _pendingLockOnResume = false;
+      _engageLockIfEnabled();
+    }
+  }
+
+  Future<void> _engageLockIfEnabled() async {
+    final lockService = ref.read(appLockServiceProvider);
+    final enabled = await lockService.isEnabled();
+    final hasPin = await lockService.hasPin();
+    if (enabled && hasPin && mounted) {
+      ref.read(appLockEngagedProvider.notifier).state = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
+    final userSync = ref.watch(userSyncProvider);
     final locale = ref.watch(localeProvider);
 
-    final showSplash = authState.isLoading || !_minimumSplashDone;
-
-    if (showSplash) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        locale: locale,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const SplashScreen(),
-      );
-    }
+    final isSyncing = authState.valueOrNull != null && userSync.isLoading;
+    final showSplash = authState.isLoading || !_minimumSplashDone || isSyncing;
 
     final router = ref.watch(routerProvider);
+    final lockEngaged = ref.watch(appLockEngagedProvider);
+
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
       debugShowCheckedModeBanner: false,
@@ -138,6 +183,17 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) {
+        return Stack(
+          children: [
+            if (child != null) child,
+            if (!showSplash && lockEngaged)
+              const LockScreen(),
+            if (showSplash)
+              const SplashScreen(),
+          ],
+        );
+      },
     );
   }
 }

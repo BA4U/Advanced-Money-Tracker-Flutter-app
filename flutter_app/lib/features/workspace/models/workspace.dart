@@ -91,6 +91,7 @@ class WorkspaceMember {
   final String userId;
   final String email;
   final String? displayName;
+  final String? photoURL;
   final String? invitedBy;
   final String? invitedByName;
   final String? inviteId;
@@ -103,6 +104,7 @@ class WorkspaceMember {
     required this.userId,
     required this.email,
     this.displayName,
+    this.photoURL,
     this.invitedBy,
     this.invitedByName,
     this.inviteId,
@@ -117,6 +119,7 @@ class WorkspaceMember {
       userId: map['userId'] as String? ?? '',
       email: map['email'] as String? ?? '',
       displayName: map['displayName'] as String?,
+      photoURL: map['photoURL'] as String?,
       invitedBy: map['invitedBy'] as String?,
       invitedByName: map['invitedByName'] as String?,
       inviteId: map['inviteId'] as String?,
@@ -134,6 +137,7 @@ class WorkspaceMember {
       'userId': userId,
       'email': email,
       if (displayName != null) 'displayName': displayName,
+      if (photoURL != null) 'photoURL': photoURL,
       if (invitedBy != null) 'invitedBy': invitedBy,
       if (invitedByName != null) 'invitedByName': invitedByName,
       if (inviteId != null) 'inviteId': inviteId,
@@ -145,7 +149,7 @@ class WorkspaceMember {
   }
 
   bool get canEdit => role == 'owner' || role == 'admin' || role == 'editor';
-  bool get canInvite => role == 'owner' || role == 'admin' || role == 'editor'; // Allow editor to invite too
+  bool get canInvite => role == 'owner' || role == 'admin' || role == 'editor';
   bool get isOwner => role == 'owner';
 }
 

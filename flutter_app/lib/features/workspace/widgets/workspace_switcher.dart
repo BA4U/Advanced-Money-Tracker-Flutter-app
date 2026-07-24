@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -396,6 +397,45 @@ class WorkspaceMenu extends ConsumerWidget {
                             fontSize: 15)),
                     subtitle: Row(
                       children: [
+                        // Member avatars stack
+                        SizedBox(
+                          height: 22,
+                          width: (ws.members.length * 16).clamp(0, 64).toDouble(),
+                          child: Stack(
+                            children: ws.members.entries.take(4).toList().asMap().entries.map((entry) {
+                              final idx = entry.key;
+                              final member = entry.value.value;
+                              return Positioned(
+                                left: idx * 14.0,
+                                child: CircleAvatar(
+                                  radius: 11,
+                                  backgroundColor: AppColors.surface,
+                                  backgroundImage: member.photoURL != null
+                                      ? (member.photoURL!.startsWith('data')
+                                          ? MemoryImage(base64Decode(member.photoURL!.split(',').last)) as ImageProvider
+                                          : NetworkImage(member.photoURL!))
+                                      : null,
+                                  child: member.photoURL != null
+                                      ? null
+                                      : Text(
+                                          (member.displayName?.isNotEmpty == true
+                                                  ? member.displayName![0]
+                                                  : member.email[0])
+                                              .toUpperCase(),
+                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.primaryColor),
+                                        ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        if (ws.members.length > 4)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Text('+${ws.members.length - 4}',
+                                style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
+                          ),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 6, vertical: 2),
@@ -417,12 +457,6 @@ class WorkspaceMenu extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text('${ws.members.length} members',
-                            style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textMuted,
-                                fontWeight: FontWeight.w500)),
                       ],
                     ),
                     trailing: isOwner

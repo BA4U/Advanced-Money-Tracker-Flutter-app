@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 import 'firestore_service.dart';
 
 final authServiceProvider = Provider<AuthService>((ref) => AuthService());
@@ -65,12 +68,20 @@ class AuthService {
 
   User? get currentUser => _auth.currentUser;
 
-  Future<UserCredential> signInWithEmail(String email, String password) {
-    return _auth.signInWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> signInWithEmail(String email, String password) async {
+    final result = await _auth.signInWithEmailAndPassword(email: email, password: password);
+    if (result.user != null) {
+      await Purchases.logIn(result.user!.uid);
+    }
+    return result;
   }
 
-  Future<UserCredential> signUpWithEmail(String email, String password) {
-    return _auth.createUserWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> signUpWithEmail(String email, String password) async {
+    final result = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+    if (result.user != null) {
+      await Purchases.logIn(result.user!.uid);
+    }
+    return result;
   }
 
   Future<void> sendVerificationEmail() async {
@@ -80,8 +91,28 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    // Must run before _auth.signOut() — currentUser (and the FCM token
+    // registered under their uid) needs to still be known. Without this,
+    // a signed-out device's token stayed in fcmTokens indefinitely, only
+    // ever pruned reactively if a future send happened to fail against it.
+    await _removeFcmToken();
+    await Purchases.logOut();
     if (!kIsWeb) await _googleSignIn.signOut();
     await _auth.signOut();
+  }
+
+  Future<void> _removeFcmToken() async {
+    try {
+      final uid = _auth.currentUser?.uid;
+      if (uid == null) return;
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token == null) return;
+      await FirestoreService().userDoc(uid).set({
+        'fcmTokens': FieldValue.arrayRemove([token]),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[FCM] Token removal on sign-out failed: $e');
+    }
   }
 
   Future<UserCredential> signInWithGoogle() async {
@@ -108,6 +139,9 @@ class AuthService {
 
         final result = await _auth.signInWithCredential(credential);
         debugPrint('Google Sign In: Firebase sign-in successful');
+        if (result.user != null) {
+          await Purchases.logIn(result.user!.uid);
+        }
         return result;
       }
     } catch (e) {
@@ -160,6 +194,7 @@ class AuthService {
     }
 
     // 3. Force sign out locally just to clear any cached tokens
+    await Purchases.logOut();
     await _auth.signOut();
   }
 }
