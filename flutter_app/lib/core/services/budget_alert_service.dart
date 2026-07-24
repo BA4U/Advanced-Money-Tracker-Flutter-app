@@ -73,29 +73,33 @@ class BudgetAlertService {
     }
 
     if (usagePercent >= 100 && lastLevel < 100) {
-      showNotification(
-        'Budget Exhausted: $categoryName',
-        'You\'ve used your full $categoryName budget this month. Try to minimize further spending.',
-      );
-      await _recordAlert(userId, categoryName, 100);
+      const title = 'Budget Exhausted';
+      final body = 'You\'ve used your full $categoryName budget this month. Try to minimize further spending.';
+      showNotification('$title: $categoryName', body);
+      await _recordAlert(userId, categoryName, 100, title: '$title: $categoryName', message: body);
     } else if (usagePercent >= 80 && lastLevel < 80) {
-      showNotification(
-        'Budget Warning: $categoryName',
-        'You\'ve used ${usagePercent.round()}% of your $categoryName budget.',
-      );
-      await _recordAlert(userId, categoryName, 80);
+      const title = 'Budget Warning';
+      final body = 'You\'ve used ${usagePercent.round()}% of your $categoryName budget.';
+      showNotification('$title: $categoryName', body);
+      await _recordAlert(userId, categoryName, 80, title: '$title: $categoryName', message: body);
     }
     } catch (e) {
       debugPrint('Budget alert error: $e');
     }
   }
 
-  Future<void> _recordAlert(String userId, String categoryName, int level) async {
+  Future<void> _recordAlert(String userId, String categoryName, int level, {required String title, required String message}) async {
     await _db.collection(FirebaseConstants.notificationsCollection).add({
       'userId': userId,
       'category': categoryName,
       'type': 'budget_alert',
       'level': level,
+      // Without these, the onNotificationCreated Cloud Function's
+      // `if (!userId || !body) return;` guard silently dropped every
+      // budget alert — they only ever reached the device that triggered
+      // them, in the same app session, never as a real cross-device push.
+      'title': title,
+      'message': message,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
   }

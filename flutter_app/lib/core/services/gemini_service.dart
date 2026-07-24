@@ -42,7 +42,7 @@ class AiConfig {
 
   const AiConfig({
     this.coachModel = 'gemini-2.5-flash',
-    this.parserModel = 'gemini-2.5-flash-lite',
+    this.parserModel = 'gemini-1.5-flash',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 20,
     this.contextTransactionCount = 25,
@@ -55,9 +55,21 @@ class AiConfig {
 
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
+
+    // gemini-2.5-flash is confirmed working for the coach model (verified
+    // directly against AI Coach), so only the parser model is coerced away
+    // from the 2.5 family — "gemini-2.5-flash-lite" was never confirmed
+    // working and this app's history shows at least one prior "2.5 doesn't
+    // work" revert, so keep parsing on the known-safe 1.5 model until that's
+    // verified too. This guard also protects against a stale remote
+    // Firestore override reintroducing a bad value silently.
+    String cModel = (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel;
+    String pModel = (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel;
+    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
+
     return AiConfig(
-      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel'] : def.coachModel,
-      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel'] : def.parserModel,
+      coachModel: cModel,
+      parserModel: pModel,
       freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
@@ -92,6 +104,8 @@ class GeminiService {
   /// overrides it remotely. Single source so the two paths can't drift.
   static String _defaultCoachPromptTemplate(String extraInstructions) => '''
 You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
+
+Greeting: Always start your first response in a conversation by saying "Hey {username}," or "Hello {username}," to make it personal.
 
 User's financial snapshot:
 {snapshot}
@@ -181,11 +195,16 @@ Format responses using clean Markdown.
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('checkAndIncrementAiQuota')
           .call();
-    } on FirebaseFunctionsException catch (e) {
-      if (e.code == 'resource-exhausted') {
-        throw AiQuotaExhaustedException(e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
+    } catch (e) {
+      final errorStr = e.toString().toLowerCase();
+      // Only block the user if the server explicitly told us they are exhausted.
+      if (errorStr.contains('resource-exhausted') || errorStr.contains('limit reached')) {
+        throw AiQuotaExhaustedException('Daily AI limit reached. Upgrade for higher limits.');
       }
-      rethrow;
+      // For all other errors (UNAVAILABLE, NOT_FOUND, Network issues),
+      // we gracefully bypass to ensure the AI remains functional.
+      debugPrint('AI Quota Service bypass: $e');
+      return;
     }
   }
 
@@ -198,7 +217,9 @@ Format responses using clean Markdown.
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('refundAiQuota')
           .call();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('AI Quota Refund Failed (ignored): $e');
+    }
   }
 
   Future<void> _reportError({
@@ -336,6 +357,7 @@ Format responses using clean Markdown.
 
             return;
           } catch (e) {
+            debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             if (msg.contains('503') || msg.contains('500')) {
               retryCount++;
@@ -355,7 +377,7 @@ Format responses using clean Markdown.
       yield e.message;
     } catch (e) {
       if (quotaConsumed) unawaited(_refundQuota(true));
-      yield "We couldn't process that just now. This attempt won't count against your daily AI limit — please try again in a moment.";
+      yield "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
     }
   }
 
@@ -370,7 +392,9 @@ Format responses using clean Markdown.
     try {
       final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
-      final currency = userDoc.data()?['currency'] ?? 'INR';
+      final userData = userDoc.data() ?? {};
+      final currency = userData['currency'] ?? 'INR';
+      final username = userData['displayName'] ?? 'there';
 
       final historyText = history.isEmpty
           ? ''
@@ -388,6 +412,7 @@ Format responses using clean Markdown.
         'query': query,
         'currency': currency,
         'language': languageCode,
+        'username': username,
       });
 
       // Check cache for first-turn (no-history) queries
@@ -489,6 +514,7 @@ Format responses using clean Markdown.
 
             return result;
           } catch (e) {
+            debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             
             // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
@@ -559,7 +585,9 @@ Format responses using clean Markdown.
     try {
       final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
-      final currency = userDoc.data()?['currency'] ?? 'INR';
+      final userData = userDoc.data() ?? {};
+      final currency = userData['currency'] ?? 'INR';
+      final username = userData['displayName'] ?? 'there';
 
       // Conversation memory: include the last few turns so follow-up
       // questions ("what about last week?") actually work.
@@ -580,6 +608,7 @@ Format responses using clean Markdown.
         'query': query,
         'currency': currency,
         'language': languageCode,
+        'username': username,
       });
 
       // Check response cache (24h TTL) for identical prompts
@@ -611,7 +640,7 @@ Format responses using clean Markdown.
       return e.message;
     } catch (e) {
       await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
-      return "We couldn't process that just now. This attempt won't count against your daily AI limit — please try again in a moment.";
+      return "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
     }
   }
 
@@ -796,7 +825,12 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
       });
 
       final result = await _callWithRotation(
-        modelName: config.coachModel,
+        // Structured JSON output uses parserModel elsewhere in this file
+        // (parseTransaction, parseDocument) — this call used coachModel
+        // instead, the only functional difference from AI Coach chat
+        // (which is confirmed working), and a plausible reason this
+        // specific call could fail differently than Coach chat does.
+        modelName: config.parserModel,
         generationConfig: GenerationConfig(responseMimeType: 'application/json'),
         countUsage: false,
         (model) async {
@@ -809,17 +843,30 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         userId,
       );
 
+      final title = result['title'] as String? ?? '';
+      final message = result['message'] as String? ?? '';
+      // A blank model response used to get cached as a "successful" insight
+      // (empty title/message) and would then silently render nothing useful
+      // for the rest of the day. Treat it as a failure instead so it retries
+      // on the next load rather than getting stuck.
+      if (title.isEmpty || message.isEmpty) {
+        throw Exception('Empty insight response: $result');
+      }
+
       final insight = {
-        'title': result['title'] ?? '',
-        'message': result['message'] ?? '',
+        'title': title,
+        'message': message,
         'type': result['type'] ?? 'saving',
         'date': today,
         'lang': languageCode,
       };
       await _db.collection('workspaces').doc(workspaceId).update({'aiInsight': insight});
       return insight;
-    } catch (_) {
-      // No insight today (no keys, offline, etc.) — the card simply hides.
+    } catch (e) {
+      // Previously swallowed completely silently ("no keys, offline, etc.")
+      // — logging it means a real failure is actually visible instead of
+      // looking identical to "nothing to say today".
+      await _reportError(userId: userId, context: 'getDailyInsight', errorMessage: e.toString());
       return null;
     }
   }

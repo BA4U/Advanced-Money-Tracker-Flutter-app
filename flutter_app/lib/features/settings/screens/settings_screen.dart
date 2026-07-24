@@ -18,6 +18,7 @@ import '../../../core/services/storage_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/services/secure_storage_service.dart';
+import '../../../core/services/app_lock_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
@@ -432,11 +433,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       child: Scaffold(
         backgroundColor: AppColors.bgDeep,
         appBar: AppBar(
-          title: const Text('Profile, preferences & workspace',
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Profile, preferences & workspace',
+              maxLines: 1,
               style: TextStyle(
-                  fontSize: 18,
-                  color: AppColors.white,
-                  fontWeight: FontWeight.w500)),
+                fontSize: 17,
+                color: AppColors.white,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
           backgroundColor: Colors.transparent,
           elevation: 0,
           bottom: TabBar(
@@ -1249,7 +1258,7 @@ class _ProfileTab extends ConsumerWidget {
       required IconData icon}) {
     return TextFormField(
       controller: controller,
-      maxLength: 30,
+      maxLength: 20,
       keyboardType: TextInputType.name,
       style: const TextStyle(
           color: AppColors.textMain, fontWeight: FontWeight.w600),
@@ -1446,103 +1455,78 @@ class _PreferencesTab extends ConsumerWidget {
                     onChanged: onMonthlyCycleStartChanged,
                   ),
                   const SizedBox(height: 24),
-                  const Text('Voice & Accessibility',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryColor)),
-                  const SizedBox(height: 16),
-                  FutureBuilder<List<Map<String, dynamic>>>(
-                    future: FlutterTts()
-                        .getVoices
-                        .then((v) => List<Map<String, dynamic>>.from(v)),
-                    builder: (context, snapshot) {
-                      final voices = snapshot.data ?? [];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          FutureBuilder<String?>(
-                            future: SharedPreferences.getInstance()
-                                .then((p) => p.getString('tts_voice_name')),
-                            builder: (ctx, prefSnap) {
-                              final selectedVoice = prefSnap.data ?? '';
-                              return _buildVoiceDropdown(voices, selectedVoice,
-                                  (voiceName) async {
-                                final prefs =
-                                    await SharedPreferences.getInstance();
-                                await prefs.setString(
-                                    'tts_voice_name', voiceName);
-                              });
-                            },
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 24),
                   const Text('AI Configuration',
                       style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                           color: AppColors.primaryColor)),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   if (tier != 'pro')
                     GestureDetector(
                       onTap: () => context.push('/subscription'),
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: Colors.purple.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border:
-                              Border.all(color: Colors.purple.withOpacity(0.3)),
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: AppColors.border.withOpacity(0.4)),
                         ),
                         child: Row(
                           children: [
-                            Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill),
-                                color: Colors.purple, size: 18),
-                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.purple.withOpacity(0.1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(PhosphorIcons.lockKey(),
+                                  color: Colors.purple.withOpacity(0.6),
+                                  size: 20),
+                            ),
+                            const SizedBox(width: 16),
                             const Expanded(
-                              child: Text(
-                                  'Unlimited AI is a PRO feature. Upgrade to use your own Gemini API key and remove all limits.',
-                                  style: TextStyle(
-                                      color: Colors.purple,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Gemini API Key',
+                                      style: TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14)),
+                                  SizedBox(height: 2),
+                                  Text(
+                                      'Unlimited AI is a PRO feature. Upgrade to unlock.',
+                                      style: TextStyle(
+                                          color: AppColors.textMuted,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500)),
+                                ],
+                              ),
                             ),
                             Icon(PhosphorIcons.caretRight(),
-                                color: Colors.purple, size: 16),
+                                color: AppColors.textMuted.withOpacity(0.5),
+                                size: 16),
                           ],
                         ),
                       ),
-                    ),
-                  const SizedBox(height: 16),
-                  Opacity(
-                    opacity: tier == 'pro' ? 1.0 : 0.4,
-                    child: TextFormField(
+                    )
+                  else
+                    TextFormField(
                       controller: apiKeyController,
                       obscureText: true,
-                      enabled: tier == 'pro',
                       style: const TextStyle(color: AppColors.textMain),
                       decoration: InputDecoration(
-                        labelText: 'Enter your AI API Key',
+                        labelText: 'Gemini API Key',
                         prefixIcon: Icon(PhosphorIcons.key(),
-                            color: tier == 'pro'
-                                ? AppColors.primaryColor
-                                : AppColors.textMuted),
+                            color: AppColors.primaryColor),
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16)),
                         filled: true,
                         fillColor: AppColors.surface,
-                        hintText: tier == 'pro'
-                            ? 'Paste your Gemini API key here'
-                            : 'Locked Feature',
-                        suffixIcon: tier != 'pro'
-                            ? Icon(PhosphorIcons.lockKey(), size: 16)
-                            : null,
+                        hintText: 'Paste your Gemini API key here',
                       ),
                     ),
-                  ),
                   const SizedBox(height: 24),
                   SwitchListTile(
                     title: const Text('Show End-of-Month Projections',
@@ -1597,6 +1581,8 @@ class _PreferencesTab extends ConsumerWidget {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  const _AppLockSetting(),
                   const SizedBox(height: 40),
                   AnimatedOpacity(
                     opacity: hasChanges ? 1.0 : 0.5,
@@ -1628,90 +1614,6 @@ class _PreferencesTab extends ConsumerWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildVoiceDropdown(List<Map<String, dynamic>> voices,
-      String selectedVoice, ValueChanged<String> onChanged) {
-    if (voices.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border.withOpacity(0.3)),
-        ),
-        child: Row(
-          children: [
-            Icon(PhosphorIcons.waveform(),
-                color: AppColors.textMuted, size: 18),
-            const SizedBox(width: 12),
-            const Text('Default system voice',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('AI Voice',
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textMuted)),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border.withOpacity(0.3)),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: voices.any((v) => v['name'] == selectedVoice)
-                  ? selectedVoice
-                  : null,
-              isExpanded: true,
-              hint: Row(
-                children: [
-                  Icon(PhosphorIcons.waveform(),
-                      color: AppColors.textMuted, size: 18),
-                  const SizedBox(width: 12),
-                  const Text('Default system voice',
-                      style:
-                          TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                ],
-              ),
-              items: voices.map((v) {
-                final name = v['name'] as String? ?? 'Unknown';
-                final locale = v['locale'] as String? ?? '';
-                return DropdownMenuItem(
-                  value: name,
-                  child: Text(
-                    '${name}${locale.isNotEmpty ? ' ($locale)' : ''}',
-                    style: const TextStyle(
-                        color: AppColors.textMain, fontSize: 13),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                );
-              }).toList(),
-              onChanged: (value) {
-                if (value != null) onChanged(value);
-              },
-              icon: Icon(PhosphorIcons.caretDown(), size: 18),
-              style: const TextStyle(
-                  color: AppColors.textMain, fontWeight: FontWeight.w600),
-              dropdownColor: AppColors.surface,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text('Select a TTS voice for AI Coach responses',
-            style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-      ],
     );
   }
 
@@ -1756,6 +1658,182 @@ class _PreferencesTab extends ConsumerWidget {
   }
 }
 
+/// Self-contained: reads/writes secure storage directly rather than going
+/// through the Save Preferences flow, since app lock is a per-device
+/// security setting (not synced to Firestore) and should take effect the
+/// moment it's toggled, not after a separate explicit save.
+class _AppLockSetting extends ConsumerStatefulWidget {
+  const _AppLockSetting();
+
+  @override
+  ConsumerState<_AppLockSetting> createState() => _AppLockSettingState();
+}
+
+class _AppLockSettingState extends ConsumerState<_AppLockSetting> {
+  bool _loading = true;
+  bool _enabled = false;
+  bool _hasPin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final service = ref.read(appLockServiceProvider);
+    final enabled = await service.isEnabled();
+    final hasPin = await service.hasPin();
+    if (mounted) {
+      setState(() {
+        _enabled = enabled;
+        _hasPin = hasPin;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _onToggle(bool value) async {
+    final service = ref.read(appLockServiceProvider);
+    if (value && !_hasPin) {
+      final pinSet = await _showSetPinDialog();
+      if (pinSet != true) return; // cancelled — leave the toggle off
+      if (mounted) setState(() => _hasPin = true);
+    }
+    await service.setEnabled(value);
+    if (mounted) setState(() => _enabled = value);
+  }
+
+  Future<bool?> _showSetPinDialog() {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _SetPinDialog(onSet: (pin) => ref.read(appLockServiceProvider).setPin(pin)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          title: const Text('App Lock',
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+          subtitle: const Text(
+              'Require a PIN to open the app after it\'s been in the background',
+              style: TextStyle(fontSize: 11)),
+          value: _enabled,
+          onChanged: _onToggle,
+          activeColor: AppColors.primaryColor,
+          contentPadding: EdgeInsets.zero,
+        ),
+        if (_enabled)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 2),
+            child: TextButton(
+              onPressed: () async {
+                final changed = await _showSetPinDialog();
+                if (changed == true && mounted) setState(() => _hasPin = true);
+              },
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 0), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+              child: const Text('Change PIN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryColor)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Two-step "enter new PIN, then confirm it" dialog used both when first
+/// enabling App Lock and when changing an existing PIN.
+class _SetPinDialog extends StatefulWidget {
+  final Future<void> Function(String pin) onSet;
+  const _SetPinDialog({required this.onSet});
+
+  @override
+  State<_SetPinDialog> createState() => _SetPinDialogState();
+}
+
+class _SetPinDialogState extends State<_SetPinDialog> {
+  final _pinController = TextEditingController();
+  final _confirmController = TextEditingController();
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pin = _pinController.text.trim();
+    final confirm = _confirmController.text.trim();
+    if (pin.length != 4 || int.tryParse(pin) == null) {
+      setState(() => _error = 'Enter a 4-digit PIN');
+      return;
+    }
+    if (pin != confirm) {
+      setState(() => _error = 'PINs don\'t match');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _saving = true;
+    });
+    await widget.onSet(pin);
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text('Set App Lock PIN', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _pinController,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            maxLength: 4,
+            style: const TextStyle(color: AppColors.textMain, letterSpacing: 4),
+            decoration: const InputDecoration(labelText: 'New 4-digit PIN', counterText: ''),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _confirmController,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            maxLength: 4,
+            style: const TextStyle(color: AppColors.textMain, letterSpacing: 4),
+            decoration: const InputDecoration(labelText: 'Confirm PIN', counterText: ''),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+          ],
+        ],
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      actions: [
+        TextButton(onPressed: _saving ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: _saving ? null : _submit,
+          child: _saving
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Set PIN', style: TextStyle(fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+}
+
 class _WorkspaceTab extends ConsumerStatefulWidget {
   const _WorkspaceTab();
 
@@ -1775,35 +1853,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
       return NetworkImage(url);
     } catch (_) {
       return null;
-    }
-  }
-
-  final Map<String, String?> _memberPhotoUrls = {};
-
-  Future<void> _loadMemberPhotos(String workspaceId) async {
-    final firestore = ref.read(firestoreServiceProvider);
-    try {
-      final doc = await firestore.db
-          .collection(FirebaseConstants.workspacesCollection)
-          .doc(workspaceId)
-          .get();
-      final members = doc.data()?['members'] as Map<String, dynamic>?;
-      if (members == null) return;
-      for (final memberId in members.keys) {
-        if (_memberPhotoUrls.containsKey(memberId)) continue;
-        try {
-          final userDoc = await firestore.db
-              .collection(FirebaseConstants.usersCollection)
-              .doc(memberId)
-              .get();
-          _memberPhotoUrls[memberId] = userDoc.data()?['photoURL'] as String?;
-        } catch (_) {
-          _memberPhotoUrls[memberId] = null;
-        }
-      }
-      if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('Load member photos error: $e');
     }
   }
 
@@ -1837,7 +1886,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         _expandedWsIds.remove(id);
       } else {
         _expandedWsIds.add(id);
-        _loadMemberPhotos(id);
       }
     });
   }
@@ -1969,6 +2017,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
   Widget _buildWorkspaceCard(
       Workspace ws, bool isActive, String? userId, bool isFree) {
     final isOwner = ws.ownerId == userId;
+    final isPersonal = ws.id == userId;
     final currentMember = userId != null ? ws.members[userId] : null;
     final userRole = currentMember?.role ?? (isOwner ? 'owner' : 'viewer');
     final perms = ref.watch(workspacePermissionsProvider);
@@ -1978,7 +2027,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final roleColor = RbacHelper.roleColor(roleLabel);
 
     return GestureDetector(
-      onLongPress: isOwner ? () => _confirmDeleteWorkspace(ws) : null,
+      onLongPress: (isOwner && !isPersonal) ? () => _confirmDeleteWorkspace(ws) : null,
       onTap: !isActive
           ? () {
               if (ws.id != null)
@@ -2253,7 +2302,6 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     String initials = member.displayName?.isNotEmpty == true
         ? member.displayName![0].toUpperCase()
         : (member.email.isNotEmpty ? member.email[0].toUpperCase() : 'U');
-    final photoUrl = _memberPhotoUrls[memberId];
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -2263,8 +2311,8 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
             radius: 20,
             backgroundColor: AppColors.primaryColor.withOpacity(0.1),
             backgroundImage:
-                photoUrl != null ? _imageProviderFor(photoUrl) : null,
-            child: photoUrl != null
+                member.photoURL != null ? _imageProviderFor(member.photoURL) : null,
+            child: member.photoURL != null
                 ? null
                 : Text(initials,
                     style: const TextStyle(
@@ -2950,7 +2998,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          maxLength: 30,
+          maxLength: 20,
           keyboardType: TextInputType.name,
           inputFormatters: [
             FilteringTextInputFormatter.allow(
@@ -3791,10 +3839,12 @@ class _RoleOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = role == 'admin'
-        ? const Color(0xFFFF9800)
-        : role == 'editor'
-            ? const Color(0xFF4CAF50)
-            : AppColors.textMuted;
+        ? AppColors.warning
+        : role == 'viewer'
+            ? AppColors.success
+            : role == 'editor'
+                ? const Color(0xFF00ACC1)
+                : AppColors.textMuted;
 
     return InkWell(
       onTap: onTap,

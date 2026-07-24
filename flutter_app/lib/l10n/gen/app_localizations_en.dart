@@ -1,3 +1,5 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -199,7 +201,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aiCoach => 'AI Coach';
 
   @override
-  String get aiCoachWelcome => 'I\'m your AI financial coach. Ask me anything about your finances!';
+  String get aiCoachWelcome =>
+      'I\'m your AI financial coach. Ask me anything about your finances!';
 
   @override
   String get aiCoachPlaceholder => 'Ask about your finances...';
@@ -574,7 +577,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get logOutConfirmTitle => 'Log Out?';
 
   @override
-  String get logOutConfirmBody => 'Are you sure you want to log out? You will need to sign in again to access your data.';
+  String get logOutConfirmBody =>
+      'Are you sure you want to log out? You will need to sign in again to access your data.';
 
   @override
   String get saveChanges => 'Save Changes';
@@ -655,5 +659,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setFirstGoal => 'Set your first goal!';
 
   @override
-  String get noTransactionsFound => 'No transactions found matching your filters';
+  String get noTransactionsFound =>
+      'No transactions found matching your filters';
 }

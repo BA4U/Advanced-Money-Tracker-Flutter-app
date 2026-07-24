@@ -1,3 +1,5 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -199,7 +201,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get aiCoach => 'KI-Coach';
 
   @override
-  String get aiCoachWelcome => 'Ich bin dein KI-Finanzcoach. Frag mich alles zu deinen Finanzen!';
+  String get aiCoachWelcome =>
+      'Ich bin dein KI-Finanzcoach. Frag mich alles zu deinen Finanzen!';
 
   @override
   String get aiCoachPlaceholder => 'Frage zu deinen Finanzen stellen...';
@@ -334,7 +337,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get smartInput => 'Intelligente Eingabe';
 
   @override
-  String get smartInputHint => 'z. B. „50 für Mittagessen ausgegeben“ oder „Gehalt 50000“';
+  String get smartInputHint =>
+      'z. B. „50 für Mittagessen ausgegeben“ oder „Gehalt 50000“';
 
   @override
   String get voiceInput => 'Spracheingabe';
@@ -574,7 +578,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get logOutConfirmTitle => 'Abmelden?';
 
   @override
-  String get logOutConfirmBody => 'Möchtest du dich wirklich abmelden? Du musst dich erneut anmelden, um auf deine Daten zuzugreifen.';
+  String get logOutConfirmBody =>
+      'Möchtest du dich wirklich abmelden? Du musst dich erneut anmelden, um auf deine Daten zuzugreifen.';
 
   @override
   String get saveChanges => 'Änderungen speichern';
@@ -655,5 +660,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get setFirstGoal => 'Erstelle dein erstes Ziel!';
 
   @override
-  String get noTransactionsFound => 'Keine Transaktionen entsprechen deinen Filtern';
+  String get noTransactionsFound =>
+      'Keine Transaktionen entsprechen deinen Filtern';
 }

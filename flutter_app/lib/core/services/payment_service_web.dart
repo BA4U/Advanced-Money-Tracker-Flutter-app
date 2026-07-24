@@ -15,6 +15,14 @@ class PlatformPaymentImpl {
 
   void dispose() {}
 
+  Future<void> presentPaywall() async {
+    // Not supported on web — uses Razorpay instead
+  }
+
+  Future<void> presentPaywallIfNeeded() async {
+    // Not supported on web — uses Razorpay instead
+  }
+
   Future<void> startUpgrade({
     required String tierId,
     required double amount,
