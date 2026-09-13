@@ -229,8 +229,16 @@ class FirestoreService {
   /// Ensures a personal workspace exists for the user.
   /// Called eagerly during signup/login so the user always has a workspace.
   Future<void> ensurePersonalWorkspace(String userId, String email, String? displayName) async {
-    final wsDoc = await workspaces.doc(userId).get();
-    if (wsDoc.exists) return;
+    try {
+      final wsDoc = await workspaces.doc(userId).get();
+      if (wsDoc.exists) return;
+    } catch (e) {
+      // A workspace doc that doesn't exist yet fails the membership read
+      // rule, which surfaces as permission-denied — treat exactly that as
+      // "needs creating". Anything else (e.g. network) is rethrown so we
+      // never blindly overwrite a doc we couldn't read.
+      if (!e.toString().contains('permission-denied')) rethrow;
+    }
 
     String effectiveName = (displayName == null || displayName == 'User')
         ? email.split('@')[0]
