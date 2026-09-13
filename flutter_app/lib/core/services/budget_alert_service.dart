@@ -11,7 +11,6 @@ class BudgetAlertService {
   Future<void> checkTransactionBudget({
     required String userId,
     required Map<String, dynamic> txData,
-    required Function(String title, String body) showNotification,
   }) async {
     try {
     if (txData['type'] != 'expense') return;
@@ -19,13 +18,22 @@ class BudgetAlertService {
     final categoryName = txData['category'] as String?;
     if (categoryName == null || categoryName.isEmpty) return;
 
+    // Categories and transactions are scoped by workspaceId, not userId —
+    // for a personal workspace the two happen to be equal, which is why
+    // this silently worked for solo users but never matched anything for a
+    // transaction recorded in a shared/family workspace (workspaceId !=
+    // the acting user's own uid). `userId` is still what we use to read
+    // *this* user's own "Smart Budget Alerts" toggle and to address the
+    // alert notification, since that preference and inbox are per-user.
+    final workspaceId = txData['workspaceId'] as String? ?? userId;
+
     final userSnap = await _db.collection(FirebaseConstants.usersCollection).doc(userId).get();
     final userData = (userSnap.data() as Map<String, dynamic>?) ?? {};
     if (userData['budgetAlerts'] != true) return;
 
     final categoryQuery = await _db
         .collection(FirebaseConstants.categoryTypesCollection)
-        .where('userId', isEqualTo: userId)
+        .where('workspaceId', isEqualTo: workspaceId)
         .where('name', isEqualTo: categoryName)
         .where('transactionType', isEqualTo: 'expense')
         .get();
@@ -41,7 +49,7 @@ class BudgetAlertService {
 
     final txQuery = await _db
         .collection(FirebaseConstants.transactionsCollection)
-        .where('userId', isEqualTo: userId)
+        .where('workspaceId', isEqualTo: workspaceId)
         .where('type', isEqualTo: 'expense')
         .get();
 
@@ -75,12 +83,14 @@ class BudgetAlertService {
     if (usagePercent >= 100 && lastLevel < 100) {
       const title = 'Budget Exhausted';
       final body = 'You\'ve used your full $categoryName budget this month. Try to minimize further spending.';
-      showNotification('$title: $categoryName', body);
+      // Delivery is handled by the onNotificationCreated Cloud Function
+      // (FCM), triggered by the write below — do not also show a local
+      // notification here, or every alert double-fires on a foregrounded
+      // device.
       await _recordAlert(userId, categoryName, 100, title: '$title: $categoryName', message: body);
     } else if (usagePercent >= 80 && lastLevel < 80) {
       const title = 'Budget Warning';
       final body = 'You\'ve used ${usagePercent.round()}% of your $categoryName budget.';
-      showNotification('$title: $categoryName', body);
       await _recordAlert(userId, categoryName, 80, title: '$title: $categoryName', message: body);
     }
     } catch (e) {

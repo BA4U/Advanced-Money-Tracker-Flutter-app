@@ -354,13 +354,13 @@ class _DashboardSkeleton extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 1200),
           child: SingleChildScrollView(
             physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Greeting skeleton
                 ShimmerBox(width: 220, height: 20, borderRadius: 6),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 // Balance card skeleton
                 ShimmerBox(height: isWeb ? 140 : 200, borderRadius: 24),
                 const SizedBox(height: 24),
@@ -450,7 +450,6 @@ class _DashboardView extends ConsumerWidget {
     final perms = ref.watch(workspacePermissionsProvider);
     final workspace = ref.watch(currentWorkspaceProvider);
     final canCreate = workspace == null || RbacHelper.canCreateTransactions(perms);
-    final userId = ref.watch(currentUserProvider)?.uid;
     final range = ref.watch(timeRangeProvider);
     final customRange = ref.watch(customDateRangeProvider);
 
@@ -464,7 +463,7 @@ class _DashboardView extends ConsumerWidget {
           constraints: const BoxConstraints(maxWidth: 1200),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -482,7 +481,7 @@ class _DashboardView extends ConsumerWidget {
                               maxLines: 1,
                               text: TextSpan(
                                 style: TextStyle(
-                                    fontSize: isWeb ? 32 : 28,
+                                    fontSize: isWeb ? 32 : 22,
                                     letterSpacing: -0.5),
                                 children: [
                                   TextSpan(
@@ -503,50 +502,6 @@ class _DashboardView extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          if (workspace != null) ...[
-                            const SizedBox(height: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: RbacHelper.roleColorForWorkspace(
-                                        workspace, userId)
-                                    .withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(100),
-                                border: Border.all(
-                                    color: RbacHelper.roleColorForWorkspace(
-                                            workspace, userId)
-                                        .withOpacity(0.2)),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    RbacHelper.roleIconForWorkspace(
-                                        workspace, userId),
-                                    size: 11,
-                                    color: RbacHelper.roleColorForWorkspace(
-                                        workspace, userId),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      '${workspace.name} · ${RbacHelper.roleDisplayName(workspace, userId)}',
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: RbacHelper.roleColorForWorkspace(
-                                            workspace, userId),
-                                        letterSpacing: 0.1,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
                           if (range == TimeRange.custom && customRange != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
@@ -561,7 +516,7 @@ class _DashboardView extends ConsumerWidget {
                     if (isWeb) _TimeRangeSelector(),
                   ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 
                 _TotalBalanceCard(
                   balance: data.balance,
@@ -620,7 +575,7 @@ class _DashboardView extends ConsumerWidget {
                         Container(key: smartInputKey, child: SmartAiInput(currency: data.currency))
                       else
                         const _ViewOnlyQuickLogBanner(),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 24),
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),

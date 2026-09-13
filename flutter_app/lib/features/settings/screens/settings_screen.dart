@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,9 @@ import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../workspace/widgets/pending_invite_card.dart';
 import '../../activity_logs/screens/activity_logs_screen.dart';
 import '../../transactions/models/category_type.dart';
+import '../../sms_detection/providers/sms_detection_providers.dart';
+import '../../sms_detection/widgets/battery_optimization_dialog.dart';
+import 'package:go_router/go_router.dart';
 import '../../transactions/providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -84,13 +88,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   bool _isSaving = false;
 
   // Tracks whether the user has actually touched anything since the last
-  // load/save, so the Save buttons stay dimmed/disabled on a no-op tap
+  // load/save, so the Save button stays dimmed/disabled on a no-op tap
   // instead of writing unchanged data and showing a misleading success
-  // snackbar. Split per field-group because _saveAllSettings() (Preferences)
-  // also re-saves name/aboutMe, so it must light up for either kind of edit,
-  // while _saveProfileUpdate() (Profile) only cares about its own fields.
+  // snackbar. Preferences tab fields no longer need this — every toggle/
+  // dropdown there saves itself immediately (see _savePreferenceField) —
+  // only the Profile tab (name/about-me) still needs an explicit Save.
   bool _profileFieldsDirty = false;
-  bool _preferencesFieldsDirty = false;
+  Timer? _apiKeyDebounce;
 
   // Baselines to diff text fields against. TextEditingController notifies
   // listeners on selection changes too (e.g. just tapping into a field to
@@ -107,11 +111,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     _nameController.addListener(_recomputeProfileDirty);
     _aboutMeController.addListener(_recomputeProfileDirty);
     _apiKeyController.addListener(() {
-      if (!_loading &&
-          _apiKeyController.text != _originalApiKey &&
-          !_preferencesFieldsDirty) {
-        setState(() => _preferencesFieldsDirty = true);
-      }
+      if (_loading || _apiKeyController.text == _originalApiKey) return;
+      // Debounced auto-save: waits for a pause in typing rather than
+      // hitting secure storage on every keystroke.
+      _apiKeyDebounce?.cancel();
+      _apiKeyDebounce = Timer(const Duration(milliseconds: 700), () async {
+        final value = _apiKeyController.text.trim();
+        await ref.read(secureStorageServiceProvider).write('gemini_api_key', value);
+        if (mounted) _originalApiKey = value;
+      });
     });
     _loadSettings();
     // Deferred: Riverpod disallows modifying provider state synchronously
@@ -298,59 +306,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     return true;
   }
 
-  Future<void> _saveAllSettings() async {
-    setState(() => _isSaving = true);
+  /// Persists a single Preferences-tab field (or a couple of related ones)
+  /// the moment it changes — no separate Save button for this tab anymore.
+  /// Errors surface as a snackbar; the toggle/dropdown itself already
+  /// reflects the new value optimistically, so there's nothing else to roll
+  /// back on failure (matches how the SMS-detection and App-lock toggles
+  /// elsewhere on this screen already behave).
+  Future<void> _savePreferenceField(Map<String, dynamic> updates) async {
     final user = ref.read(currentUserProvider);
-    if (user == null) {
-      setState(() => _isSaving = false);
-      return;
-    }
-
-    final firestore = ref.read(firestoreServiceProvider);
-
+    if (user == null) return;
     try {
-      final newName = _nameController.text.trim();
-      final success = await _tryUpdateName(newName);
-
-      if (!success) {
-        final userDoc = await firestore.userDoc(user.uid).get();
-        if (userDoc.exists) {
-          _nameController.text =
-              userDoc.data()?['displayName'] as String? ?? '';
-        }
-      }
-
-      // Use set with merge instead of update to be resilient
-      await firestore.userDoc(user.uid).set({
-        'currency': _currency,
-        'language': _language,
-        'monthlyCycleStart': _monthlyCycleStart,
-        'showProjections': _showProjections,
-        'budgetAlerts': _budgetAlerts,
-        'smartAdvisor': _smartAdvisor,
-        'monthlySavingsGoal': _monthlySavingsGoal,
-        'monthlyEarningGoal': _monthlyEarningGoal,
-        'aboutMe': _aboutMeController.text.trim(),
-      }, SetOptions(merge: true));
-
-      final secureStorage = ref.read(secureStorageServiceProvider);
-      await secureStorage.write(
-          'gemini_api_key', _apiKeyController.text.trim());
-
-      if (mounted) {
-        setState(() {
-          _profileFieldsDirty = false;
-          _preferencesFieldsDirty = false;
-          _originalName = _nameController.text;
-          _originalAboutMe = _aboutMeController.text;
-          _originalApiKey = _apiKeyController.text;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Settings saved successfully'),
-              backgroundColor: AppColors.success),
-        );
-      }
+      await ref
+          .read(firestoreServiceProvider)
+          .userDoc(user.uid)
+          .set(updates, SetOptions(merge: true));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -359,16 +328,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
               backgroundColor: AppColors.danger),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
     }
   }
 
   @override
   void dispose() {
-    if (ref.read(unsavedChangesGuardProvider) == _unsavedChangesGuard) {
-      ref.read(unsavedChangesGuardProvider.notifier).state = null;
-    }
+    // Matches Crashlytics' "Cannot use 'ref' after the widget was disposed"
+    // on this exact method: if this screen is torn down as part of a wider
+    // teardown (e.g. sign-out clearing the whole authenticated widget tree),
+    // the ProviderScope above this widget can already be gone by the time
+    // this dispose() runs, so ref.read here can throw. Clearing the guard is
+    // best-effort cleanup only — if the container's already gone, there's
+    // nothing left to clear, so swallowing that specific failure is safe.
+    try {
+      if (ref.read(unsavedChangesGuardProvider) == _unsavedChangesGuard) {
+        ref.read(unsavedChangesGuardProvider.notifier).state = null;
+      }
+    } catch (_) {}
+    _apiKeyDebounce?.cancel();
     _tabController.dispose();
     _nameController.dispose();
     _aboutMeController.dispose();
@@ -404,7 +381,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
     );
     if (action == 'save') {
-      await _saveAllSettings();
+      await _saveProfileUpdate({
+        'displayName': _nameController.text.trim(),
+        'aboutMe': _aboutMeController.text.trim(),
+      });
       return true;
     }
     return action == 'discard';
@@ -416,7 +396,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   Future<bool> _unsavedChangesGuard() async {
-    if (!(_profileFieldsDirty || _preferencesFieldsDirty)) return true;
+    if (!_profileFieldsDirty) return true;
     return _confirmDiscardOrSave();
   }
 
@@ -424,7 +404,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
 
-    final hasUnsavedChanges = _profileFieldsDirty || _preferencesFieldsDirty;
+    final hasUnsavedChanges = _profileFieldsDirty;
 
     return PopScope(
       canPop: !hasUnsavedChanges,
@@ -504,36 +484,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   budgetAlerts: _budgetAlerts,
                   smartAdvisor: _smartAdvisor,
                   apiKeyController: _apiKeyController,
-                  onCurrencyChanged: (v) => setState(() {
-                    _currency = v!;
-                    _preferencesFieldsDirty = true;
-                  }),
+                  onCurrencyChanged: (v) {
+                    setState(() => _currency = v!);
+                    _savePreferenceField({'currency': v});
+                  },
                   onLanguageChanged: (v) {
-                    setState(() {
-                      _language = v!;
-                      _preferencesFieldsDirty = true;
-                    });
+                    setState(() => _language = v!);
+                    _savePreferenceField({'language': v});
                     ref.read(localeProvider.notifier).setLocale(v!);
                   },
-                  onMonthlyCycleStartChanged: (v) => setState(() {
-                    _monthlyCycleStart = v!;
-                    _preferencesFieldsDirty = true;
-                  }),
-                  onShowProjectionsChanged: (v) => setState(() {
-                    _showProjections = v;
-                    _preferencesFieldsDirty = true;
-                  }),
-                  onBudgetAlertsChanged: (v) => setState(() {
-                    _budgetAlerts = v;
-                    _preferencesFieldsDirty = true;
-                  }),
-                  onSmartAdvisorChanged: (v) => setState(() {
-                    _smartAdvisor = v;
-                    _preferencesFieldsDirty = true;
-                  }),
-                  onSave: _saveAllSettings,
-                  isSaving: _isSaving,
-                  hasChanges: _profileFieldsDirty || _preferencesFieldsDirty,
+                  onMonthlyCycleStartChanged: (v) {
+                    setState(() => _monthlyCycleStart = v!);
+                    _savePreferenceField({'monthlyCycleStart': v});
+                  },
+                  onShowProjectionsChanged: (v) {
+                    setState(() => _showProjections = v);
+                    _savePreferenceField({'showProjections': v});
+                  },
+                  onBudgetAlertsChanged: (v) {
+                    setState(() => _budgetAlerts = v);
+                    _savePreferenceField({'budgetAlerts': v});
+                  },
+                  onSmartAdvisorChanged: (v) {
+                    setState(() => _smartAdvisor = v);
+                    _savePreferenceField({'smartAdvisor': v});
+                  },
                 ),
                 const _WorkspaceTab(),
                 const _CategoriesTab(),
@@ -1385,9 +1360,6 @@ class _PreferencesTab extends ConsumerWidget {
   final ValueChanged<bool> onShowProjectionsChanged;
   final ValueChanged<bool> onBudgetAlertsChanged;
   final ValueChanged<bool> onSmartAdvisorChanged;
-  final VoidCallback onSave;
-  final bool isSaving;
-  final bool hasChanges;
 
   const _PreferencesTab({
     required this.currency,
@@ -1403,9 +1375,6 @@ class _PreferencesTab extends ConsumerWidget {
     required this.onShowProjectionsChanged,
     required this.onBudgetAlertsChanged,
     required this.onSmartAdvisorChanged,
-    required this.onSave,
-    required this.isSaving,
-    required this.hasChanges,
   });
 
   @override
@@ -1564,6 +1533,8 @@ class _PreferencesTab extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                   ),
                   const SizedBox(height: 12),
+                  const _SmsDetectionSetting(),
+                  const SizedBox(height: 12),
                   SwitchListTile(
                     title: const Text('Smart Budget Alerts',
                         style: TextStyle(
@@ -1605,31 +1576,7 @@ class _PreferencesTab extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   const _AppLockSetting(),
-                  const SizedBox(height: 40),
-                  AnimatedOpacity(
-                    opacity: hasChanges ? 1.0 : 0.5,
-                    duration: const Duration(milliseconds: 200),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: (isSaving || !hasChanges) ? null : onSave,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryColor,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                        ),
-                        child: isSaving
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                    color: Colors.white, strokeWidth: 2))
-                            : const Text('Save Preferences',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
@@ -1791,6 +1738,305 @@ class _AppLockSettingState extends ConsumerState<_AppLockSetting> {
               child: const Text('Change PIN', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryColor)),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Small "BETA" pill shown next to the SMS detection toggle. SMS capture
+/// can't be made fully reliable — wording varies by bank and Android kills
+/// background listeners — so this sets expectations up front rather than
+/// letting a missed message read as a broken feature.
+class _BetaChip extends StatelessWidget {
+  const _BetaChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: const Text(
+        'BETA',
+        style: TextStyle(
+          color: AppColors.warning,
+          fontSize: 9,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.5,
+        ),
+      ),
+    );
+  }
+}
+
+/// self-contained SMS detection setting — reads/writes locally (SharedPreferences)
+/// and takes effect immediately, following the same pattern as _AppLockSetting.
+class _SmsDetectionSetting extends ConsumerStatefulWidget {
+  const _SmsDetectionSetting();
+
+  @override
+  ConsumerState<_SmsDetectionSetting> createState() => _SmsDetectionSettingState();
+}
+
+class _SmsDetectionSettingState extends ConsumerState<_SmsDetectionSetting> {
+  bool _enabled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _enabled = prefs.getBool('sms_detection_enabled') ?? false;
+      });
+    }
+  }
+
+  Future<void> _onToggle(bool value) async {
+    if (value) {
+      final service = ref.read(smsDetectionServiceProvider);
+      final granted = await service.requestSmsPermission();
+      if (!granted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('SMS permission is required for detection')),
+          );
+        }
+        return;
+      }
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('sms_detection_enabled', value);
+
+    final service = ref.read(smsDetectionServiceProvider);
+    await service.enableDetection(value);
+
+    if (mounted) {
+      setState(() => _enabled = value);
+      ref.read(smsDetectionEnabledProvider.notifier).state = value;
+    }
+
+    if (value && mounted) {
+      final result = await service.scanInbox(limit: 50);
+      if (result.matchedCount > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Found ${result.matchedCount} transaction(s) from SMS')),
+        );
+      }
+    }
+
+    if (value && mounted) {
+      final alreadyExempt = await service.isBatteryOptimizationExempt();
+      if (!alreadyExempt && mounted) {
+        final allow = await showBatteryOptimizationExplainer(context);
+        if (allow) {
+          await service.requestBatteryOptimizationExemption();
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          title: Row(
+            children: const [
+              Flexible(
+                child: Text('SMS Expense Detection',
+                    style: TextStyle(
+                        color: AppColors.textMain,
+                        fontWeight: FontWeight.w600)),
+              ),
+              SizedBox(width: 8),
+              _BetaChip(),
+            ],
+          ),
+          // Says plainly that detection is imperfect. Banks word their alerts
+          // in endlessly many ways and Android throttles background wake-ups,
+          // so some messages will be missed — better to set that expectation
+          // here than to have it read as a bug.
+          subtitle: const Text(
+              'Auto-detect expenses from SMS and banking notifications. '
+              'Still improving — some messages may need review.',
+              style: TextStyle(fontSize: 11)),
+          value: _enabled,
+          onChanged: _onToggle,
+          activeColor: AppColors.primaryColor,
+          contentPadding: EdgeInsets.zero,
+        ),
+        if (_enabled)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 2),
+            child: TextButton.icon(
+              onPressed: () => context.push('/sms-detections'),
+              icon: const Icon(Icons.history, size: 14, color: AppColors.primaryColor),
+              label: const Text('View detection history',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryColor)),
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 0),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        if (_enabled) const _SmsAutoAddWorkspaceSetting(),
+      ],
+    );
+  }
+}
+
+/// Lets the user pick which workspace(s) an auto-detected SMS transaction is
+/// posted to. Defaults to the personal workspace only — critical, because
+/// the app can have shared workspaces (family, roommates, etc.) and a
+/// personal purchase silently landing in one of those would be visible to
+/// every other member. Only shown once the user actually has more than one
+/// workspace to choose from.
+class _SmsAutoAddWorkspaceSetting extends ConsumerWidget {
+  const _SmsAutoAddWorkspaceSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    final workspaces = ref.watch(workspaceProvider).workspaces;
+    if (user == null || workspaces.length < 2) return const SizedBox.shrink();
+
+    final selected = ref.watch(smsAutoAddWorkspaceIdsProvider);
+    final effectiveSelected = selected.isEmpty ? [user.uid] : selected;
+
+    String summary;
+    if (effectiveSelected.length == 1) {
+      final ws = workspaces.where((w) => w.id == effectiveSelected.first);
+      summary = ws.isNotEmpty ? ws.first.name : 'Personal Workspace';
+    } else {
+      summary = '${effectiveSelected.length} workspaces';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: InkWell(
+        onTap: () => _openPicker(context, ref, user.uid, workspaces, effectiveSelected),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              const Icon(Icons.workspaces_outline, size: 14, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+              const Text('Add detected transactions to',
+                  style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              const Spacer(),
+              Flexible(
+                child: Text(summary,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryColor)),
+              ),
+              const SizedBox(width: 2),
+              const Icon(Icons.chevron_right, size: 16, color: AppColors.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPicker(BuildContext context, WidgetRef ref, String userId,
+      List<Workspace> workspaces, List<String> currentSelection) async {
+    final picked = await showDialog<List<String>>(
+      context: context,
+      builder: (context) => _SmsWorkspacePickerDialog(
+        userId: userId,
+        workspaces: workspaces,
+        initialSelection: currentSelection,
+      ),
+    );
+    if (picked == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('sms_auto_add_workspace_ids', picked);
+    ref.read(smsAutoAddWorkspaceIdsProvider.notifier).state = picked;
+  }
+}
+
+class _SmsWorkspacePickerDialog extends StatefulWidget {
+  final String userId;
+  final List<Workspace> workspaces;
+  final List<String> initialSelection;
+
+  const _SmsWorkspacePickerDialog({
+    required this.userId,
+    required this.workspaces,
+    required this.initialSelection,
+  });
+
+  @override
+  State<_SmsWorkspacePickerDialog> createState() => _SmsWorkspacePickerDialogState();
+}
+
+class _SmsWorkspacePickerDialogState extends State<_SmsWorkspacePickerDialog> {
+  late Set<String> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialSelection.toSet();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add detected transactions to'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Pick one or more workspaces. Each detected SMS transaction is added to every workspace selected here.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+            ),
+            ...widget.workspaces.map((ws) => CheckboxListTile(
+                  value: _selected.contains(ws.id),
+                  title: Text(ws.name, style: const TextStyle(fontSize: 14)),
+                  subtitle: ws.id == widget.userId ? const Text('Personal', style: TextStyle(fontSize: 11)) : null,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                  onChanged: (checked) {
+                    setState(() {
+                      if (checked == true) {
+                        _selected.add(ws.id!);
+                      } else {
+                        _selected.remove(ws.id);
+                      }
+                    });
+                  },
+                )),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _selected.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_selected.toList()),
+          child: const Text('Save'),
+        ),
       ],
     );
   }

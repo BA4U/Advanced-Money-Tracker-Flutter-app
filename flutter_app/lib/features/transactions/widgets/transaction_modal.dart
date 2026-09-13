@@ -20,6 +20,8 @@ import '../models/transaction.dart';
 import '../models/category_type.dart';
 import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../core/utils/currency_icon.dart';
+import '../../../core/widgets/option_picker_sheet.dart';
 
 class TransactionModal extends ConsumerStatefulWidget {
   final Transaction? transaction;
@@ -132,13 +134,6 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         ref.read(budgetAlertServiceProvider).checkTransactionBudget(
               userId: user.uid,
               txData: txn.toMap(),
-              showNotification: (title, body) {
-                ref.read(localNotificationServiceProvider).showNotification(
-                      id: DateTime.now().millisecondsSinceEpoch.hashCode,
-                      title: title,
-                      body: body,
-                    );
-              },
             );
 
         await firestore.recordLog(
@@ -165,19 +160,34 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
           await updateFuture;
         }
 
-        await firestore.recordLog(
-          workspaceId: workspaceId,
-          userId: user.uid,
-          userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
-          action: 'updated',
-          entityType: 'transaction',
-          entityName: _category,
-          details: {
-            'amount': txn.amount,
-            'type': _type,
-            'note': _noteController.text
-          },
-        );
+        // Per-field before/after diff (only fields that actually changed)
+        // so a workspace member reviewing history can see exactly what was
+        // edited, not just the transaction's new state.
+        final old = widget.transaction!;
+        final changes = <String, dynamic>{};
+        void diff(String field, Object? before, Object? after) {
+          if (before != after) {
+            changes[field] = {'before': before, 'after': after};
+          }
+        }
+
+        diff('amount', old.amount, txn.amount);
+        diff('category', old.category, txn.category);
+        diff('type', old.type, txn.type);
+        diff('note', old.note, txn.note);
+        diff('date', old.date, txn.date);
+
+        if (changes.isNotEmpty) {
+          await firestore.recordLog(
+            workspaceId: workspaceId,
+            userId: user.uid,
+            userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+            action: 'updated',
+            entityType: 'transaction',
+            entityName: _category,
+            details: changes,
+          );
+        }
       }
 
       if (mounted && !isOffline) {
@@ -304,7 +314,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 16),
                     TextFormField(
                       controller: _amountController,
                       keyboardType:
@@ -316,19 +326,20 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                       maxLength: 12,
                       autofocus: widget.transaction == null,
                       style: const TextStyle(
-                          fontSize: 32,
+                          fontSize: 18,
                           fontWeight: FontWeight.w900,
                           color: AppColors.textMain,
                           letterSpacing: -1),
                       decoration: InputDecoration(
+                        labelText: 'Amount',
                         hintText: '0.00',
                         counterText: "",
                         isDense: true,
-                        prefixIcon: Icon(PhosphorIcons.currencyInr(),
-                            color: AppColors.primaryColor, size: 28),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
+                        prefixIcon: ref.watch(userCurrencyProvider).when(
+                          data: (c) => Icon(currencyIcon(c), color: AppColors.primaryColor),
+                          loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                          error: (_, __) => Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                        ),
                       ),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'Required';
@@ -355,39 +366,46 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                           _category = catNames.first;
                         }
 
-                        return DropdownButtonFormField<String>(
-                          value: _category,
-                          isExpanded: true,
-                          items: catNames
-                              .map((c) => DropdownMenuItem(
-                                  value: c,
-                                  child: Text(
-                                    c,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  )))
-                              .toList(),
-                          onChanged: (v) {
-                            setState(() {
-                              _category = v!;
-                              final catList =
-                                  ref.read(categoryTypesProvider).valueOrNull ??
-                                      [];
-                              final matched = catList
-                                  .where((c) => c.name == _category)
-                                  .firstOrNull;
-                              _categoryId = matched?.id;
-                            });
+                        return InkWell(
+                          onTap: () async {
+                            final picked = await showOptionPickerSheet<String>(
+                              context: context,
+                              title: 'Category',
+                              options: catNames,
+                              selected: _category,
+                              labelBuilder: (c) => c,
+                            );
+                            if (picked != null) {
+                              setState(() {
+                                _category = picked;
+                                final catList =
+                                    ref.read(categoryTypesProvider).valueOrNull ??
+                                        [];
+                                final matched = catList
+                                    .where((c) => c.name == _category)
+                                    .firstOrNull;
+                                _categoryId = matched?.id;
+                              });
+                            }
                           },
-                          decoration: InputDecoration(
-                            labelText: 'Category',
-                            labelStyle:
-                                const TextStyle(fontWeight: FontWeight.bold),
-                            isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.tag(),
-                                color: AppColors.primaryColor),
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'Category',
+                              labelStyle:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                              isDense: true,
+                              prefixIcon: Icon(PhosphorIcons.tag(),
+                                  color: AppColors.primaryColor),
+                              suffixIcon: Icon(PhosphorIcons.caretDown(),
+                                  size: 16, color: AppColors.textMuted),
+                            ),
+                            child: Text(
+                              _category,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         );
                       },
@@ -399,12 +417,22 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                       controller: _noteController,
                       maxLength: 100,
                       decoration: InputDecoration(
-                        labelText: 'Note (Optional)',
+                        labelText: 'Note',
                         labelStyle:
                             const TextStyle(fontWeight: FontWeight.bold),
+                        hintText: 'e.g. Food, Petrol, Rent',
+                        counterText: "",
                         isDense: true,
                         prefixIcon: Icon(PhosphorIcons.note(),
                             color: AppColors.primaryColor),
+                        suffix: ValueListenableBuilder(
+                          valueListenable: _noteController,
+                          builder: (context, value, _) => Text(
+                            '${value.text.length}/100',
+                            style: const TextStyle(
+                                fontSize: 10.5, color: AppColors.textMuted),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),

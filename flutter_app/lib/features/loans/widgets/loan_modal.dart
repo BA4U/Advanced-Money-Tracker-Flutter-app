@@ -15,6 +15,7 @@ import '../../transactions/providers/category_provider.dart';
 import '../models/loan.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/widgets/option_picker_sheet.dart';
 
 class LoanModal extends ConsumerStatefulWidget {
   final Loan? loan;
@@ -338,29 +339,49 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                   Row(
                     children: [
                       Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: _category,
-                          isExpanded: true,
-                          items: loanCategories.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
-                          onChanged: (v) => setState(() => _category = v!),
-                          decoration: InputDecoration(
-                            labelText: 'Category',
-                            isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                        child: InkWell(
+                          onTap: () async {
+                            final picked = await showOptionPickerSheet<String>(
+                              context: context,
+                              title: 'Category',
+                              options: loanCategories,
+                              selected: _category,
+                              labelBuilder: (c) => c,
+                            );
+                            if (picked != null) setState(() => _category = picked);
+                          },
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'Category',
+                              isDense: true,
+                              prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                              suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                            ),
+                            child: Text(_category, overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: _nextPaymentDay,
-                          isExpanded: true,
-                          items: List.generate(28, (index) => index + 1).map((d) => DropdownMenuItem(value: d, child: Text('Day $d', overflow: TextOverflow.ellipsis))).toList(),
-                          onChanged: (v) => setState(() => _nextPaymentDay = v!),
-                          decoration: InputDecoration(
-                            labelText: 'Payment Day',
-                            isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                        child: InkWell(
+                          onTap: () async {
+                            final picked = await showOptionPickerSheet<int>(
+                              context: context,
+                              title: 'Payment Day',
+                              options: List.generate(28, (index) => index + 1),
+                              selected: _nextPaymentDay,
+                              labelBuilder: (d) => 'Day $d',
+                            );
+                            if (picked != null) setState(() => _nextPaymentDay = picked);
+                          },
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'Payment Day',
+                              isDense: true,
+                              prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                              suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                            ),
+                            child: Text('Day $_nextPaymentDay', overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -13,6 +14,7 @@ import 'core/services/cache_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/offline_sync_service.dart';
 import 'core/services/app_lock_service.dart';
+import 'features/sms_detection/services/sms_detection_repository.dart';
 import 'core/widgets/splash_screen.dart';
 import 'core/widgets/lock_screen.dart';
 
@@ -28,6 +30,21 @@ import 'core/platform/mobile_initializer.dart'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Android 15 (targetSdk 35+) draws every app edge-to-edge whether it opts
+  // in or not. Flutter already does this on recent versions, but declaring
+  // it explicitly makes the behaviour identical below API 35 too, rather
+  // than the app looking subtly different across versions. Transparent bars
+  // go with it so the system doesn't paint its own scrim over our
+  // background, and contrast enforcement is off for the same reason.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarContrastEnforced: false,
+    systemStatusBarContrastEnforced: false,
+  ));
+
   // Initialize SharedPreferences early
   final prefs = await SharedPreferences.getInstance();
 
@@ -35,6 +52,7 @@ void main() async {
   try {
     await CacheService.init();
     await OfflineSyncService.ensureBox();
+    await SmsDetectionRepository.ensureBox();
   } catch (e) {
     debugPrint('Cache init error: $e');
   }
@@ -51,7 +69,22 @@ void main() async {
   // Global crash handlers — set up ASAP
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+
+    // A RenderFlex overflow is a layout defect, not a crash: the app keeps
+    // running and the user sees a few clipped pixels. Reporting it through
+    // recordFlutterFatalError counted every occurrence against the
+    // crash-free-users metric in Play Console — 54 "crashes" from a 6px
+    // overflow — which both misstates stability and buries real crashes
+    // under noise. Still reported, so it can't be silently ignored; just
+    // not as fatal.
+    final isLayoutOverflow =
+        details.exceptionAsString().contains('overflowed');
+
+    if (isLayoutOverflow) {
+      FirebaseCrashlytics.instance.recordFlutterError(details, fatal: false);
+    } else {
+      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+    }
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {

@@ -93,11 +93,26 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   int _displayedPages = 1;
   static const int _pageSize = 20;
   final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
   String _searchQuery = '';
+  bool _searchExpanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocusNode.addListener(() {
+      if (!_searchFocusNode.hasFocus && _searchQuery.isEmpty) {
+        setState(() => _searchExpanded = false);
+      } else {
+        setState(() {});
+      }
+    });
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -349,28 +364,67 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Widget _buildSearchField() {
-    return Container(
-      width: 130,
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+    final isFocused = _searchFocusNode.hasFocus;
+    // Only expand into the input pill once the user actually wants to
+    // search — otherwise a plain icon button, no placeholder text or box
+    // taking up space among the filter chips. Driven by explicit state
+    // (not just focus) because the TextField/FocusNode aren't even in the
+    // tree while collapsed — requestFocus() on an unmounted node is a
+    // silent no-op, so tapping the icon has to flip this flag itself.
+    final expanded = _searchExpanded || _searchQuery.isNotEmpty;
+
+    if (!expanded) {
+      return Material(
+        color: AppColors.bgDeep,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => setState(() => _searchExpanded = true),
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.border.withOpacity(0.3)),
+            ),
+            child: Icon(PhosphorIcons.magnifyingGlass(),
+                size: 16, color: AppColors.textMuted),
+          ),
+        ),
+      );
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      width: 160,
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+        color: AppColors.bgDeep,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(
+          color: isFocused
+              ? AppColors.primaryColor
+              : AppColors.border.withOpacity(0.3),
+          width: isFocused ? 1.5 : 1,
+        ),
       ),
       child: Row(
         children: [
-          Icon(PhosphorIcons.magnifyingGlass(), size: 13, color: AppColors.textMuted),
-          const SizedBox(width: 6),
+          Icon(PhosphorIcons.magnifyingGlass(),
+              size: 16,
+              color: isFocused ? AppColors.primaryColor : AppColors.textMuted),
+          const SizedBox(width: 8),
           Expanded(
             child: TextField(
               controller: _searchController,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMain),
-              decoration: InputDecoration(
+              focusNode: _searchFocusNode,
+              autofocus: true,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMain),
+              decoration: const InputDecoration(
                 isDense: true,
                 isCollapsed: true,
-                hintText: 'Search',
-                hintStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textMuted),
                 border: InputBorder.none,
               ),
               onChanged: (v) => setState(() {
@@ -379,14 +433,18 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               }),
             ),
           ),
-          if (_searchQuery.isNotEmpty)
-            InkWell(
-              onTap: () => setState(() {
-                _searchController.clear();
-                _searchQuery = '';
-              }),
-              child: Icon(PhosphorIcons.x(), size: 12, color: AppColors.textMuted),
+          InkWell(
+            onTap: () => setState(() {
+              _searchController.clear();
+              _searchQuery = '';
+              _searchFocusNode.unfocus();
+            }),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(PhosphorIcons.x(), size: 14, color: AppColors.textMuted),
             ),
+          ),
         ],
       ),
     );

@@ -89,6 +89,15 @@ Future<void> _confirmLeaveWorkspace(
   }
 }
 
+void showWorkspaceMenu(BuildContext context) {
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (context) => const WorkspaceMenu(),
+  );
+}
+
 class WorkspaceSwitcher extends ConsumerWidget {
   const WorkspaceSwitcher({super.key});
 
@@ -113,7 +122,7 @@ class WorkspaceSwitcher extends ConsumerWidget {
     final activeWorkspace = state.activeWorkspace;
     if (activeWorkspace == null) {
       return InkWell(
-        onTap: () => _showWorkspaceMenu(context, ref),
+        onTap: () => showWorkspaceMenu(context),
         borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -157,7 +166,7 @@ class WorkspaceSwitcher extends ConsumerWidget {
     final ownerMember = activeWorkspace.members[activeWorkspace.ownerId];
 
     return InkWell(
-      onTap: () => _showWorkspaceMenu(context, ref),
+      onTap: () => showWorkspaceMenu(context),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -225,14 +234,6 @@ class WorkspaceSwitcher extends ConsumerWidget {
     );
   }
 
-  void _showWorkspaceMenu(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (context) => const WorkspaceMenu(),
-    );
-  }
 }
 
 class _InviteMemberAction extends ConsumerWidget {
@@ -397,36 +398,9 @@ class WorkspaceMenu extends ConsumerWidget {
                             fontSize: 15)),
                     subtitle: Row(
                       children: [
-                        // Member avatars stack
-                        SizedBox(
-                          height: 22,
-                          width: (ws.members.length * 16).clamp(0, 64).toDouble(),
-                          child: Stack(
-                            children: ws.members.entries.take(4).toList().asMap().entries.map((entry) {
-                              final idx = entry.key;
-                              final member = entry.value.value;
-                              return Positioned(
-                                left: idx * 14.0,
-                                child: MemberAvatar(
-                                  userId: member.userId,
-                                  fallbackPhotoURL: member.photoURL,
-                                  displayName: member.displayName,
-                                  email: member.email,
-                                  radius: 11,
-                                  borderColor: AppColors.surface,
-                                  borderWidth: 1.5,
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                        if (ws.members.length > 4)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: Text('+${ws.members.length - 4}',
-                                style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.w600)),
-                          ),
-                        const SizedBox(width: 8),
+                        // Role badge first, per product request — reads
+                        // left-to-right as "who am I here" before "who else
+                        // is here".
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 6, vertical: 2),
@@ -448,6 +422,48 @@ class WorkspaceMenu extends ConsumerWidget {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        // Member avatars, spaced apart (not overlapping/
+                        // stacked) so each photo is fully visible. Capped at
+                        // 3 since spaced avatars take more horizontal room
+                        // than a stack — the rest collapse into a "+N" chip.
+                        Builder(builder: (context) {
+                          const avatarRadius = 9.0;
+                          const avatarBorderWidth = 1.0;
+                          const avatarGap = 4.0;
+                          const maxShown = 3;
+                          final shown = ws.members.entries.take(maxShown);
+                          final overflow = ws.members.length - shown.length;
+
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final entry in shown) ...[
+                                MemberAvatar(
+                                  userId: entry.value.userId,
+                                  fallbackPhotoURL: entry.value.photoURL,
+                                  displayName: entry.value.displayName,
+                                  email: entry.value.email,
+                                  radius: avatarRadius,
+                                  borderColor: AppColors.surface,
+                                  borderWidth: avatarBorderWidth,
+                                ),
+                                if (entry.key != shown.last.key)
+                                  const SizedBox(width: avatarGap),
+                              ],
+                              if (overflow > 0)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.only(left: avatarGap),
+                                  child: Text('+$overflow',
+                                      style: const TextStyle(
+                                          fontSize: 9,
+                                          color: AppColors.textMuted,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                            ],
+                          );
+                        }),
                       ],
                     ),
                     trailing: isOwner

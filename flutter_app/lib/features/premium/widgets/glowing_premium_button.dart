@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
 import '../providers/premium_provider.dart';
 import '../open_paywall.dart';
@@ -40,7 +41,12 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
   Widget build(BuildContext context) {
     final isPremium = ref.watch(isPremiumProvider);
     final isPro = ref.watch(isProProvider);
-    
+    final tier = ref.watch(userSubscriptionProvider);
+    final expiresAt = ref.watch(subscriptionExpiryProvider);
+    final expiryText = (expiresAt != null)
+        ? 'Ends on ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(expiresAt))}'
+        : null;
+
     // Determine colors and labels based on tier
     List<Color> gradientColors;
     String title;
@@ -49,13 +55,13 @@ class _GlowingPremiumButtonState extends ConsumerState<GlowingPremiumButton> wit
 
     if (isPro) {
       gradientColors = [const Color(0xFFF472B6), const Color(0xFFDB2777)]; // Pink/Magenta for Pro
-      title = 'Pro Member';
-      subtitle = 'Elite AI Features Active';
+      title = '${tier?.name ?? 'Pro Max'} Member';
+      subtitle = expiryText ?? 'Elite AI Features Active';
       icon = PhosphorIcons.sketchLogo(PhosphorIconsStyle.fill);
     } else if (isPremium) {
       gradientColors = [const Color(0xFF818CF8), const Color(0xFF6366F1)]; // Indigo for Premium
-      title = 'Premium Member';
-      subtitle = 'AI Coach Unlocked';
+      title = '${tier?.name ?? 'Savvy'} Member';
+      subtitle = expiryText ?? 'AI Coach Unlocked';
       icon = PhosphorIcons.crown(PhosphorIconsStyle.fill);
     } else {
       gradientColors = [AppColors.goldenYellow, const Color(0xFFD4AF37)]; // Gold for Free

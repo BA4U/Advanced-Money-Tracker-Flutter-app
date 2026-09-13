@@ -1375,7 +1375,7 @@ abstract class AppLocalizations {
   /// No description provided for @spendingAnalysis.
   ///
   /// In en, this message translates to:
-  /// **'Spending Analysis'**
+  /// **'Analysis'**
   String get spendingAnalysis;
 
   /// No description provided for @week.
