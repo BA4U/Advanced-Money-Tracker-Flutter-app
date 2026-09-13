@@ -34,6 +34,18 @@ class SuggestionService {
     return templates['free'] ?? "If you miss saving this month, your monthly requirement will increase. See what AI suggests for you.";
   }
 
+  String getOverdueGoalSuggestion({
+    required String tier,
+    required double remaining,
+    required String goalName,
+  }) {
+    final isPremium = tier == 'premium' || tier == 'pro';
+    if (isPremium) {
+      return "AI Suggests: '$goalName' passed its target date with ${Formatters.compactCurrency(remaining)} still to go. Tap for a new realistic timeline and catch-up plan.";
+    }
+    return "This goal's target date has passed with ${Formatters.compactCurrency(remaining)} still to go. Update the deadline or add funds to get back on track.";
+  }
+
   String getLoanSuggestion({
     required Map<String, dynamic> config,
     required String tier,

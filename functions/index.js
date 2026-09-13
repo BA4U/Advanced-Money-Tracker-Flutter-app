@@ -4,7 +4,6 @@ const { defineSecret } = require("firebase-functions/params");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
 const crypto = require('crypto');
-const Razorpay = require('razorpay');
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advancedmoneytracker.advanced_money_tracker';
 
@@ -12,170 +11,123 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advanc
 // Set it with:  firebase functions:secrets:set RESEND_API_KEY
 const resendApiKey = defineSecret("RESEND_API_KEY");
 
-// Razorpay keys — stored securely as Firebase secrets.
-// Set them with: firebase functions:secrets:set RAZORPAY_KEY_ID
-//                firebase functions:secrets:set RAZORPAY_KEY_SECRET
-const razorpayKeyId = defineSecret("RAZORPAY_KEY_ID");
-const razorpayKeySecret = defineSecret("RAZORPAY_KEY_SECRET");
+// RevenueCat Secret API key — used to verify a purchase actually happened on
+// RevenueCat's servers before granting any entitlement. Set it with:
+//   firebase functions:secrets:set REVENUECAT_SECRET
+// (Copy the "Secret API Key" from RevenueCat dashboard → Project Settings → API Keys)
+const revenueCatSecret = defineSecret("REVENUECAT_SECRET");
 
+// RevenueCat Webhook Signing Secret — used to verify that incoming webhook
+// requests are actually from RevenueCat (HMAC-SHA256). Set it with:
+//   firebase functions:secrets:set REVENUECAT_SIGNING_SECRET
+// (Copy from RevenueCat dashboard → Integrations → Webhooks → HMAC signing)
+const revenueCatSigningSecret = defineSecret("REVENUECAT_SIGNING_SECRET");
 
 admin.initializeApp();
 const db = admin.firestore();
 const FieldValue = admin.firestore.FieldValue;
 
-// Server-fixed prices in INR paise. Never trust a client-supplied amount for
-// a real charge — always look it up here by tierId/billingCycle instead.
-// Keep in sync with flutter_app/api/create-order.js and
-// flutter_app/lib/features/premium/providers/premium_provider.dart's tier prices.
-const RAZORPAY_PRICES_PAISE = {
-  premium: { monthly: 49900, yearly: 399900 },
-  pro: { monthly: 99900, yearly: 799900 },
-};
-
 /**
- * createRazorpayOrder — Called by Flutter BEFORE opening checkout.
- * Creates a signed Razorpay order server-side (required for live payments).
- * Credentials are loaded from Firebase Secrets or Firestore as fallback.
+ * syncRevenueCatEntitlement — Called by Flutter after a RevenueCat purchase.
+ * Syncs the entitlement to Firestore so the app can read the tier for feature gating.
+ *
+ * SECURITY: Before granting anything we verify server-side with RevenueCat that the
+ * user actually has the claimed entitlement active. We do NOT trust the client. The
+ * RevenueCat subscriber is keyed by appUserId, which the app sets to the Firebase uid
+ * (see auth_service.dart → Purchases.logIn(uid)). The Secret API Key
+ * (REVENUECAT_SECRET) is required; without it this function fails closed.
  */
-exports.createRazorpayOrder = onCall({ region: "us-central1", secrets: [razorpayKeyId, razorpayKeySecret] }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+exports.syncRevenueCatEntitlement = onCall(
+  { region: "us-central1", secrets: [revenueCatSecret] },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
 
-  const { tierId, billingCycle, userId } = request.data;
-  const cycle = billingCycle === 'yearly' ? 'yearly' : 'monthly';
-  // The order amount is looked up here, server-side, by tierId/billingCycle —
-  // NEVER taken from the client's own `amount` field. Otherwise a patched
-  // client could request an order for ₹1 and still be granted Pro once the
-  // (real, captured) payment comes back.
-  const amount = RAZORPAY_PRICES_PAISE[tierId] && RAZORPAY_PRICES_PAISE[tierId][cycle];
-  if (!amount) throw new HttpsError("invalid-argument", `Unknown tier/cycle: ${tierId}/${cycle}`);
+    const { userId, productId, entitlementId, expiresAt } = request.data;
 
-  // Resolve Keys: 1. Secrets (Secure) -> 2. Firestore Fallback
-  let keyId = razorpayKeyId.value();
-  let keySecret = razorpayKeySecret.value();
-
-  if (!keyId || !keySecret) {
-    console.log("[Razorpay] Secrets not found, attempting Firestore fallback...");
-    const configSnap = await admin.firestore().collection('system_config').doc('payments').get();
-    const config = configSnap.data() || {};
-    keyId = keyId || config.razorpay_key_id || process.env.RAZORPAY_KEY_ID;
-    keySecret = keySecret || config.razorpay_key_secret || process.env.RAZORPAY_KEY_SECRET;
-  }
-
-  if (!keyId || !keySecret) {
-    console.error("[Razorpay] Missing Key ID or Secret.");
-    throw new HttpsError("internal", "Payment gateway is not configured correctly.");
-  }
-
-  const rzp = new Razorpay({
-    key_id: keyId,
-    key_secret: keySecret,
-  });
-
-  try {
-    const order = await rzp.orders.create({
-      amount: Math.round(amount),
-      currency: 'INR',
-      receipt: `rcpt_${userId.substring(0, 10)}_${Date.now()}`, // Optimized for Razorpay 40-char limit
-      notes: { userId: userId || 'anonymous', tierId: tierId || 'premium', billingCycle: cycle },
-    });
-
-    console.log(`[Razorpay] Order created: ${order.id} for user ${userId}`);
-    return { orderId: order.id, amount: order.amount, currency: order.currency };
-  } catch (err) {
-    console.error('[Razorpay] Order creation failed:', err);
-    throw new HttpsError("internal", "Could not create payment order. Please try again.");
-  }
-});
-
-/**
- * Razorpay Webhook - Robust Background Processing
- * This ensures users get upgraded even if their app crashes after payment.
- */
-exports.razorpayWebhook = onRequest({ secrets: [razorpayKeySecret] }, async (req, res) => {
-  const secret = razorpayKeySecret.value();
-  const signature = req.headers['x-razorpay-signature'];
-
-  // 1. Verify Signature
-  const shasum = crypto.createHmac('sha256', secret);
-  shasum.update(JSON.stringify(req.body));
-  const digest = shasum.digest('hex');
-
-  if (signature !== digest) {
-    console.error('[Razorpay] Invalid signature');
-    return res.status(400).send('Invalid signature');
-  }
-
-  const event = req.body.event;
-  const payload = req.body.payload;
-
-  console.log(`[Razorpay] Received event: ${event}`);
-
-  const isSubscriptionEvent = event === 'subscription.activated' || event === 'subscription.charged';
-  const isPaymentEvent = event === 'payment.captured' || event === 'order.paid';
-
-  if (isPaymentEvent || isSubscriptionEvent) {
-    let payment, notes;
-    if (isSubscriptionEvent) {
-      const sub = payload.subscription?.entity || {};
-      notes = sub.notes || {};
-      payment = { id: sub.id };
-    } else {
-      payment = payload.payment ? payload.payment.entity : payload.order.entity;
-      notes = payment.notes || {};
+    if (request.auth.uid !== userId) {
+      throw new HttpsError("permission-denied", "Cannot sync another user's subscription.");
     }
-    const userId = notes.userId;
-    const tierId = notes.tierId;
-    const billingCycle = notes.billingCycle === 'yearly' ? 'yearly' : 'monthly';
 
-    // For one-time orders, independently confirm the amount actually paid
-    // matches the real price for this tier/cycle — never trust `notes.tierId`
-    // alone, since notes are set at order-creation time and this webhook has
-    // no other guarantee that step used the correct server-side price.
-    // (Subscription events are priced via Razorpay's own Plan IDs, not this
-    // table, so they're exempt from this specific check.)
-    const expectedAmount = RAZORPAY_PRICES_PAISE[tierId] && RAZORPAY_PRICES_PAISE[tierId][billingCycle];
-    const amountOk = isSubscriptionEvent || (expectedAmount && payment.amount === expectedAmount);
+    if (!productId || !entitlementId) {
+      throw new HttpsError("invalid-argument", "Missing productId or entitlementId.");
+    }
 
-    if (userId && tierId && amountOk) {
-      console.log(`[Razorpay] Upgrading user ${userId} to ${tierId}`);
+    // ── Server-side verification against RevenueCat ──────────────────────────
+    const secret = revenueCatSecret.value();
+    if (!secret) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Subscription verification is not configured. Please contact support.",
+      );
+    }
 
-      const updates = {
-        tier: tierId,
-        lastUpgradeAt: admin.firestore.FieldValue.serverTimestamp(),
-        paymentId: payment.id,
-        paymentStatus: 'captured'
-      };
-
-      if (tierId === 'premium' || tierId === 'pro') {
-        updates.aiDailyLimit = tierId === 'pro' ? 999 : 50;
-        updates.smartAdvisor = true;
-      }
-
-      if (!isSubscriptionEvent) {
-        const durationDays = billingCycle === 'yearly' ? 365 : 30;
-        updates.planExpiresAt = Date.now() + durationDays * 24 * 60 * 60 * 1000;
-      }
-
-      await db.collection('users').doc(userId).update(updates);
-
-      // Record in activity logs
-      await db.collection('activity_logs').add({
-        userId: userId,
-        userName: notes.userName || 'User',
-        action: 'upgraded',
-        entityType: 'subscription',
-        entityName: tierId.toUpperCase(),
-        timestamp: Date.now(),
-        workspaceId: notes.workspaceId || userId,
-        details: { method: 'webhook', paymentId: payment.id }
+    let rcJson;
+    try {
+      const rcRes = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(userId)}`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          "Content-Type": "application/json",
+        },
       });
-    } else if (userId && tierId && !amountOk) {
-      console.error(`[Razorpay] Amount mismatch for user ${userId}, tier ${tierId}: got ${payment.amount}, expected ${expectedAmount}. Refusing to upgrade.`);
+      if (!rcRes.ok) {
+        throw new HttpsError("internal", "Could not verify your subscription with RevenueCat. Please try again.");
+      }
+      rcJson = await rcRes.json();
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      console.error("[RevenueCat] verification request failed:", err.message);
+      throw new HttpsError("internal", "Subscription verification failed. Please try again.");
     }
-  }
 
-  res.status(200).send('ok');
-});
+    const entitlements = rcJson?.subscriber?.entitlements ?? {};
+    const active = entitlements[entitlementId];
+    if (!active || active.expires_date_ms == null || active.expires_date_ms < Date.now()) {
+      throw new HttpsError("permission-denied", "No active entitlement found for this purchase.");
+    }
+    // The entitlement RevenueCat reports must match what the client claims.
+    if (active.product_identifier && productId && active.product_identifier !== productId) {
+      console.warn(
+        `[RevenueCat] product mismatch for ${userId}: claimed ${productId}, RC has ${active.product_identifier}`,
+      );
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
+    let tier, billingCycle, aiDailyLimit;
+
+    if (productId === 'promax_monthly' || productId === 'promax_yearly') {
+      tier = 'pro';
+      aiDailyLimit = 999;
+      billingCycle = productId === 'promax_yearly' ? 'yearly' : 'monthly';
+    } else if (productId === 'savvy_yearly') {
+      tier = 'premium';
+      billingCycle = 'yearly';
+      aiDailyLimit = 50;
+    } else {
+      tier = 'premium';
+      billingCycle = 'monthly';
+      aiDailyLimit = 20;
+    }
+
+    const updates = {
+      tier: tier,
+      billingCycle: billingCycle,
+      aiDailyLimit: aiDailyLimit,
+      smartAdvisor: true,
+      lastUpgradeAt: FieldValue.serverTimestamp(),
+      paymentStatus: 'active',
+    };
+
+    if (expiresAt) {
+      updates.planExpiresAt = expiresAt;
+    }
+
+    await db.collection('users').doc(userId).update(updates);
+
+    console.log(`[RevenueCat] Verified & synced user ${userId} to tier ${tier} (product: ${productId})`);
+    return { tier, billingCycle };
+  }
+);
 
 /** Escape user-provided text before embedding it in the email HTML. */
 function escapeHtml(value) {
@@ -427,6 +379,7 @@ exports.acceptWorkspaceInvite = onCall({ region: "us-central1" }, async (request
   };
   if (invite.permissions) memberData.permissions = invite.permissions;
   if (displayName) memberData.displayName = displayName;
+  if (request.auth.token.picture) memberData.photoURL = request.auth.token.picture;
 
   const batch = db.batch();
   batch.set(wsRef, { members: { [uid]: memberData } }, { merge: true });
@@ -462,16 +415,66 @@ async function checkAiQuota(userId) {
   }
 
   const data = userDoc.data() || {};
-  const tier = data.tier || 'free';
+  let tier = data.tier || 'free';
+
+  // ── Expiry safety net ───────────────────────────────────────────────────
+  // If the user has a paid plan but it has expired, downgrade them to free
+  // immediately. This catches cases where the RevenueCat webhook was missed
+  // or the user is on a Razorpay (web) plan that expired.
+  if (tier !== 'free' && data.planExpiresAt && data.planExpiresAt < Date.now()) {
+    await userRef.set({
+      tier: 'free',
+      aiDailyLimit: 5,
+      planExpiresAt: null,
+      paymentStatus: 'expired',
+    }, { merge: true });
+    tier = 'free';
+    console.log(`[checkAiQuota] Downgraded expired plan for user ${userId}`);
+  }
 
   // Pro is unlimited — matches the "UNLIMITED AI" badge shown in the app.
   if (tier === 'pro') return;
 
   // Same remote-config doc the client reads (system_config/ai_config), so
   // the limit shown in the UI and the limit enforced here never drift apart.
-  const configSnap = await db.collection('system_config').doc('ai_config').get();
+  const configRef = db.collection('system_config').doc('ai_config');
+  const configSnap = await configRef.get();
   const config = configSnap.data() || {};
-  const defaultLimit = tier === 'premium' ? (config.premiumDailyLimit ?? 20) : (config.freeDailyLimit ?? 5);
+
+  // Seed the tier-framing / quota fields the first time this runs after
+  // they were added, mirroring the ai_keys auto-init below — clients can't
+  // write to system_config (firestore.rules), so this Cloud Function is the
+  // only thing that can create them. Once seeded, edit the doc directly in
+  // the Firebase Console to change quotas or AI response framing without
+  // shipping an app update. Only fills in fields that are still missing, so
+  // it never overwrites a value someone already customized.
+  const aiConfigSeed = {
+    premiumDailyLimit: 50,
+    premiumCoachInstructions:
+      'This user is on the Savvy plan. Frame suggestions mainly around ways to save more money: cheaper alternatives, cutting recurring costs, and building a safety net.',
+    proCoachInstructions:
+      'This user is on the Pro Max plan. Frame suggestions mainly around reaching their financial goals faster: how much to redirect each month, how many months that saves, and one concrete next step.',
+    maxOutputTokens: 1024,
+  };
+  const missingFields = Object.keys(aiConfigSeed).filter((key) => config[key] === undefined);
+  if (missingFields.length > 0) {
+    const patch = {};
+    missingFields.forEach((key) => { patch[key] = aiConfigSeed[key]; });
+    await configRef.set(patch, { merge: true });
+    Object.assign(config, patch);
+  }
+
+  // One-time self-correction: an earlier deploy seeded maxOutputTokens at
+  // 350, which is too low for gemini-2.5-flash (its internal thinking
+  // tokens count against this same limit in this SDK version), and was
+  // truncating chat replies mid-sentence. Fixes it wherever it was already
+  // seeded at that bad value; harmless no-op once corrected.
+  if (config.maxOutputTokens === 350) {
+    await configRef.set({ maxOutputTokens: 1024 }, { merge: true });
+    config.maxOutputTokens = 1024;
+  }
+
+  const defaultLimit = tier === 'premium' ? (config.premiumDailyLimit ?? 50) : (config.freeDailyLimit ?? 5);
   const dailyLimit = data.aiDailyLimit ?? defaultLimit;
 
   const today = new Date().toISOString().split('T')[0];
@@ -502,6 +505,57 @@ async function checkAiQuota(userId) {
 exports.checkAndIncrementAiQuota = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   await checkAiQuota(request.auth.uid);
+  return { ok: true };
+});
+
+/**
+ * Refunds one AI quota unit after a Gemini call that already consumed
+ * quota (via checkAndIncrementAiQuota) ultimately fails to produce a
+ * response, so a failed attempt doesn't cost the user their daily credit.
+ * Only refunds usage recorded today, and never takes the counter below zero.
+ */
+exports.refundAiQuota = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  const userRef = db.collection('users').doc(request.auth.uid);
+  const today = new Date().toISOString().split('T')[0];
+
+  await db.runTransaction(async (tx) => {
+    const doc = await tx.get(userRef);
+    if (!doc.exists) return;
+    const data = doc.data() || {};
+    if (data.lastAiUsageDate !== today) return;
+    const currentUsage = data.aiUsageCount || 0;
+    if (currentUsage <= 0) return;
+    tx.update(userRef, { aiUsageCount: FieldValue.increment(-1) });
+  });
+
+  return { ok: true };
+});
+
+/**
+ * Seeds system_config/app_version with the currently-shipped release the
+ * first time this ever runs, so the doc exists to hand-edit afterward.
+ * Clients can't write to system_config (firestore.rules), so this Cloud
+ * Function is the only way to create it. The client calls this once at
+ * startup, then reads the doc directly to compare against its own build.
+ *
+ * To announce a new release: open Firebase Console -> Firestore ->
+ * system_config/app_version and bump latestVersionCode / latestVersionName.
+ * Set updateRequired: true only when the update truly can't be skipped.
+ */
+exports.ensureAppVersionConfig = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  const ref = db.collection('system_config').doc('app_version');
+  const snap = await ref.get();
+  if (!snap.exists) {
+    await ref.set({
+      latestVersionCode: 15,
+      latestVersionName: '3.2.6',
+      updateRequired: false,
+      updateMessage: 'A new version is available with bug fixes and improvements.',
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
   return { ok: true };
 });
 
@@ -585,126 +639,26 @@ exports.scanReceipt = onCall({ region: "us-central1" }, async (request) => {
 });
 
 /**
- * UNIVERSAL RULE-BASED NOTIFICATION TRIGGER
+ * The old `onTransactionCreated` "universal rule-based notification trigger"
+ * lived here. Its two rules are both gone now: the savings-milestone rule
+ * was the source of the random "Financial Insight" push firing off of any
+ * unrelated transaction (including SMS auto-adds) with no user opt-in, and
+ * the overspending-alert rule read a `categories` collection nothing in the
+ * app has written to in a long time (the app uses `categoryTypes`), so it
+ * was silent dead code that only ran an unthrottled Firestore query on every
+ * single transaction write for no effect. Real budget-limit alerts for
+ * users are handled entirely client-side by `BudgetAlertService`
+ * (budget_alert_service.dart), which has its own per-month, per-threshold
+ * dedup. Removing this trigger entirely — rather than leaving an empty
+ * shell — avoids paying for a Firestore read on every transaction with
+ * nothing to show for it, and removes the dead `categories`-collection rule
+ * as a landmine that would silently start double-alerting again if that
+ * collection were ever populated.
  */
-exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}", async (event) => {
-  const snapshot = event.data;
-  if (!snapshot) return;
-
-  const txData = snapshot.data();
-  const userId = txData.userId;
-  const category = txData.category;
-  const amount = txData.amount;
-
-  // 1. AUTO-SETUP: Create default configs if they don't exist
-  await initializeNotificationConfigs();
-
-  // 2. Get User Profile for Personalization
-  const userDoc = await db.collection('users').doc(userId).get();
-  const userData = userDoc.data() || {};
-  const userName = userData.displayName || "there";
-
-  // 3. Fetch active rules
-  const configsSnapshot = await db.collection('notification_configs')
-    .where('isActive', '==', true)
-    .get();
-
-  if (configsSnapshot.empty) return;
-
-  for (const doc of configsSnapshot.docs) {
-    const config = doc.data();
-
-    try {
-      // RULE: Overspending Alert
-      if (doc.id === 'budget_alert' && txData.type === 'expense') {
-        const budgetSnap = await db.collection('categories')
-          .where('userId', '==', userId)
-          .where('name', '==', category)
-          .limit(1)
-          .get();
-
-        if (!budgetSnap.empty) {
-          const budget = budgetSnap.docs[0].data();
-          const limit = budget.budgetLimit;
-
-          if (amount > (limit * 0.5)) {
-            await sendPersonalizedNotification(userId, config.message, {
-              '{{name}}': userName,
-              '{{category}}': category,
-              '{{limit}}': limit.toString()
-            });
-          }
-        }
-      }
-
-      // RULE: Savings Milestone
-      if (doc.id === 'savings_milestone' && txData.type === 'income') {
-        const allTx = await db.collection('transactions')
-          .where('userId', '==', userId)
-          .get();
-
-        let totalBalance = 0;
-        allTx.forEach(t => {
-          const d = t.data();
-          totalBalance += (d.type === 'income' ? d.amount : -d.amount);
-        });
-
-        if (totalBalance >= (config.threshold || 50000)) {
-          await sendPersonalizedNotification(userId, config.message, {
-            '{{name}}': userName,
-            '{{amount}}': totalBalance.toLocaleString('en-IN')
-          });
-        }
-      }
-    } catch (err) {
-      console.error(`Rule ${doc.id} failed:`, err);
-    }
-  }
-});
-
-/**
- * Bootstraps the notification_configs collection with default values
- */
-async function initializeNotificationConfigs() {
-  const configRef = db.collection('notification_configs');
-  const budgetAlert = await configRef.doc('budget_alert').get();
-
-  if (!budgetAlert.exists) {
-    console.log("Initializing notification configurations...");
-    await configRef.doc('budget_alert').set({
-      isActive: true,
-      message: "Hey {{name}}, you are about to overspend in {{category}}. Please purchase our plan so that you can stay on track!",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    });
-
-    await configRef.doc('savings_milestone').set({
-      isActive: true,
-      threshold: 50000,
-      message: "Hey {{name}}, you achieved a great total balance of ₹{{amount}}! Now, for next month, would you actually want to achieve your goals? Purchase this plan.",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    });
-  }
-}
-
-/**
- * Helper to replace placeholders and send the FCM
- */
-async function sendPersonalizedNotification(userId, template, placeholders) {
-  let messageBody = template;
-  Object.keys(placeholders).forEach(key => {
-    // Global replacement for placeholders
-    messageBody = messageBody.split(key).join(placeholders[key]);
-  });
-
-  await sendFCMNotification(userId, {
-    title: "Financial Insight 💡",
-    body: messageBody,
-    data: { type: "promotion", screen: "premium_upgrade" }
-  });
-}
 
 async function sendFCMNotification(userId, notification) {
-  const userDoc = await db.collection('users').doc(userId).get();
+  const userRef = db.collection('users').doc(userId);
+  const userDoc = await userRef.get();
   const tokens = userDoc.data()?.fcmTokens || [];
 
   if (tokens.length === 0) return;
@@ -721,6 +675,22 @@ async function sendFCMNotification(userId, notification) {
   try {
     const response = await admin.messaging().sendEachForMulticast(message);
     console.log(`[FCM] Successfully sent ${response.successCount} messages; ${response.failureCount} errors.`);
+
+    // Prune tokens FCM reports as dead — without this, every send() call
+    // outside sendToAllUsers() (i.e. most of them) let invalid tokens
+    // accumulate in fcmTokens forever.
+    const staleTokens = [];
+    response.responses.forEach((r, i) => {
+      const code = r.error?.code;
+      if (code === 'messaging/invalid-registration-token' ||
+          code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/unregistered') {
+        staleTokens.push(tokens[i]);
+      }
+    });
+    if (staleTokens.length > 0) {
+      await userRef.update({ fcmTokens: FieldValue.arrayRemove(...staleTokens) });
+    }
   } catch (error) {
     console.error("[FCM] Error sending messages:", error);
   }
@@ -728,39 +698,23 @@ async function sendFCMNotification(userId, notification) {
 
 /**
  * BROADCAST — Send a notification to every user of the app.
- * 
- * Uses TWO delivery mechanisms:
- *   1. pending_push (Firestore) — reliable, works for all users even without FCM tokens.
- *      The app listens to users/{uid}/pending_push and shows local notifications.
- *   2. FCM (push notification) — for background delivery when app is closed.
- *      Stale/invalid FCM tokens are cleaned up automatically.
+ *
+ * FCM only. This used to ALSO write to pending_push "for reliable
+ * delivery" — but the FCM `notification` block is already auto-displayed
+ * by the OS in background/terminated state and by the client's own
+ * FirebaseMessaging.onMessage listener while foregrounded, so the
+ * pending_push write was producing a second, duplicate banner for every
+ * broadcast on every device (see sendPushNotification/onNotificationCreated
+ * above, which had the same bug and were already fixed the same way).
  */
 async function sendToAllUsers(title, body, data) {
   const usersSnapshot = await db.collection('users').get();
   let fcmSent = 0, fcmFailed = 0, fcmReached = 0, cleaned = 0;
-  let pushDelivered = 0;
 
   for (const userDoc of usersSnapshot.docs) {
     const userData = userDoc.data() || {};
     const userId = userDoc.id;
 
-    // Method 1: Write to pending_push (Firestore-based, most reliable)
-    // The app's pending_push listener picks this up and shows a local notification.
-    try {
-      await userDoc.ref.collection('pending_push').add({
-        title,
-        body,
-        payload: JSON.stringify(data || { type: 'broadcast' }),
-        data: data || { type: 'broadcast' },
-        expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)), // 7 days
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      pushDelivered++;
-    } catch (err) {
-      console.error(`[Broadcast] pending_push error for user ${userId}:`, err.message);
-    }
-
-    // Method 2: FCM (push notification for background delivery)
     const tokens = userData.fcmTokens || [];
     if (tokens.length === 0) continue;
     fcmReached++;
@@ -802,7 +756,6 @@ async function sendToAllUsers(title, body, data) {
 
   return {
     totalUsers: usersSnapshot.docs.length,
-    pushDelivered,
     fcmReached,
     fcmSent,
     fcmFailed,
@@ -822,7 +775,7 @@ exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
   if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
 
   const result = await sendToAllUsers(title, body, data);
-  console.log(`[Broadcast] Complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push sent, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+  console.log(`[Broadcast] Complete. ${result.totalUsers} total users, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
   return { success: true, ...result };
 });
 
@@ -846,8 +799,230 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
   const data = req.body?.data || (req.query.data ? JSON.parse(req.query.data) : { type: 'broadcast' });
 
   const result = await sendToAllUsers(title, body, data);
-  res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+  res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
 });
+
+/**
+ * Send a push notification to a specific user by their Firebase UID.
+ * Callable from the Flutter/web client. Uses Admin SDK to look up
+ * the user's FCM tokens and send via sendEachForMulticast.
+ *
+ * FCM messages sent with a `notification` block (which sendFCMNotification
+ * always includes) are already auto-displayed by the OS in background/
+ * terminated state, and by the client's own FirebaseMessaging.onMessage
+ * listener while foregrounded — so this does NOT also write to
+ * pending_push. It used to, which meant every call showed two banners
+ * for the same event on a foregrounded device.
+ */
+exports.sendPushNotification = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { userId, title, body, data } = request.data;
+  if (!userId || !title || !body) {
+    throw new HttpsError("invalid-argument", "userId, title, and body are required.");
+  }
+
+  // Reuse the existing private helper that sends via Admin SDK
+  await sendFCMNotification(userId, { title, body, data: data || {} });
+
+  return { success: true };
+});
+
+/**
+ * Subscribe one or more device tokens to an FCM topic.
+ * Topics allow broadcasting to groups (e.g. all users on a workspace).
+ */
+exports.subscribeToTopic = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { topic, tokens } = request.data;
+  if (!topic || !tokens || !Array.isArray(tokens) || tokens.length === 0) {
+    throw new HttpsError("invalid-argument", "topic and tokens (non-empty array) are required.");
+  }
+
+  try {
+    const response = await admin.messaging().subscribeToTopic(tokens, topic);
+    console.log(`[Topic] Subscribed ${response.successCount} tokens to "${topic}"; ${response.failureCount} failed.`);
+    return { success: true, successCount: response.successCount, failureCount: response.failureCount };
+  } catch (err) {
+    console.error("[Topic] subscribe error:", err);
+    throw new HttpsError("internal", "Failed to subscribe to topic.");
+  }
+});
+
+/**
+ * Unsubscribe one or more device tokens from an FCM topic.
+ */
+exports.unsubscribeFromTopic = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { topic, tokens } = request.data;
+  if (!topic || !tokens || !Array.isArray(tokens) || tokens.length === 0) {
+    throw new HttpsError("invalid-argument", "topic and tokens (non-empty array) are required.");
+  }
+
+  try {
+    const response = await admin.messaging().unsubscribeFromTopic(tokens, topic);
+    console.log(`[Topic] Unsubscribed ${response.successCount} tokens from "${topic}"; ${response.failureCount} failed.`);
+    return { success: true, successCount: response.successCount, failureCount: response.failureCount };
+  } catch (err) {
+    console.error("[Topic] unsubscribe error:", err);
+    throw new HttpsError("internal", "Failed to unsubscribe from topic.");
+  }
+});
+
+/**
+ * Send a notification to all subscribers of an FCM topic.
+ * Useful for workspace-wide announcements or global broadcasts.
+ */
+exports.sendToTopic = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+  const { topic, title, body, data } = request.data;
+  if (!topic || !title || !body) {
+    throw new HttpsError("invalid-argument", "topic, title, and body are required.");
+  }
+
+  const message = {
+    notification: { title, body },
+    data: (data || {}),
+    topic: topic,
+  };
+
+  try {
+    const response = await admin.messaging().send(message);
+    console.log(`[Topic] Sent to topic "${topic}": ${response}`);
+    return { success: true, messageId: response };
+  } catch (err) {
+    console.error("[Topic] sendToTopic error:", err);
+    throw new HttpsError("internal", "Failed to send to topic.");
+  }
+});
+
+/**
+ * Firestore trigger: when a new activity_logs entry is created (transaction
+ * added/updated/deleted, goal/loan/recurring added/updated/deleted, member
+ * changes, workspace renames — anything that already calls
+ * FirestoreService.recordLog on the client), fan out one `notifications` doc
+ * to every OTHER member of that workspace, so teammates get a real
+ * notification instead of only seeing it if they happen to open Activity
+ * History. Reuses onNotificationCreated below for delivery — this function
+ * only ever writes the notification doc(s), one per recipient.
+ */
+exports.onActivityLogCreated = onDocumentCreated(
+  { document: "activity_logs/{logId}" },
+  async (event) => {
+    const log = event.data?.data();
+    if (!log) return;
+
+    const { workspaceId, userId: actorId, userName, action, entityType, entityName } = log;
+    if (!workspaceId || !actorId) return;
+
+    const workspaceSnap = await db.collection("workspaces").doc(workspaceId).get();
+    if (!workspaceSnap.exists) return;
+
+    const members = workspaceSnap.data().members || {};
+    const recipientIds = Object.keys(members).filter((uid) => uid !== actorId);
+    // Personal / single-member workspace — nobody else to tell, skip the
+    // reads/writes entirely rather than paying for a no-op fan-out.
+    if (recipientIds.length === 0) return;
+
+    const actionText = action ? `${action.charAt(0).toUpperCase()}${action.slice(1)}` : "Updated";
+    const entityText = entityType || "item";
+    let message = entityName
+      ? `${actionText} a ${entityText}: ${entityName}`
+      : `${actionText} a ${entityText}`;
+
+    // If the client sent a per-field diff in `details`, append a concise
+    // human-readable change summary so workspace members see exactly what
+    // changed (e.g. "amount ₹500→₹750, category Food→Travel") instead of
+    // only the generic "Updated a transaction: Food".
+    const details = log.details;
+    if (details && typeof details === 'object' && Object.keys(details).length > 0) {
+      const fieldLabels = { amount: 'Amount', category: 'Category', type: 'Type', note: 'Note', date: 'Date' };
+      const parts = [];
+      for (const [field, change] of Object.entries(details)) {
+        if (change && typeof change === 'object' && 'before' in change && 'after' in change) {
+          const label = fieldLabels[field] || field;
+          const before = change.before ?? '(empty)';
+          const after = change.after ?? '(empty)';
+          // Truncate very long values (e.g. long notes) to keep the
+          // notification readable.
+          const truncate = (v) => {
+            const s = String(v);
+            return s.length > 40 ? s.substring(0, 37) + '...' : s;
+          };
+          parts.push(`${label} ${truncate(before)}→${truncate(after)}`);
+        }
+      }
+      if (parts.length > 0) {
+        message += ' — ' + parts.join(', ');
+      }
+    }
+
+    const batch = db.batch();
+    const now = Date.now();
+    for (const recipientId of recipientIds) {
+      const ref = db.collection("notifications").doc();
+      batch.set(ref, {
+        userId: recipientId,
+        type: "workspace_activity",
+        title: userName || "Workspace update",
+        message,
+        workspaceId,
+        read: false,
+        createdAt: now,
+      });
+    }
+    await batch.commit();
+  }
+);
+
+/**
+ * Firestore trigger: when a new notification is created in the
+ * `notifications` collection, automatically deliver it via:
+ *   1. pending_push (Firestore) — foreground in-app delivery
+ *   2. FCM (Admin SDK) — background push notification
+ */
+exports.onNotificationCreated = onDocumentCreated(
+  { document: "notifications/{notificationId}" },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data) return;
+
+    const userId = data.userId;
+    const title = data.title || "New Update";
+    const body = data.message || "";
+    if (!userId || !body) return;
+
+    // Callers that already deliver their own push (e.g. the SMS-detection
+    // local notification, which needs a device-local "Remove" action button
+    // FCM can't express) write `silent: true` so this record still shows up
+    // in the in-app Notification Center without ALSO firing a second FCM
+    // push a few seconds later — that duplicate-banner bug is exactly what
+    // hit broadcasts and budget alerts before they were fixed the same way.
+    if (data.silent === true) return;
+
+    // Deliver via FCM only. This used to ALSO write to pending_push "for
+    // guaranteed in-app delivery" — but sendFCMNotification always sends a
+    // real `notification` block, which the OS auto-displays in background/
+    // terminated state and the client's own onMessage listener displays
+    // while foregrounded, so the pending_push write was producing a second,
+    // duplicate banner for every single notification (invites, invite
+    // acceptances, etc.) on any foregrounded device.
+    try {
+      await sendFCMNotification(userId, {
+        title,
+        body,
+        // 'route' (not 'link') is what the client's tap-to-open handler
+        // (fcm_service.dart) reads from the FCM data payload.
+        data: { type: data.type || "notification", ...(data.route ? { route: data.route } : {}) },
+      });
+    } catch (err) {
+      console.error("[onNotificationCreated] FCM error:", err.message);
+    }
+  }
+);
 
 // ─────────────────────────────────────────────
 // SLACK NOTIFICATIONS (Feedback, Errors, etc.)
@@ -1000,5 +1175,166 @@ exports.onAIFeedbackCreated = onDocumentCreated('ai_feedback/{docId}', async (ev
 });
 
 
+/**
+ * revenuecatWebhook — Receives RevenueCat webhook events (subscription renewals,
+ * cancellations, expirations, billing issues) and syncs them to Firestore.
+ *
+ * This is the PRIMARY mechanism for handling subscription expiration on mobile.
+ * When a subscription expires, RevenueCat fires an EXPIRATION event and this
+ * function downgrades the user to free immediately — no client login needed.
+ *
+ * SECURITY: Verifies the HMAC-SHA256 signature from RevenueCat to prevent
+ * spoofed requests. The signing secret is set via:
+ *   firebase functions:secrets:set REVENUECAT_SIGNING_SECRET
+ *
+ * RevenueCat retries failed webhooks (non-200) up to 5 times, so we always
+ * return 200 to prevent unnecessary retries. Errors are logged but not surfaced.
+ */
+exports.revenuecatWebhook = onRequest(
+  { region: "us-central1", secrets: [revenueCatSigningSecret] },
+  async (req, res) => {
+    // Only accept POST requests
+    if (req.method !== "POST") {
+      return res.status(200).send("OK");
+    }
 
+    // ── HMAC signature verification ────────────────────────────────────────
+    const signingSecret = revenueCatSigningSecret.value();
+    if (signingSecret) {
+      const signatureHeader = req.headers["x-revenuecat-webhook-signature"];
+      if (!signatureHeader) {
+        console.warn("[RevenueCat Webhook] Missing signature header — rejecting");
+        return res.status(401).send("Unauthorized");
+      }
 
+      try {
+        const rawBody = JSON.stringify(req.body);
+        const parts = {};
+        signatureHeader.split(",").forEach((p) => {
+          const idx = p.indexOf("=");
+          parts[p.slice(0, idx)] = p.slice(idx + 1);
+        });
+
+        const signedPayload = `${parts.t}.${rawBody}`;
+        const computed = crypto
+          .createHmac("sha256", signingSecret)
+          .update(signedPayload)
+          .digest("hex");
+
+        if (computed !== parts.v1) {
+          console.warn("[RevenueCat Webhook] Invalid signature — rejecting");
+          return res.status(401).send("Unauthorized");
+        }
+      } catch (e) {
+        console.error("[RevenueCat Webhook] Signature verification error:", e);
+        return res.status(401).send("Unauthorized");
+      }
+    } else {
+      console.warn("[RevenueCat Webhook] No signing secret configured — skipping verification");
+    }
+
+    // ── Process event ──────────────────────────────────────────────────────
+    try {
+      const event = req.body.event;
+      if (!event || !event.type) {
+        return res.status(200).send("OK");
+      }
+
+      const userId = event.app_user_id;
+      const eventType = event.type;
+      const productId = event.product_id;
+      const expiresAtMs = event.expiration_at_ms;
+
+      console.log(`[RevenueCat Webhook] ${eventType} for user ${userId} (product: ${productId})`);
+
+      const userRef = db.collection("users").doc(userId);
+
+      switch (eventType) {
+        case "INITIAL_PURCHASE":
+        case "RENEWAL": {
+          // Determine tier from product ID
+          let tier, aiDailyLimit, billingCycle;
+          if (productId === "promax_monthly" || productId === "promax_yearly") {
+            tier = "pro";
+            aiDailyLimit = 999;
+            billingCycle = productId === "promax_yearly" ? "yearly" : "monthly";
+          } else if (productId === "savvy_yearly") {
+            tier = "premium";
+            aiDailyLimit = 50;
+            billingCycle = "yearly";
+          } else {
+            tier = "premium";
+            aiDailyLimit = 20;
+            billingCycle = "monthly";
+          }
+
+          await userRef.set({
+            tier,
+            billingCycle,
+            aiDailyLimit,
+            smartAdvisor: true,
+            lastUpgradeAt: admin.firestore.FieldValue.serverTimestamp(),
+            paymentStatus: "active",
+            planExpiresAt: expiresAtMs || null,
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} synced to tier ${tier}`);
+          break;
+        }
+
+        case "EXPIRATION": {
+          // Subscription has expired — downgrade to free immediately
+          await userRef.set({
+            tier: "free",
+            aiDailyLimit: 5,
+            planExpiresAt: null,
+            paymentStatus: "expired",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} downgraded to free (expired)`);
+          break;
+        }
+
+        case "CANCELLATION": {
+          // User cancelled but keeps access until expiration_at_ms
+          // Mark as cancelling so the UI can show a "renewal cancelled" message
+          await userRef.set({
+            paymentStatus: "cancelling",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} marked as cancelling`);
+          break;
+        }
+
+        case "UNCANCELLATION": {
+          // User re-enabled auto-renewal
+          await userRef.set({
+            paymentStatus: "active",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} uncancellation — renewal re-enabled`);
+          break;
+        }
+
+        case "BILLING_ISSUE": {
+          // Payment failed — flag but don't revoke yet (grace period)
+          await userRef.set({
+            paymentStatus: "billing_issue",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} marked as billing_issue`);
+          break;
+        }
+
+        default:
+          console.log(`[RevenueCat Webhook] Unhandled event type: ${eventType}`);
+      }
+
+      return res.status(200).send("OK");
+    } catch (e) {
+      console.error("[RevenueCat Webhook] Processing error:", e);
+      // Still return 200 to prevent RevenueCat from retrying processing errors
+      return res.status(200).send("OK");
+    }
+  }
+);

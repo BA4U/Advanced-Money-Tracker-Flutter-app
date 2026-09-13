@@ -1,8 +1,9 @@
 import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-// ignore: avoid_web_libraries_in_flutter
-import 'dart:js' as js;
+import 'package:web/web.dart' as web;
 
 const _kApiBase = 'https://app.advancedmoneytracker.com/api';
 
@@ -10,10 +11,19 @@ class PlatformPaymentImpl {
   final void Function(String tierId, {Map<String, dynamic>? paymentData})? onPaymentSuccess;
   final void Function(String message)? onPaymentError;
   final void Function()? onVerificationStarted;
+  final void Function()? onEntitlementLost;
 
-  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError, this.onVerificationStarted});
+  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError, this.onVerificationStarted, this.onEntitlementLost});
 
   void dispose() {}
+
+  Future<void> presentPaywall() async {
+    // Not supported on web — uses Razorpay instead
+  }
+
+  Future<void> presentPaywallIfNeeded() async {
+    // Not supported on web — uses Razorpay instead
+  }
 
   Future<void> startUpgrade({
     required String tierId,
@@ -38,7 +48,8 @@ class PlatformPaymentImpl {
     onVerificationStarted?.call();
 
     try {
-      if (js.context['Razorpay'] == null) {
+      final razorpayCtor = web.window.getProperty('Razorpay'.toJS);
+      if (razorpayCtor.isUndefinedOrNull) {
         onPaymentError?.call('Payment service failed to load. Please refresh and try again.');
         return;
       }
@@ -66,33 +77,40 @@ class PlatformPaymentImpl {
 
       final order = jsonDecode(orderRes.body) as Map<String, dynamic>;
 
-      final handler = js.allowInterop((js.JsObject res) {
+      final handler = ((JSObject res) {
         onPaymentSuccess?.call(tierId, paymentData: {
-          'payment_id': res['razorpay_payment_id'],
-          'order_id': res['razorpay_order_id'],
-          'signature': res['razorpay_signature'],
+          'payment_id': (res.getProperty('razorpay_payment_id'.toJS) as JSString?)?.toDart,
+          'order_id': (res.getProperty('razorpay_order_id'.toJS) as JSString?)?.toDart,
+          'signature': (res.getProperty('razorpay_signature'.toJS) as JSString?)?.toDart,
         });
-      });
+      }).toJS;
 
-      final onDismiss = js.allowInterop(() {
+      final onDismiss = (() {
         onPaymentError?.call('Payment cancelled.');
-      });
+      }).toJS;
 
-      final options = js.JsObject.jsify({
-        'key':         order['keyId'],
-        'amount':      order['amount'],
-        'currency':    order['currency'] ?? 'INR',
-        'order_id':    order['orderId'],
-        'name':        'Advanced Money Tracker',
-        'description': '${tierId.toUpperCase()} Plan Upgrade',
-        'prefill':     {'email': email, 'name': name},
-        'theme':       {'color': '#FF9800'},
-        'handler':     handler,
-        'modal':       {'ondismiss': onDismiss},
-      });
+      final prefill = JSObject()
+        ..setProperty('email'.toJS, email.toJS)
+        ..setProperty('name'.toJS, name.toJS);
 
-      js.JsObject(js.context['Razorpay'] as js.JsFunction, [options])
-          .callMethod('open');
+      final theme = JSObject()..setProperty('color'.toJS, '#FF9800'.toJS);
+
+      final modal = JSObject()..setProperty('ondismiss'.toJS, onDismiss);
+
+      final options = JSObject()
+        ..setProperty('key'.toJS, order['keyId'].toString().toJS)
+        ..setProperty('amount'.toJS, (order['amount'] as num).toJS)
+        ..setProperty('currency'.toJS, (order['currency'] ?? 'INR').toString().toJS)
+        ..setProperty('order_id'.toJS, order['orderId'].toString().toJS)
+        ..setProperty('name'.toJS, 'Advanced Money Tracker'.toJS)
+        ..setProperty('description'.toJS, '${tierId.toUpperCase()} Plan Upgrade'.toJS)
+        ..setProperty('prefill'.toJS, prefill)
+        ..setProperty('theme'.toJS, theme)
+        ..setProperty('handler'.toJS, handler)
+        ..setProperty('modal'.toJS, modal);
+
+      final instance = (razorpayCtor as JSFunction).callAsConstructor(options);
+      instance.callMethod('open'.toJS);
 
     } catch (e) {
       debugPrint('Razorpay Web Error: $e');

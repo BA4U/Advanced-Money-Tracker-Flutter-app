@@ -10,6 +10,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/loan.dart';
+import '../../premium/open_paywall.dart';
 import '../widgets/loan_modal.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
@@ -344,7 +345,7 @@ class _LoanCard extends ConsumerWidget {
                                 final question = 'Analyze my loan and suggest the fastest repayment strategy.';
                                 context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
                               } else {
-                                context.push('/subscription');
+                                openPaywall(context);
                               }
                             },
                             borderRadius: BorderRadius.circular(16),

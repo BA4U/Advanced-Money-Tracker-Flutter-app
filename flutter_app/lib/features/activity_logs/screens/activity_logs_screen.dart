@@ -26,7 +26,19 @@ class ActivityLogsScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: AppColors.bgDeep,
       appBar: AppBar(
-        title: const Text('Monitor account activity and changes', style: TextStyle(fontSize: 16, color: AppColors.white, fontWeight: FontWeight.w500)),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Monitor account activity and changes',
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 15,
+              color: AppColors.white,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
         backgroundColor: Colors.transparent,
         centerTitle: false,
       ),
@@ -119,21 +131,25 @@ class _LogItem extends StatelessWidget {
               _DetailField(label: 'Time', value: _formatTime(log.timestamp)),
               if (log.details != null && log.details!.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                const Text('Data Change:', style: TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
+                Text(_isDiffDetails(log.details!) ? 'What changed:' : 'Data Change:',
+                    style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: AppColors.bgDeep,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                if (_isDiffDetails(log.details!))
+                  ..._buildDiffRows(log.details!)
+                else
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: AppColors.bgDeep,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                    ),
+                    child: Text(
+                      const JsonEncoder.withIndent('  ').convert(log.details),
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: AppColors.textMain),
+                    ),
                   ),
-                  child: Text(
-                    const JsonEncoder.withIndent('  ').convert(log.details),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: AppColors.textMain),
-                  ),
-                ),
               ],
               const SizedBox(height: 24),
               SizedBox(
@@ -219,9 +235,9 @@ class _LogItem extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      if (log.details != null && log.details!['amount'] != null)
+                      if (log.details != null && _amountSummaryText(log.details!) != null)
                         Text(
-                          'Amount: ${Formatters.compactCurrency((log.details!['amount'] as num).toDouble())}',
+                          _amountSummaryText(log.details!)!,
                           style: const TextStyle(fontSize: 12, color: AppColors.textMuted, fontWeight: FontWeight.w600),
                         ),
                       const SizedBox(height: 8),
@@ -244,6 +260,111 @@ class _LogItem extends StatelessWidget {
     final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
     return '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
+
+  /// One-line "before → after" summary for the collapsed card, or null if
+  /// this log has no amount change to summarize (created/deleted logs store
+  /// a flat 'amount' number instead of a before/after pair).
+  static String? _amountSummaryText(Map<String, dynamic> details) {
+    final entry = details['amount'];
+    if (entry is num) {
+      return 'Amount: ${Formatters.compactCurrency(entry.toDouble())}';
+    }
+    if (entry is Map && entry['before'] != null && entry['after'] != null) {
+      final before = Formatters.compactCurrency((entry['before'] as num).toDouble());
+      final after = Formatters.compactCurrency((entry['after'] as num).toDouble());
+      return 'Amount: $before → $after';
+    }
+    return null;
+  }
+}
+
+/// True when every value in [details] is itself a {before, after} pair —
+/// the shape written by an "updated" log — as opposed to the flat
+/// field:value shape written by "created"/"deleted" logs.
+bool _isDiffDetails(Map<String, dynamic> details) {
+  if (details.isEmpty) return false;
+  return details.values.every((v) => v is Map && v.containsKey('before') && v.containsKey('after'));
+}
+
+String _fieldLabel(String field) {
+  switch (field) {
+    case 'amount':
+      return 'AMOUNT';
+    case 'category':
+      return 'CATEGORY';
+    case 'type':
+      return 'TYPE';
+    case 'note':
+      return 'NOTE';
+    case 'date':
+      return 'DATE';
+    default:
+      return field.toUpperCase();
+  }
+}
+
+String _formatFieldValue(String field, dynamic value) {
+  if (value == null || value == '') return '—';
+  switch (field) {
+    case 'amount':
+      return Formatters.compactCurrency((value as num).toDouble());
+    case 'date':
+      return Formatters.date((value as num).toInt());
+    default:
+      return value.toString();
+  }
+}
+
+List<Widget> _buildDiffRows(Map<String, dynamic> details) {
+  return details.entries.map((e) {
+    final field = e.key;
+    final change = e.value as Map;
+    final before = _formatFieldValue(field, change['before']);
+    final after = _formatFieldValue(field, change['after']);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_fieldLabel(field),
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.6)),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.danger.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(before,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.danger, decoration: TextDecoration.lineThrough)),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6),
+                child: Icon(Icons.arrow_forward, size: 14, color: AppColors.textMuted),
+              ),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(after,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }).toList();
 }
 
 class _DetailField extends StatelessWidget {

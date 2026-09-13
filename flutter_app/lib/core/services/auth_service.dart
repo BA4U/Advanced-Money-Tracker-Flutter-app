@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 import 'firestore_service.dart';
+import '../providers/common_providers.dart';
 
-final authServiceProvider = Provider<AuthService>((ref) => AuthService());
+final authServiceProvider = Provider<AuthService>((ref) => AuthService(ref));
 
 final authStateProvider = StreamProvider<User?>((ref) {
   return ref.watch(authServiceProvider).authStateChanges;
@@ -41,6 +45,7 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
   if (prefs?.getBool(syncedKey) == true) {
     // Already synced on this device before: don't block the UI.
     unawaited(firestore.syncUserProfile(user));
+    _checkAndDowngradeExpiredPlan(firestore, user.uid);
     return true;
   }
 
@@ -54,23 +59,64 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
       debugPrint('Sync key save error: $e');
     }
   }
+  _checkAndDowngradeExpiredPlan(firestore, user.uid);
   return ok;
 });
 
+/// Checks if the user's paid plan has expired and downgrades to free if so.
+/// This runs on every login as a safety net — catches cases where the
+/// RevenueCat webhook was missed or a manually-granted plan expired.
+Future<void> _checkAndDowngradeExpiredPlan(
+    FirestoreService firestore, String uid) async {
+  try {
+    final doc = await firestore.userDoc(uid).get();
+    final data = doc.data();
+    if (data == null) return;
+
+    final tier = data['tier'] as String? ?? 'free';
+    final planExpiresAt = data['planExpiresAt'] as int?;
+
+    if (tier != 'free' &&
+        planExpiresAt != null &&
+        planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
+      await firestore.userDoc(uid).set({
+        'tier': 'free',
+        'aiDailyLimit': 5,
+        'planExpiresAt': null,
+        'paymentStatus': 'expired',
+      }, SetOptions(merge: true));
+      debugPrint('[Auth] Plan expired for user $uid — downgraded to free');
+    }
+  } catch (e) {
+    debugPrint('[Auth] Error checking plan expiry: $e');
+  }
+}
+
 class AuthService {
+  final Ref _ref;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final GoogleSignIn _googleSignIn = GoogleSignIn();
+
+  AuthService(this._ref);
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
   User? get currentUser => _auth.currentUser;
 
-  Future<UserCredential> signInWithEmail(String email, String password) {
-    return _auth.signInWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> signInWithEmail(String email, String password) async {
+    final result = await _auth.signInWithEmailAndPassword(email: email, password: password);
+    if (result.user != null) {
+      await Purchases.logIn(result.user!.uid);
+    }
+    return result;
   }
 
-  Future<UserCredential> signUpWithEmail(String email, String password) {
-    return _auth.createUserWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> signUpWithEmail(String email, String password) async {
+    final result = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+    if (result.user != null) {
+      await Purchases.logIn(result.user!.uid);
+    }
+    return result;
   }
 
   Future<void> sendVerificationEmail() async {
@@ -80,8 +126,54 @@ class AuthService {
   }
 
   Future<void> signOut() async {
-    if (!kIsWeb) await _googleSignIn.signOut();
+    // Must run before _auth.signOut() — currentUser (and the FCM token
+    // registered under their uid) needs to still be known. Without this,
+    // a signed-out device's token stayed in fcmTokens indefinitely, only
+    // ever pruned reactively if a future send happened to fail against it.
+    // Each cleanup step is isolated so a failure/hang in one (e.g. RevenueCat
+    // or Google Sign-In) can't prevent _auth.signOut() from actually running.
+    await _removeFcmToken();
+    try {
+      await Purchases.logOut();
+    } catch (e) {
+      debugPrint('[RevenueCat] logOut on sign-out failed: $e');
+    }
+    if (!kIsWeb) {
+      try {
+        await _googleSignIn.signOut();
+      } catch (e) {
+        debugPrint('[GoogleSignIn] signOut failed: $e');
+      }
+    }
     await _auth.signOut();
+    // So the next visitor to this device (or this same user next time) sees
+    // the Welcome screen again instead of skipping straight to Login forever
+    // — this flag previously was only ever set to true, never cleared.
+    try {
+      await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
+    } catch (e) {
+      debugPrint('[Welcome] Resetting has_seen_welcome failed: $e');
+    }
+  }
+
+  Future<void> _removeFcmToken() async {
+    try {
+      final uid = _auth.currentUser?.uid;
+      if (uid == null) return;
+      // getToken() has been observed to hang indefinitely (never throw) on
+      // devices with denied notification permissions or missing Google Play
+      // services — without a timeout that hang blocks sign-out forever.
+      final token = await FirebaseMessaging.instance.getToken().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => null,
+      );
+      if (token == null) return;
+      await FirestoreService().userDoc(uid).set({
+        'fcmTokens': FieldValue.arrayRemove([token]),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('[FCM] Token removal on sign-out failed: $e');
+    }
   }
 
   Future<UserCredential> signInWithGoogle() async {
@@ -108,6 +200,9 @@ class AuthService {
 
         final result = await _auth.signInWithCredential(credential);
         debugPrint('Google Sign In: Firebase sign-in successful');
+        if (result.user != null) {
+          await Purchases.logIn(result.user!.uid);
+        }
         return result;
       }
     } catch (e) {
@@ -160,6 +255,7 @@ class AuthService {
     }
 
     // 3. Force sign out locally just to clear any cached tokens
+    await Purchases.logOut();
     await _auth.signOut();
   }
 }

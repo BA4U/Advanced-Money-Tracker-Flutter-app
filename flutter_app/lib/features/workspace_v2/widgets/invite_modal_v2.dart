@@ -80,8 +80,20 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       }
     } catch (e) {
       if (mounted) {
-        final message = e is Exception
-            ? e.toString().replaceFirst('Exception: ', '')
+        // Custom app-thrown exceptions (e.g. "An invite is already pending
+        // for this email") are already user-readable, so show them as-is.
+        // Anything that looks like a raw backend/Firestore error (the kind
+        // a permission-denied write throws) goes through the friendly
+        // handler instead of leaking words like "Cloud Firestore" or
+        // "PERMISSION_DENIED" to the user.
+        final raw = e.toString();
+        final looksTechnical = raw.contains('PERMISSION_DENIED') ||
+            raw.contains('Firestore') ||
+            raw.contains('PlatformException') ||
+            raw.contains('FirebaseException') ||
+            raw.toLowerCase().contains('permission-denied');
+        final message = (e is Exception && !looksTechnical)
+            ? raw.replaceFirst('Exception: ', '')
             : ErrorHandler.userFriendlyError(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -175,23 +187,32 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  _RoleChip('Admin', 'Manage members + full access',
-                      _role == 'admin', () => setState(() {
-                        _role = 'admin';
-                        _customPerms = RolePresets.forRole('admin');
-                      })),
-                  const SizedBox(width: 8),
-                  _RoleChip('Editor', 'Read & write', _role == 'editor',
+                  _RoleChip(
+                      'Admin',
+                      'Manage members + full access',
+                      _role == 'admin',
                       () => setState(() {
-                        _role = 'editor';
-                        _customPerms = RolePresets.forRole('editor');
-                      })),
+                            _role = 'admin';
+                            _customPerms = RolePresets.forRole('admin');
+                          })),
                   const SizedBox(width: 8),
-                  _RoleChip('Viewer', 'Read only', _role == 'viewer',
+                  _RoleChip(
+                      'Editor',
+                      'Read & write',
+                      _role == 'editor',
                       () => setState(() {
-                        _role = 'viewer';
-                        _customPerms = RolePresets.forRole('viewer');
-                      })),
+                            _role = 'editor';
+                            _customPerms = RolePresets.forRole('editor');
+                          })),
+                  const SizedBox(width: 8),
+                  _RoleChip(
+                      'Viewer',
+                      'Read only',
+                      _role == 'viewer',
+                      () => setState(() {
+                            _role = 'viewer';
+                            _customPerms = RolePresets.forRole('viewer');
+                          })),
                 ],
               ),
               const SizedBox(height: 16),
@@ -276,9 +297,8 @@ class _RoleChip extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w900,
-                  color: isSelected
-                      ? AppColors.primaryColor
-                      : AppColors.textMain,
+                  color:
+                      isSelected ? AppColors.primaryColor : AppColors.textMain,
                 ),
               ),
               Text(

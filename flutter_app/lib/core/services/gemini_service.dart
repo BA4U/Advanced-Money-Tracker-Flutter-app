@@ -27,6 +27,27 @@ class AiConfig {
   final int contextTransactionCount;
   final String extraCoachInstructions;
 
+  /// Tier-specific framing appended on top of extraCoachInstructions —
+  /// Savvy (tier 'premium') responses lean toward saving money, Pro Max
+  /// (tier 'pro') responses lean toward hitting goals faster. Editable from
+  /// Firestore without an app update, same as every other field here.
+  final String premiumCoachInstructions;
+  final String proCoachInstructions;
+
+  /// NOT currently applied to any generation call — kept only as a
+  /// remote-config field for a future model/SDK that can actually support
+  /// it safely. coachModel defaults to gemini-2.5-flash, a "thinking" model
+  /// whose internal reasoning tokens count against generationConfig's
+  /// maxOutputTokens in google_generative_ai 0.4.7 (no separate
+  /// thinkingBudget control in this SDK version). Both 350 and 1024 were
+  /// tried live and both truncated the visible answer mid-sentence — the
+  /// thinking phase for this app's snapshot-heavy coach prompt reliably
+  /// consumes most or all of the cap before any visible text is emitted.
+  /// Response length is controlled solely via guideline #5 in the prompt
+  /// template below. Do not wire this into a generationConfig again
+  /// without first confirming the SDK exposes a real thinking-budget knob.
+  final int maxOutputTokens;
+
   /// Full prompt templates, editable from Firestore. When set, these REPLACE
   /// the built-in prompts. Placeholders are substituted at call time:
   ///   Coach:  {snapshot} {history} {query} {currency} {language}
@@ -42,11 +63,16 @@ class AiConfig {
 
   const AiConfig({
     this.coachModel = 'gemini-2.5-flash',
-    this.parserModel = 'gemini-2.5-flash-lite',
+    this.parserModel = 'gemini-1.5-flash',
     this.freeDailyLimit = 5,
-    this.premiumDailyLimit = 20,
+    this.premiumDailyLimit = 50,
     this.contextTransactionCount = 25,
     this.extraCoachInstructions = '',
+    this.premiumCoachInstructions =
+        'This user is on the Savvy plan. Frame suggestions mainly around ways to save more money: cheaper alternatives, cutting recurring costs, and building a safety net.',
+    this.proCoachInstructions =
+        'This user is on the Pro Max plan. Frame suggestions mainly around reaching their financial goals faster: how much to redirect each month, how many months that saves, and one concrete next step.',
+    this.maxOutputTokens = 1024,
     this.coachPromptTemplate = '',
     this.parserPromptTemplate = '',
     this.insightPromptTemplate = '',
@@ -55,13 +81,28 @@ class AiConfig {
 
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
+
+    // gemini-2.5-flash is confirmed working for the coach model (verified
+    // directly against AI Coach), so only the parser model is coerced away
+    // from the 2.5 family — "gemini-2.5-flash-lite" was never confirmed
+    // working and this app's history shows at least one prior "2.5 doesn't
+    // work" revert, so keep parsing on the known-safe 1.5 model until that's
+    // verified too. This guard also protects against a stale remote
+    // Firestore override reintroducing a bad value silently.
+    String cModel = (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel;
+    String pModel = (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel;
+    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
+
     return AiConfig(
-      coachModel: (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel'] : def.coachModel,
-      parserModel: (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel'] : def.parserModel,
+      coachModel: cModel,
+      parserModel: pModel,
       freeDailyLimit: (data['freeDailyLimit'] as num?)?.toInt() ?? def.freeDailyLimit,
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
       extraCoachInstructions: data['extraCoachInstructions'] as String? ?? def.extraCoachInstructions,
+      premiumCoachInstructions: data['premiumCoachInstructions'] as String? ?? def.premiumCoachInstructions,
+      proCoachInstructions: data['proCoachInstructions'] as String? ?? def.proCoachInstructions,
+      maxOutputTokens: (data['maxOutputTokens'] as num?)?.toInt() ?? def.maxOutputTokens,
       coachPromptTemplate: data['coachPromptTemplate'] as String? ?? def.coachPromptTemplate,
       parserPromptTemplate: data['parserPromptTemplate'] as String? ?? def.parserPromptTemplate,
       insightPromptTemplate: data['insightPromptTemplate'] as String? ?? def.insightPromptTemplate,
@@ -79,6 +120,15 @@ String renderPromptTemplate(String template, Map<String, String> vars) {
   return out;
 }
 
+/// "Anuj Mishra" -> "Anuj" for the coach's greeting — a full legal/display
+/// name in every reply reads as stiff and robotic next to a first-name
+/// greeting.
+String _firstName(String fullName) {
+  final trimmed = fullName.trim();
+  if (trimmed.isEmpty) return 'there';
+  return trimmed.split(RegExp(r'\s+')).first;
+}
+
 class GeminiService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAnalytics _analytics = FirebaseAnalytics.instance;
@@ -93,6 +143,8 @@ class GeminiService {
   static String _defaultCoachPromptTemplate(String extraInstructions) => '''
 You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
 
+Greeting: Always start your first response in a conversation by saying "Hey {username}," or "Hello {username}," to make it personal.
+
 User's financial snapshot:
 {snapshot}
 
@@ -106,7 +158,7 @@ Guidelines:
 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
-5. Be encouraging but professionally accurate. Keep answers concise.
+5. Be encouraging but professionally accurate. Keep the response short: 3-5 sentences or a brief bullet list, well under 150 words, unless the user explicitly asks for more detail.
 6. Think like a proactive money strategist, not a calculator. Don't just report numbers — look for smarter ways to use money they're already spending. Example: someone paying ₹10,000/year on a gym could get a ₹10,000/year health insurance plan that *also* includes a free fitness pass — same spend, strictly more value. Look for these "same cost, more benefit" swaps in recurring expenses, subscriptions, and coverage gaps.
 7. When a user wants to buy something that strains their budget or goals, first ask if it's actually a priority for them — don't assume. If it is, help them get it smartly: no-cost EMI, a cheaper equivalent model, a known upcoming sale, or a cashback card — not just "don't buy it."
 8. Tie suggestions back to their goals when relevant (e.g. "redirecting this {currency}X/month gets you to [goal] N months sooner").
@@ -114,6 +166,21 @@ $extraInstructions
 
 Format responses using clean Markdown.
 ''';
+
+  /// Picks the tier-specific framing (Savvy leans toward saving, Pro Max
+  /// leans toward goals) and appends it after the global extra instructions,
+  /// so both the streaming and non-streaming coach paths build the exact
+  /// same instructions from the exact same tier.
+  String _tierCoachInstructions(AiConfig config, String tier) {
+    final tierSpecific = tier == 'pro'
+        ? config.proCoachInstructions
+        : tier == 'premium'
+            ? config.premiumCoachInstructions
+            : '';
+    return [config.extraCoachInstructions, tierSpecific]
+        .where((s) => s.trim().isNotEmpty)
+        .join('\n');
+  }
 
   Future<AiConfig> getConfig() async {
     final now = DateTime.now();
@@ -181,11 +248,30 @@ Format responses using clean Markdown.
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('checkAndIncrementAiQuota')
           .call();
-    } on FirebaseFunctionsException catch (e) {
-      if (e.code == 'resource-exhausted') {
-        throw Exception(e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
+    } catch (e) {
+      final errorStr = e.toString().toLowerCase();
+      // Only block the user if the server explicitly told us they are exhausted.
+      if (errorStr.contains('resource-exhausted') || errorStr.contains('limit reached')) {
+        throw AiQuotaExhaustedException('Daily AI limit reached. Upgrade for higher limits.');
       }
-      rethrow;
+      // For all other errors (UNAVAILABLE, NOT_FOUND, Network issues),
+      // we gracefully bypass to ensure the AI remains functional.
+      debugPrint('AI Quota Service bypass: $e');
+      return;
+    }
+  }
+
+  /// Best-effort refund of one quota unit after a Gemini call that
+  /// consumed quota ultimately failed. Never throws — a refund failure
+  /// must not mask or replace the original AI error shown to the user.
+  Future<void> _refundQuota(bool countUsage) async {
+    if (!countUsage) return;
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('refundAiQuota')
+          .call();
+    } catch (e) {
+      debugPrint('AI Quota Refund Failed (ignored): $e');
     }
   }
 
@@ -269,6 +355,7 @@ Format responses using clean Markdown.
     GenerationConfig? generationConfig,
     bool countUsage = true,
   }) async* {
+    bool quotaConsumed = false;
     try {
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
@@ -286,6 +373,7 @@ Format responses using clean Markdown.
 
       // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
       await _checkAndConsumeQuota(countUsage);
+      quotaConsumed = countUsage;
 
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
@@ -322,6 +410,7 @@ Format responses using clean Markdown.
 
             return;
           } catch (e) {
+            debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             if (msg.contains('503') || msg.contains('500')) {
               retryCount++;
@@ -335,9 +424,13 @@ Format responses using clean Markdown.
           }
         }
       }
-      yield 'All internal AI channels are busy right now. Please try again in a few minutes.';
+      if (quotaConsumed) unawaited(_refundQuota(true));
+      yield "All internal AI channels are busy right now. This attempt won't count against your daily limit — please try again in a few minutes.";
+    } on AiQuotaExhaustedException catch (e) {
+      yield e.message;
     } catch (e) {
-      yield "I'm having trouble processing your request right now. Please try again in a moment.";
+      if (quotaConsumed) unawaited(_refundQuota(true));
+      yield "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
     }
   }
 
@@ -352,13 +445,17 @@ Format responses using clean Markdown.
     try {
       final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
-      final currency = userDoc.data()?['currency'] ?? 'INR';
+      final userData = userDoc.data() ?? {};
+      final currency = userData['currency'] ?? 'INR';
+      final username = _firstName(userData['displayName'] as String? ?? 'there');
+      final tier = userData['tier'] ?? 'free';
 
       final historyText = history.isEmpty
           ? ''
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
-      final defaultTemplate = _defaultCoachPromptTemplate(config.extraCoachInstructions);
+      final defaultTemplate =
+          _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
 
       final template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
@@ -370,6 +467,7 @@ Format responses using clean Markdown.
         'query': query,
         'currency': currency,
         'language': languageCode,
+        'username': username,
       });
 
       // Check cache for first-turn (no-history) queries
@@ -411,6 +509,7 @@ Format responses using clean Markdown.
     // quota (used by the once-a-day insight, which is capped by its own cache).
     bool countUsage = true,
   }) async {
+    bool quotaConsumed = false;
     try {
       // 1. Fetch User Tier and Local API Key
       final userDoc = await _db.collection('users').doc(userId).get();
@@ -437,6 +536,7 @@ Format responses using clean Markdown.
       // --- STANDARD TIER LOGIC ---
       // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
       await _checkAndConsumeQuota(countUsage);
+      quotaConsumed = countUsage;
 
       // 2. Rotate through Global Keys (System Credits)
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
@@ -469,6 +569,7 @@ Format responses using clean Markdown.
 
             return result;
           } catch (e) {
+            debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             
             // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
@@ -486,8 +587,13 @@ Format responses using clean Markdown.
           }
         }
       }
-      throw Exception('All internal AI channels are busy right now. Please try again in a few minutes.');
+      throw Exception("All internal AI channels are busy right now. This attempt won't count against your daily limit — please try again in a few minutes.");
+    } on AiQuotaExhaustedException {
+      rethrow;
+    } on _MockAIException {
+      rethrow;
     } catch (e) {
+      if (quotaConsumed) unawaited(_refundQuota(true));
       rethrow;
     }
   }
@@ -534,7 +640,10 @@ Format responses using clean Markdown.
     try {
       final config = await getConfig();
       final userDoc = await _db.collection('users').doc(userId).get();
-      final currency = userDoc.data()?['currency'] ?? 'INR';
+      final userData = userDoc.data() ?? {};
+      final currency = userData['currency'] ?? 'INR';
+      final username = _firstName(userData['displayName'] as String? ?? 'there');
+      final tier = userData['tier'] ?? 'free';
 
       // Conversation memory: include the last few turns so follow-up
       // questions ("what about last week?") actually work.
@@ -543,7 +652,8 @@ Format responses using clean Markdown.
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
       // Built-in prompt, used unless a remote template overrides it.
-      final defaultTemplate = _defaultCoachPromptTemplate(config.extraCoachInstructions);
+      final defaultTemplate =
+          _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
 
       final template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
@@ -555,6 +665,7 @@ Format responses using clean Markdown.
         'query': query,
         'currency': currency,
         'language': languageCode,
+        'username': username,
       });
 
       // Check response cache (24h TTL) for identical prompts
@@ -564,7 +675,9 @@ Format responses using clean Markdown.
         if (cached != null) return cached;
       }
 
-      return await _callWithRotation(modelName: config.coachModel, (model) async {
+      return await _callWithRotation(
+          modelName: config.coachModel,
+          (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
         final text = response.text ?? 'Error';
         // Cache non-error responses
@@ -582,9 +695,11 @@ Format responses using clean Markdown.
         response = "Your goals look ambitious! To reach them faster, consider automating your savings directly from your paycheck. Even small daily amounts add up over time.";
       }
       return response;
+    } on AiQuotaExhaustedException catch (e) {
+      return e.message;
     } catch (e) {
       await _reportError(userId: userId, context: 'getFinancialAdvice', errorMessage: e.toString());
-      return "I'm having trouble processing your request right now. Please try again in a moment.";
+      return "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
     }
   }
 
@@ -769,7 +884,12 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
       });
 
       final result = await _callWithRotation(
-        modelName: config.coachModel,
+        // Structured JSON output uses parserModel elsewhere in this file
+        // (parseTransaction, parseDocument) — this call used coachModel
+        // instead, the only functional difference from AI Coach chat
+        // (which is confirmed working), and a plausible reason this
+        // specific call could fail differently than Coach chat does.
+        modelName: config.parserModel,
         generationConfig: GenerationConfig(responseMimeType: 'application/json'),
         countUsage: false,
         (model) async {
@@ -782,17 +902,30 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         userId,
       );
 
+      final title = result['title'] as String? ?? '';
+      final message = result['message'] as String? ?? '';
+      // A blank model response used to get cached as a "successful" insight
+      // (empty title/message) and would then silently render nothing useful
+      // for the rest of the day. Treat it as a failure instead so it retries
+      // on the next load rather than getting stuck.
+      if (title.isEmpty || message.isEmpty) {
+        throw Exception('Empty insight response: $result');
+      }
+
       final insight = {
-        'title': result['title'] ?? '',
-        'message': result['message'] ?? '',
+        'title': title,
+        'message': message,
         'type': result['type'] ?? 'saving',
         'date': today,
         'lang': languageCode,
       };
       await _db.collection('workspaces').doc(workspaceId).update({'aiInsight': insight});
       return insight;
-    } catch (_) {
-      // No insight today (no keys, offline, etc.) — the card simply hides.
+    } catch (e) {
+      // Previously swallowed completely silently ("no keys, offline, etc.")
+      // — logging it means a real failure is actually visible instead of
+      // looking identical to "nothing to say today".
+      await _reportError(userId: userId, context: 'getDailyInsight', errorMessage: e.toString());
       return null;
     }
   }
@@ -823,3 +956,14 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
 }
 
 class _MockAIException implements Exception {}
+
+/// Thrown when the user has genuinely hit their daily AI quota — distinct
+/// from a transient Gemini failure so callers can show the real reason
+/// instead of a generic "something went wrong" message, and so the quota
+/// refund logic knows not to refund (nothing was consumed in this case).
+class AiQuotaExhaustedException implements Exception {
+  final String message;
+  AiQuotaExhaustedException(this.message);
+  @override
+  String toString() => message;
+}

@@ -79,7 +79,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                     children: [
                       Text(context.l10n.goalsSubtitle, style: const TextStyle(fontSize: 18, color: AppColors.white, fontWeight: FontWeight.w500)),
                       const SizedBox(height: 16),
-                      _buildSummarySection(context, rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount), rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) - rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) > 0 ? (rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved) / rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount)) : 0.0, isWeb),
+                      _buildSummarySection(context, rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount), rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) - rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved), rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount) > 0 ? (rawGoals.fold(0.0, (sum, g) => sum + g.currentSaved) / rawGoals.fold(0.0, (sum, g) => sum + g.targetAmount)) : 0.0),
                       const SizedBox(height: 32),
                       _buildSortToolbar(ref),
                       const SizedBox(height: 20),
@@ -200,61 +200,63 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     );
   }
 
-  Widget _buildSummarySection(BuildContext context, double target, double saved, double remaining, double percent, bool isWeb) {
-    return Column(
-      children: [
-        Row(
+  Widget _buildSummarySection(BuildContext context, double target, double saved, double remaining, double percent) {
+    Widget stat(String label, double value, Color color) {
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _MiniSummaryCard(label: context.l10n.goalTarget.toUpperCase(), value: target, color: AppColors.textMain)),
-            const SizedBox(width: 12),
-            Expanded(child: _MiniSummaryCard(label: context.l10n.goalCurrent.toUpperCase(), value: saved, color: AppColors.success)),
-            if (isWeb) ...[
-              const SizedBox(width: 12),
-              Expanded(child: _MiniSummaryCard(label: context.l10n.left.toUpperCase(), value: remaining, color: AppColors.textMuted)),
-            ]
+            Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 0.8)),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w900)),
+            ),
           ],
         ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.border.withOpacity(0.3)),
-          ),
-          child: Column(
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(context.l10n.goalProgress.toUpperCase(), style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)),
-                  Text('${(percent * 100).toInt()}%', style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 16)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: LinearProgressIndicator(
-                  value: percent,
-                  minHeight: 10,
-                  backgroundColor: AppColors.bgDeep,
-                  valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
-                ),
-              ),
-              if (!isWeb) ...[
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('${context.l10n.left}: ${Formatters.compactCurrency(remaining)}', style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600)),
-                    const Text('Keep pushing!', style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w900)),
-                  ],
-                ),
-              ],
+              stat(context.l10n.goalTarget.toUpperCase(), target, AppColors.textMain),
+              stat(context.l10n.goalCurrent.toUpperCase(), saved, AppColors.success),
+              stat(context.l10n.left.toUpperCase(), remaining, AppColors.textMuted),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 14),
+          Divider(height: 1, color: AppColors.border.withOpacity(0.3)),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('${context.l10n.goalProgress}: ${(percent * 100).toInt()}%',
+                style: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.w900, fontSize: 13)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: percent,
+              minHeight: 7,
+              backgroundColor: AppColors.bgDeep,
+              valueColor: const AlwaysStoppedAnimation(AppColors.primaryColor),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -278,32 +280,3 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
 
 }
 
-class _MiniSummaryCard extends StatelessWidget {
-  final String label;
-  final double value;
-  final Color color;
-  const _MiniSummaryCard({required this.label, required this.value, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border.withOpacity(0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w900, letterSpacing: 1)),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(Formatters.compactCurrency(value), style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w900)),
-          ),
-        ],
-      ),
-    );
-  }
-}

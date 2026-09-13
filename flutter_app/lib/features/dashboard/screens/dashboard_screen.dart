@@ -198,7 +198,9 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
       recAsync.isLoading && !recAsync.hasValue;
   if (allLoadingNoData) return const AsyncValue.loading();
 
-  final name = wsData['name'] as String? ?? userData['displayName'] as String? ?? 'User';
+  // Always the signed-in user's own name — never the active workspace's
+  // name, which is shown separately below the greeting.
+  final name = userData['displayName'] as String? ?? 'User';
   final currency = userData['currency'] as String? ?? 'INR';
   final totalBalance = (wsData['totalBalance'] as num?)?.toDouble() ?? 0.0;
   final showProjections = userData['showProjections'] as bool? ?? false;
@@ -352,13 +354,13 @@ class _DashboardSkeleton extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 1200),
           child: SingleChildScrollView(
             physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Greeting skeleton
                 ShimmerBox(width: 220, height: 20, borderRadius: 6),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 // Balance card skeleton
                 ShimmerBox(height: isWeb ? 140 : 200, borderRadius: 24),
                 const SizedBox(height: 24),
@@ -448,7 +450,6 @@ class _DashboardView extends ConsumerWidget {
     final perms = ref.watch(workspacePermissionsProvider);
     final workspace = ref.watch(currentWorkspaceProvider);
     final canCreate = workspace == null || RbacHelper.canCreateTransactions(perms);
-    final userId = ref.watch(currentUserProvider)?.uid;
     final range = ref.watch(timeRangeProvider);
     final customRange = ref.watch(customDateRangeProvider);
 
@@ -462,7 +463,7 @@ class _DashboardView extends ConsumerWidget {
           constraints: const BoxConstraints(maxWidth: 1200),
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -473,50 +474,34 @@ class _DashboardView extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          RichText(
-                            text: TextSpan(
-                              style: TextStyle(fontSize: isWeb ? 22 : 19, letterSpacing: -0.5),
-                              children: [
-                                TextSpan(
-                                  text: '${_getGreeting(context)}, ',
-                                  style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textMuted),
-                                ),
-                                TextSpan(
-                                  text: data.name == 'User' ? 'Welcome' : data.name.split(' ').first,
-                                  style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryColor),
-                                ),
-                              ],
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: RichText(
+                              maxLines: 1,
+                              text: TextSpan(
+                                style: TextStyle(
+                                    fontSize: isWeb ? 32 : 22,
+                                    letterSpacing: -0.5),
+                                children: [
+                                  TextSpan(
+                                    text: '${_getGreeting(context)}, ',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.textMuted),
+                                  ),
+                                  TextSpan(
+                                    text: data.name == 'User'
+                                        ? 'Welcome'
+                                        : data.name.split(' ').first,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.primaryColor),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          if (workspace != null) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  RbacHelper.roleIconForWorkspace(workspace, userId),
-                                  size: 11,
-                                  color: RbacHelper.roleColorForWorkspace(workspace, userId),
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    workspace.isPersonal
-                                        ? workspace.name
-                                        : '${workspace.name} · ${RbacHelper.roleDisplayName(workspace, userId)}',
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textMuted.withOpacity(0.8),
-                                      letterSpacing: 0.1,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
                           if (range == TimeRange.custom && customRange != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
@@ -531,7 +516,7 @@ class _DashboardView extends ConsumerWidget {
                     if (isWeb) _TimeRangeSelector(),
                   ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 
                 _TotalBalanceCard(
                   balance: data.balance,
@@ -590,7 +575,7 @@ class _DashboardView extends ConsumerWidget {
                         Container(key: smartInputKey, child: SmartAiInput(currency: data.currency))
                       else
                         const _ViewOnlyQuickLogBanner(),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 24),
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       DashboardPieChart(data: data.categoryBreakdown, currency: data.currency, totalIncome: data.totalIncome, categoryTypes: categories),
@@ -1168,7 +1153,7 @@ class _TransactionItem extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(24),
           child: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
@@ -1176,56 +1161,56 @@ class _TransactionItem extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 54, height: 54,
+                  width: 46, height: 46,
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     _getIcon(tx.icon, isIncome),
                     color: color,
-                    size: 26,
+                    size: 22,
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.bgDeep,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(tx.category,
-                                style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w700)),
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w700)),
                           ),
                           Text(Formatters.dateShort(tx.date),
-                              style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                              style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                         ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 14),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                    Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: currency)}',
                       style: TextStyle(
                         color: color,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
                       )),
                   ],
                 ),

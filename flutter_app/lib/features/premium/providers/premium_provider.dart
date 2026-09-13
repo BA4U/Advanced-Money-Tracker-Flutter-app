@@ -1,41 +1,46 @@
-import 'dart:convert';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:purchases_flutter/purchases_flutter.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/revenuecat_service.dart';
 import '../models/subscription_tier.dart';
 import '../../../core/utils/error_handler.dart';
 
 class PremiumState {
   final List<SubscriptionTier> tiers;
   final SubscriptionTier? currentUserTier;
-  final String? razorpayKeyId;
   final bool loading;
   final String? error;
+  final int? expiresAt;
+  final String? billingCycle;
 
   PremiumState({
     this.tiers = const [],
     this.currentUserTier,
-    this.razorpayKeyId,
     this.loading = false,
     this.error,
+    this.expiresAt,
+    this.billingCycle,
   });
 
   PremiumState copyWith({
     List<SubscriptionTier>? tiers,
     SubscriptionTier? currentUserTier,
-    String? razorpayKeyId,
     bool? loading,
     String? error,
+    int? expiresAt,
+    String? billingCycle,
   }) {
     return PremiumState(
       tiers: tiers ?? this.tiers,
       currentUserTier: currentUserTier ?? this.currentUserTier,
-      razorpayKeyId: razorpayKeyId ?? this.razorpayKeyId,
       loading: loading ?? this.loading,
       error: error ?? this.error,
+      expiresAt: expiresAt ?? this.expiresAt,
+      billingCycle: billingCycle ?? this.billingCycle,
     );
   }
 }
@@ -49,36 +54,52 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
 
   Future<void> _init() async {
     await fetchTiers();
-    await fetchPaymentConfig();
-    
+    _setupRevenueCatListener();
+
     ref.listen(currentUserProvider, (previous, next) {
       if (next != null) {
         _loadUserSubscription(next.uid);
       }
     });
-    
+
     final user = ref.read(currentUserProvider);
     if (user != null) {
       _loadUserSubscription(user.uid);
     }
   }
 
-  Future<void> fetchPaymentConfig() async {
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('system_config')
-          .doc('payments')
-          .get();
-          
-      if (doc.exists) {
-        state = state.copyWith(razorpayKeyId: doc.data()?['razorpay_key_id']);
-      } else {
-        // No payment config found — payments will be blocked until the
-        // document is created with a valid razorpay_key_id.
-        state = state.copyWith(razorpayKeyId: null);
+  void _setupRevenueCatListener() {
+    Purchases.addCustomerInfoUpdateListener((customerInfo) {
+      _syncFromRevenueCat(customerInfo);
+    });
+  }
+
+  Future<void> _syncFromRevenueCat(CustomerInfo customerInfo) async {
+    final rc = RevenueCatService();
+    final hasEntitlement = rc.hasEntitlement(customerInfo);
+
+    if (!hasEntitlement) {
+      // Entitlement lost — subscription expired or was revoked
+      final currentTier = state.currentUserTier;
+      if (currentTier != null && currentTier.id != 'free') {
+        await downgradeToFree();
       }
+      return;
+    }
+
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('syncRevenueCatEntitlement');
+      await callable.call({
+        'userId': user.uid,
+        'productId': rc.getActiveProductId(customerInfo),
+        'entitlementId': rc.activeEntitlementId(customerInfo),
+        'expiresAt': rc.getExpiryMillis(customerInfo),
+      });
     } catch (e) {
-      debugPrint('Error fetching payment config: $e');
+      debugPrint('Error syncing RevenueCat entitlement: $e');
     }
   }
 
@@ -89,7 +110,6 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       List<SubscriptionTier> tiers;
       if (query.docs.isEmpty) {
         tiers = _getDefaultTiers();
-        // Seed Firestore if empty
         final batch = FirebaseFirestore.instance.batch();
         for (final t in tiers) {
           batch.set(FirebaseFirestore.instance.collection('subscription_tiers').doc(t.id), t.toMap());
@@ -170,9 +190,25 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       final userDoc = await ref.read(firestoreServiceProvider).userDoc(uid).get();
       final userData = userDoc.data();
       if (userData != null) {
-        final tierId = userData['tier'] as String? ?? 'free';
-        // Find matching tier from state.tiers or fallback
-        final tier = state.tiers.firstWhere((t) => t.id == tierId, 
+        var tierId = userData['tier'] as String? ?? 'free';
+        final planExpiresAt = userData['planExpiresAt'] as int?;
+
+        // ── Expiry safety net ─────────────────────────────────────────────
+        // If the user has a paid plan but it has expired, downgrade them to
+        // free immediately. This catches cases where the RevenueCat webhook
+        // was missed or the Razorpay (web) plan expired.
+        if (tierId != 'free' && planExpiresAt != null &&
+            planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
+          await ref.read(firestoreServiceProvider).userDoc(uid).set({
+            'tier': 'free',
+            'aiDailyLimit': 5,
+            'planExpiresAt': null,
+            'paymentStatus': 'expired',
+          }, SetOptions(merge: true));
+          tierId = 'free';
+        }
+
+        final tier = state.tiers.firstWhere((t) => t.id == tierId,
           orElse: () => SubscriptionTier(
             id: 'free',
             name: 'Free',
@@ -182,7 +218,11 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
             features: ['Basic Tracking'],
           )
         );
-        state = state.copyWith(currentUserTier: tier);
+        state = state.copyWith(
+          currentUserTier: tier,
+          expiresAt: tierId == 'free' ? null : planExpiresAt,
+          billingCycle: userData['billingCycle'] as String?,
+        );
       }
     } catch (e) {
       debugPrint('Error loading user subscription: $e');
@@ -195,39 +235,67 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
 
     state = state.copyWith(loading: true);
     try {
-      final paymentId = paymentData?['payment_id'] as String?;
-      final orderId = paymentData?['order_id'] as String?;
-      final signature = paymentData?['signature'] as String?;
+      final productId = paymentData?['productId'] as String?;
+      final expiresAt = paymentData?['expiresAt'] as int?;
+      final source = paymentData?['source'] as String?;
 
-      if (paymentId == null || orderId == null || signature == null) {
-        throw Exception('Payment could not be verified. Please contact support if you were charged.');
-      }
-
-      // The server re-verifies the Razorpay signature, confirms the payment
-      // was actually captured at the order's own fixed price, then grants
-      // the tier via Admin SDK. The client never writes `tier` directly —
-      // firestore.rules blocks that write, by design.
-      final response = await http.post(
-        Uri.parse('https://app.advancedmoneytracker.com/api/verify-payment'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'paymentId': paymentId,
-          'orderId': orderId,
-          'signature': signature,
-          'userId': user.uid,
-          'userName': user.displayName ?? 'User',
-        }),
-      );
-
-      final result = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || result['verified'] != true) {
-        throw Exception(result['error']?.toString() ?? 'Payment verification failed.');
-      }
-
+      // The Firestore sync for a purchase is performed by a single owner:
+      //   • Mobile (RevenueCat): this notifier's own RevenueCat listener,
+      //     which fires on every CustomerInfo update (including right after a
+      //     purchase and on app launch when an entitlement is already active).
+      //   • Web (Razorpay): the Vercel Razorpay webhook, server-side.
+      // So we must NOT call the cloud function from here — doing so would
+      // double-sync on mobile. Just reload the latest subscription state.
       await _loadUserSubscription(user.uid);
       state = state.copyWith(loading: false);
     } catch (e) {
       state = state.copyWith(error: ErrorHandler.userFriendlyError(e), loading: false);
+    }
+  }
+
+  Future<void> refreshFromRevenueCat() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      final customerInfo = await Purchases.getCustomerInfo();
+      await _syncFromRevenueCat(customerInfo);
+      await _loadUserSubscription(user.uid);
+    } catch (e) {
+      debugPrint('Error refreshing from RevenueCat: $e');
+    }
+  }
+
+  Future<void> downgradeToFree() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      await ref.read(firestoreServiceProvider).userDoc(user.uid).set({
+        'tier': 'free',
+        'aiDailyLimit': 5,
+        'planExpiresAt': null,
+        'paymentStatus': 'expired',
+      }, SetOptions(merge: true));
+
+      final freeTier = state.tiers.firstWhere(
+        (t) => t.id == 'free',
+        orElse: () => SubscriptionTier(
+          id: 'free',
+          name: 'Free',
+          price: 0,
+          currency: 'INR',
+          billingCycle: 'monthly',
+          features: ['Basic Tracking'],
+        ),
+      );
+      state = state.copyWith(
+        currentUserTier: freeTier,
+        expiresAt: null,
+        billingCycle: null,
+      );
+    } catch (e) {
+      debugPrint('Error downgrading to free: $e');
     }
   }
 }
@@ -238,6 +306,19 @@ final premiumProvider = StateNotifierProvider<PremiumNotifier, PremiumState>((re
 
 final userSubscriptionProvider = Provider<SubscriptionTier?>((ref) {
   return ref.watch(premiumProvider).currentUserTier;
+});
+
+/// Millis-since-epoch the current plan renews/ends, or null if unknown/free.
+/// Only meaningful alongside a paid `userSubscriptionProvider` tier — always
+/// check `tier.id != 'free'` before displaying, since a stale value can
+/// linger in Firestore after a downgrade with no active entitlement.
+final subscriptionExpiryProvider = Provider<int?>((ref) {
+  return ref.watch(premiumProvider).expiresAt;
+});
+
+/// 'monthly' or 'yearly' for the current plan, or null if unknown/free.
+final subscriptionBillingCycleProvider = Provider<String?>((ref) {
+  return ref.watch(premiumProvider).billingCycle;
 });
 
 final isPremiumProvider = Provider<bool>((ref) {

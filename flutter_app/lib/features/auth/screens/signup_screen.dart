@@ -30,7 +30,8 @@ class SignupScreen extends ConsumerStatefulWidget {
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
 }
 
-class _SignupScreenState extends ConsumerState<SignupScreen> {
+class _SignupScreenState extends ConsumerState<SignupScreen>
+    with SingleTickerProviderStateMixin {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
@@ -40,39 +41,66 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   bool _confirmVisible = false;
   bool _termsAccepted = false;
 
+  /// Drives a brief highlight on the terms checkbox when someone taps
+  /// Sign Up / Google without checking it first — makes it obvious what's
+  /// blocking them instead of the button just appearing to do nothing.
+  late final AnimationController _termsPulseController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  );
+  late final Animation<double> _termsScale =
+      Tween<double>(begin: 1.0, end: 1.08).animate(
+    CurvedAnimation(parent: _termsPulseController, curve: Curves.easeInOut),
+  );
+
   /// Preserved redirect target after email verification
-  String? get _redirect => GoRouterState.of(context).uri.queryParameters['redirect'];
+  String? get _redirect =>
+      GoRouterState.of(context).uri.queryParameters['redirect'];
+
+  Future<void> _flagTermsRequired() async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+            'Please check the Terms of Service & Privacy Policy box to continue'),
+        backgroundColor: AppColors.danger,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    for (var i = 0; i < 2; i++) {
+      await _termsPulseController.forward();
+      await _termsPulseController.reverse();
+    }
+  }
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
+    _termsPulseController.dispose();
     super.dispose();
   }
 
   Future<void> _signup() async {
-    if (!_formKey.currentState!.validate()) return;
     if (!_termsAccepted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please accept the Terms of Service and Privacy Policy'), backgroundColor: AppColors.danger),
-      );
+      _flagTermsRequired();
       return;
     }
+    if (!_formKey.currentState!.validate()) return;
     setState(() => _loading = true);
     try {
       final result = await ref.read(authServiceProvider).signUpWithEmail(
-        _emailController.text.trim(),
-        _passwordController.text,
-      );
+            _emailController.text.trim(),
+            _passwordController.text,
+          );
       final user = result.user;
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
         await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
-          user.uid,
-          user.email ?? _emailController.text.trim(),
-          user.displayName,
-        );
+              user.uid,
+              user.email ?? _emailController.text.trim(),
+              user.displayName,
+            );
         await ref.read(authServiceProvider).sendVerificationEmail();
       }
       if (mounted) {
@@ -84,7 +112,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          SnackBar(
+              content: Text(ErrorHandler.userFriendlyError(e)),
+              backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -94,9 +124,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
 
   Future<void> _googleLogin() async {
     if (!_termsAccepted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please accept the Terms of Service and Privacy Policy'), backgroundColor: AppColors.danger),
-      );
+      _flagTermsRequired();
       return;
     }
 
@@ -120,10 +148,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       if (user != null) {
         await ref.read(firestoreServiceProvider).syncUserProfile(user);
         await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
-          user.uid,
-          user.email ?? '',
-          user.displayName,
-        );
+              user.uid,
+              user.email ?? '',
+              user.displayName,
+            );
       }
     } catch (e) {
       if (mounted) {
@@ -131,7 +159,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         if (e.toString().contains('cancelled')) return;
 
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          SnackBar(
+              content: Text(ErrorHandler.userFriendlyError(e)),
+              backgroundColor: AppColors.danger),
         );
       }
     } finally {
@@ -211,7 +241,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         ),
                         const SizedBox(height: 16),
                         const Text('Create Account',
-                          style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textMain)),
+                            style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textMain)),
                         const SizedBox(height: 48),
                         TextFormField(
                           controller: _emailController,
@@ -237,8 +270,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                             suffixIcon: IconButton(
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(),
-                              icon: Icon(_passwordVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
-                              onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
+                              icon: Icon(_passwordVisible
+                                  ? PhosphorIcons.eye()
+                                  : PhosphorIcons.eyeSlash()),
+                              onPressed: () => setState(
+                                  () => _passwordVisible = !_passwordVisible),
                             ),
                           ),
                           obscureText: !_passwordVisible,
@@ -256,51 +292,95 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                             suffixIcon: IconButton(
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(),
-                              icon: Icon(_confirmVisible ? PhosphorIcons.eye() : PhosphorIcons.eyeSlash()),
-                              onPressed: () => setState(() => _confirmVisible = !_confirmVisible),
+                              icon: Icon(_confirmVisible
+                                  ? PhosphorIcons.eye()
+                                  : PhosphorIcons.eyeSlash()),
+                              onPressed: () => setState(
+                                  () => _confirmVisible = !_confirmVisible),
                             ),
                           ),
                           obscureText: !_confirmVisible,
-                          validator: (v) => Validators.confirmPassword(v, _passwordController.text),
+                          validator: (v) => Validators.confirmPassword(
+                              v, _passwordController.text),
                         ),
                         const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.03),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white.withOpacity(0.05)),
-                          ),
+                        AnimatedBuilder(
+                          animation: _termsPulseController,
+                          builder: (context, child) {
+                            final t = _termsPulseController.value;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Color.lerp(
+                                    Colors.white.withOpacity(0.03),
+                                    AppColors.danger.withOpacity(0.1),
+                                    t),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: Color.lerp(
+                                        Colors.white.withOpacity(0.05),
+                                        AppColors.danger,
+                                        t)!,
+                                    width: 1.2),
+                              ),
+                              child: child,
+                            );
+                          },
                           child: Row(
                             children: [
-                              SizedBox(
-                                height: 24, width: 24,
-                                child: Checkbox(
-                                  value: _termsAccepted,
-                                  onChanged: (v) => setState(() => _termsAccepted = v ?? false),
-                                  activeColor: AppColors.primaryColor,
-                                  side: const BorderSide(color: AppColors.textMuted),
+                              ScaleTransition(
+                                scale: _termsScale,
+                                child: SizedBox(
+                                  height: 24,
+                                  width: 24,
+                                  child: Checkbox(
+                                    value: _termsAccepted,
+                                    onChanged: (v) => setState(
+                                        () => _termsAccepted = v ?? false),
+                                    activeColor: AppColors.primaryColor,
+                                    side: const BorderSide(
+                                        color: AppColors.textMuted),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
                               Expanded(
                                 child: Text.rich(
                                   TextSpan(
                                     text: 'I agree to the ',
-                                    style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                                    style: const TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 12),
                                     children: [
                                       TextSpan(
                                         text: 'Terms of Service',
-                                        style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                        style: const TextStyle(
+                                            color: AppColors.primaryColor,
+                                            decoration:
+                                                TextDecoration.underline,
+                                            fontWeight: FontWeight.bold),
                                         recognizer: TapGestureRecognizer()
-                                          ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/terms/'), mode: LaunchMode.externalApplication),
+                                          ..onTap = () => launchUrl(
+                                              Uri.parse(
+                                                  'https://www.advancedmoneytracker.com/terms/'),
+                                              mode: LaunchMode
+                                                  .externalApplication),
                                       ),
                                       const TextSpan(text: ' and '),
                                       TextSpan(
                                         text: 'Privacy Policy',
-                                        style: const TextStyle(color: AppColors.primaryColor, decoration: TextDecoration.underline, fontWeight: FontWeight.bold),
+                                        style: const TextStyle(
+                                            color: AppColors.primaryColor,
+                                            decoration:
+                                                TextDecoration.underline,
+                                            fontWeight: FontWeight.bold),
                                         recognizer: TapGestureRecognizer()
-                                          ..onTap = () => launchUrl(Uri.parse('https://www.advancedmoneytracker.com/privacy/'), mode: LaunchMode.externalApplication),
+                                          ..onTap = () => launchUrl(
+                                              Uri.parse(
+                                                  'https://www.advancedmoneytracker.com/privacy/'),
+                                              mode: LaunchMode
+                                                  .externalApplication),
                                       ),
                                     ],
                                   ),
@@ -310,48 +390,70 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton(
-                            onPressed: (_loading || !_termsAccepted) ? null : _signup,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primaryColor,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        AnimatedOpacity(
+                          opacity: _termsAccepted ? 1.0 : 0.55,
+                          duration: const Duration(milliseconds: 200),
+                          child: SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            // Always tappable (never null) — a tap while terms are
+                            // unchecked runs the guard clause in _signup(), which
+                            // shows a snackbar and pulses the checkbox above,
+                            // instead of the button silently doing nothing.
+                            child: ElevatedButton(
+                              onPressed: _loading ? null : _signup,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primaryColor,
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12)),
+                              ),
+                              child: _loading
+                                  ? const SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2, color: Colors.white))
+                                  : const Text('Sign Up',
+                                      style: TextStyle(
+                                          fontSize: 16, color: Colors.white)),
                             ),
-                            child: _loading
-                              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : const Text('Sign Up', style: TextStyle(fontSize: 16, color: Colors.white)),
                           ),
                         ),
                         const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: OutlinedButton(
-                            onPressed: (_loading || !_termsAccepted) ? null : _googleLogin,
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              side: BorderSide(color: AppColors.textMuted.withOpacity(0.2)),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              elevation: 0,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                SvgPicture.string(
-                                  kGoogleLogoSvg,
-                                  height: 20,
-                                  width: 20,
-                                ),
-                                const SizedBox(width: 12),
-                                const Text('Sign Up with Google',
-                                    style: TextStyle(
-                                      color: Color(0xFF1F2937),
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 16,
-                                    )),
-                              ],
+                        AnimatedOpacity(
+                          opacity: _termsAccepted ? 1.0 : 0.55,
+                          duration: const Duration(milliseconds: 200),
+                          child: SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: OutlinedButton(
+                              onPressed: _loading ? null : _googleLogin,
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                side: BorderSide(
+                                    color:
+                                        AppColors.textMuted.withOpacity(0.2)),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12)),
+                                elevation: 0,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SvgPicture.string(
+                                    kGoogleLogoSvg,
+                                    height: 20,
+                                    width: 20,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Text('Sign Up with Google',
+                                      style: TextStyle(
+                                        color: Color(0xFF1F2937),
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 16,
+                                      )),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -359,7 +461,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         TextButton(
                           onPressed: () => context.pushReplacement('/login'),
                           child: const Text('Already have an account? Log In',
-                            style: TextStyle(color: AppColors.primaryColor)),
+                              style: TextStyle(color: AppColors.primaryColor)),
                         ),
                       ],
                     ),

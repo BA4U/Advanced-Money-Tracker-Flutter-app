@@ -10,31 +10,13 @@ import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/offline_sync_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../models/recurring_transaction.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-
-final _userCurrencyProvider = FutureProvider<String>((ref) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) return 'INR';
-  final firestore = ref.read(firestoreServiceProvider);
-  final doc = await firestore.userDoc(user.uid).get();
-  return doc.data()?['currency'] as String? ?? 'INR';
-});
-
-IconData _currencyIcon(String code) {
-  switch (code.toUpperCase()) {
-    case 'INR': return PhosphorIcons.currencyInr();
-    case 'EUR': return PhosphorIcons.currencyEur();
-    case 'GBP': return PhosphorIcons.currencyGbp();
-    case 'JPY':
-    case 'CNY': return PhosphorIcons.currencyJpy();
-    case 'KRW': return PhosphorIcons.currencyKrw();
-    case 'RUB': return PhosphorIcons.currencyRub();
-    case 'BTC': return PhosphorIcons.currencyBtc();
-    default: return PhosphorIcons.currencyDollar();
-  }
-}
+import '../../../core/utils/currency_icon.dart';
+import '../../../core/widgets/option_picker_sheet.dart';
 
 class RecurringModal extends ConsumerStatefulWidget {
   final RecurringTransaction? item;
@@ -171,6 +153,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
 
   @override
   Widget build(BuildContext context) {
+    final perms = ref.watch(workspacePermissionsProvider);
     final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return Container(
@@ -196,7 +179,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
             _category = scheduledCategories.first;
           }
 
-          final currencyAsync = ref.watch(_userCurrencyProvider);
+          final currencyAsync = ref.watch(userCurrencyProvider);
 
           return SingleChildScrollView(
             child: Form(
@@ -254,7 +237,7 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                       counterText: "",
                       isDense: true,
                       prefixIcon: currencyAsync.when(
-                        data: (c) => Icon(_currencyIcon(c), color: AppColors.primaryColor),
+                        data: (c) => Icon(currencyIcon(c), color: AppColors.primaryColor),
                         loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
                         error: (_, __) => Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
                       ),
@@ -266,27 +249,47 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                     },
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: _frequency,
-                    isExpanded: true,
-                    items: _frequencies.map((f) => DropdownMenuItem(value: f, child: Text(f.toUpperCase(), overflow: TextOverflow.ellipsis))).toList(),
-                    onChanged: (v) => setState(() => _frequency = v!),
-                    decoration: InputDecoration(
-                      labelText: 'Frequency',
-                      isDense: true,
-                      prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showOptionPickerSheet<String>(
+                        context: context,
+                        title: 'Frequency',
+                        options: _frequencies,
+                        selected: _frequency,
+                        labelBuilder: (f) => f.toUpperCase(),
+                      );
+                      if (picked != null) setState(() => _frequency = picked);
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Frequency',
+                        isDense: true,
+                        prefixIcon: Icon(PhosphorIcons.repeat(), color: AppColors.primaryColor),
+                        suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                      ),
+                      child: Text(_frequency.toUpperCase(), overflow: TextOverflow.ellipsis),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: _category,
-                    isExpanded: true,
-                    items: scheduledCategories.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
-                    onChanged: (v) => setState(() => _category = v!),
-                    decoration: InputDecoration(
-                      labelText: 'Category',
-                      isDense: true,
-                      prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showOptionPickerSheet<String>(
+                        context: context,
+                        title: 'Category',
+                        options: scheduledCategories,
+                        selected: _category,
+                        labelBuilder: (c) => c,
+                      );
+                      if (picked != null) setState(() => _category = picked);
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Category',
+                        isDense: true,
+                        prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                        suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                      ),
+                      child: Text(_category, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -381,6 +384,18 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
                         : Text(widget.item == null ? 'Add Recurring' : 'Save Changes',
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
+                  if (widget.item != null && RbacHelper.canDeleteScheduled(perms)) ...[
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _loading ? null : _delete,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                        minimumSize: const Size(double.infinity, 50),
+                      ),
+                      icon: Icon(PhosphorIcons.trash()),
+                      label: const Text('Delete Scheduled Item', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -388,6 +403,55 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
         },
       ),
     );
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Scheduled Item?'),
+        content: const Text('This will permanently stop this recurring transaction and remove its history. This action cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      setState(() => _loading = true);
+      try {
+        final user = ref.read(currentUserProvider);
+        final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+        
+        await ref.read(firestoreServiceProvider).recurring.doc(widget.item!.id).delete();
+        
+        if (user != null && workspaceId != null) {
+          await ref.read(firestoreServiceProvider).recordLog(
+            workspaceId: workspaceId,
+            userId: user.uid,
+            userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+            action: 'deleted',
+            entityType: 'scheduled',
+            entityName: widget.item!.description.isNotEmpty ? widget.item!.description : widget.item!.category,
+          );
+        }
+        
+        if (mounted) Navigator.pop(context);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+    }
   }
 }
 

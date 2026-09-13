@@ -7,6 +7,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/financial_snapshot_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../premium/open_paywall.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -362,6 +363,68 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     }
   }
 
+  void _showQuotaExhaustedDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(PhosphorIcons.lightning(PhosphorIconsStyle.fill), color: Colors.orange, size: 32),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Daily Limit Reached',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w900, fontSize: 22),
+            ),
+          ],
+        ),
+        content: const Text(
+          'You have used all your free AI credits for today. Upgrade to Premium for higher limits and smarter insights!',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textMuted, fontSize: 15, fontWeight: FontWeight.w500, height: 1.5),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actions: [
+          Column(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    openPaywall(context);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryColor,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    elevation: 0,
+                  ),
+                  child: const Text('Upgrade to Premium', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Maybe later', style: TextStyle(color: AppColors.textMuted.withOpacity(0.7), fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showOfflineVoiceWarning() {
     showDialog(
       context: context,
@@ -500,9 +563,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         }
       }
 
+      final fullResponse = responseBuffer.toString();
+      
+      // Check for quota exhaustion message to show upgrade dialog
+      if (fullResponse.contains('Daily AI limit reached')) {
+        if (mounted) _showQuotaExhaustedDialog();
+      }
+
       if (mounted) {
         setState(() => _loading = false);
-        final fullResponse = responseBuffer.toString();
         final assistantMsgId = await _saveMessage(user.uid, 'assistant', fullResponse);
         if (assistantMsgId != null) {
           setState(() {
@@ -821,6 +890,10 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                             },
                           ),
                   ),
+                  if (_messages.isNotEmpty) ...[
+                    _buildQuickSuggestionsRow(),
+                    const SizedBox(height: 8),
+                  ],
                   _buildInputArea(isWeb),
                   Padding(
                     padding: EdgeInsets.only(bottom: isWeb ? 8 : 16, top: 4),
@@ -868,13 +941,13 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         final today = DateTime.now().toIso8601String().split('T')[0];
         
         final displayCount = (date == today) ? count : 0;
-        final limit = data['aiDailyLimit'] ?? (tier == 'pro' ? 50 : tier == 'premium' ? 20 : 5);
+        final limit = data['aiDailyLimit'] ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
         final isPro = tier == 'pro';
         
         final progress = (displayCount / limit).clamp(0.0, 1.0);
 
         return GestureDetector(
-          onTap: isPro ? null : () => context.push('/subscription'),
+          onTap: isPro ? null : () => openPaywall(context),
           child: Container(
             margin: const EdgeInsets.only(right: 12),
             child: Column(
@@ -1085,6 +1158,50 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildQuickSuggestionsRow() {
+    if (_dynamicSuggestions.isEmpty) return const SizedBox.shrink();
+    final suggestions = _dynamicSuggestions.take(3).toList();
+
+    return SizedBox(
+      height: 38,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        itemCount: suggestions.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final text = suggestions[index];
+          return Material(
+            color: AppColors.surface.withOpacity(0.6),
+            borderRadius: BorderRadius.circular(19),
+            child: InkWell(
+              onTap: () {
+                _messageController.text = text;
+                _messageController.selection = TextSelection.fromPosition(
+                  TextPosition(offset: _messageController.text.length),
+                );
+              },
+              borderRadius: BorderRadius.circular(19),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(19),
+                  border: Border.all(color: AppColors.border.withOpacity(0.4)),
+                ),
+                child: Center(
+                  child: Text(
+                    text,
+                    style: TextStyle(color: AppColors.textMuted.withOpacity(0.9), fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/services/update_check_service.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -17,23 +19,60 @@ import '../../features/workspace_v2/widgets/notification_panel.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../core/services/offline_sync_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
+import '../../features/workspace/providers/workspace_provider.dart';
+import '../../features/workspace/providers/member_profile_provider.dart';
+import '../../features/sms_detection/providers/sms_detection_providers.dart';
 import '../utils/l10n_ext.dart';
+
+/// Lets the currently-visible shell screen register a guard that runs
+/// before any in-app tab/sidebar navigation leaves it, so unsaved edits
+/// aren't silently lost. GoRouter's `context.go()` replaces the shell's
+/// current page rather than popping it, so `PopScope` (which only guards
+/// back-button/gesture pops) can't catch this on its own — screens that
+/// need this should register a `Future<bool> Function()` here (returning
+/// whether it's safe to proceed) in `initState` and clear it in `dispose`.
+final unsavedChangesGuardProvider =
+    StateProvider<Future<bool> Function()?>((ref) => null);
+
+/// Route helper for the bottom nav / sidebar: checks any registered
+/// [unsavedChangesGuardProvider] guard before navigating away.
+Future<bool> canNavigateAwayFromCurrentScreen(WidgetRef ref) async {
+  final guard = ref.read(unsavedChangesGuardProvider);
+  if (guard == null) return true;
+  return guard();
+}
 
 /// Maps a route to its localized navigation label.
 String navLabelFor(BuildContext context, String? route, String fallback) {
   final l10n = context.l10n;
   switch (route) {
-    case '/': return l10n.navDashboard;
-    case '/transactions': return l10n.navTransactions;
-    case '/scheduled': return l10n.navScheduled;
-    case '/goals': return l10n.navGoals;
-    case '/loans': return l10n.navLoans;
-    case '/reports': return l10n.navReports;
-    case '/activity-logs': return l10n.navActivity;
-    case '/ai-coach': return l10n.navAICoach;
-    case '/settings': return l10n.navSettings;
-    case '/notifications': return l10n.notifications;
-    default: return fallback;
+    case '/':
+      return l10n.navDashboard;
+    case '/transactions':
+      return l10n.navTransactions;
+    case '/scheduled':
+      return l10n.navScheduled;
+    case '/goals':
+      return l10n.navGoals;
+    case '/loans':
+      return l10n.navLoans;
+    case '/reports':
+      return l10n.navReports;
+    case '/activity-logs':
+      return l10n.navActivity;
+    case '/ai-coach':
+      return l10n.navAICoach;
+    case '/settings':
+      return l10n.navSettings;
+    case '/notifications':
+      return l10n.notifications;
+    // Without an entry here the shell falls back to de-slugging the URL,
+    // which rendered "/sms-detections" as "Sms detections" — wrong casing,
+    // and a second title competing with the screen's own app bar.
+    case '/sms-detections':
+      return 'SMS Detection';
+    default:
+      return fallback;
   }
 }
 
@@ -50,6 +89,29 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    // Mandatory-update prompt: fires once when the check resolves to a
+    // required update (system_config/app_version.updateRequired: true), as
+    // opposed to _UpdateBanner's dismissible nudge for optional updates.
+    ref.listen(appUpdateStatusProvider, (previous, next) {
+      final status = next.valueOrNull;
+      if (status != null && status.updateRequired) {
+        _showMandatoryUpdateDialog(status);
+      }
+    });
+
+    // Warm the member-profile cache as soon as the active workspace (or its
+    // member list) is known — before the user opens the switcher sheet or
+    // Settings > Workspace. By the time they tap in, every member's photo
+    // fetch is already in flight (or done), so avatars render instantly
+    // instead of popping in one by one. ref.read is idempotent here — once a
+    // uid's provider has been created, re-reading it just returns the cached
+    // instance rather than refetching, so this is safe on every rebuild.
+    final activeMemberIds = ref.watch(workspaceProvider
+        .select((s) => s.activeWorkspace?.members.keys.toList()));
+    for (final uid in activeMemberIds ?? const <String>[]) {
+      ref.read(memberProfileProvider(uid));
+    }
+
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
     final isDesktop = size.width > 1200;
@@ -69,11 +131,14 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                     children: [
                       const _TopBar(),
                       const _OfflineBanner(),
+                      const _UpdateBanner(),
                       Expanded(
                         child: Center(
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
-                              maxWidth: isDesktop ? 1200 : (isMobile ? double.infinity : 900),
+                              maxWidth: isDesktop
+                                  ? 1200
+                                  : (isMobile ? double.infinity : 900),
                             ),
                             child: widget.child,
                           ),
@@ -87,7 +152,30 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
           ],
         ),
       ),
-      bottomNavigationBar: isMobile ? _BottomNav(location: location, addButtonKey: _addButtonKey) : null,
+      bottomNavigationBar: isMobile
+          ? _BottomNav(location: location, addButtonKey: _addButtonKey)
+          : null,
+    );
+  }
+
+  void _showMandatoryUpdateDialog(AppUpdateStatus status) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Update Required'),
+          content: Text(status.updateMessage),
+          actions: [
+            ElevatedButton(
+              onPressed: () => launchUrl(Uri.parse(playStoreUrl),
+                  mode: LaunchMode.externalApplication),
+              child: const Text('Update Now'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -105,7 +193,7 @@ class _BottomNav extends ConsumerWidget {
       _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Txns', '/transactions'),
       _NavItemData(PhosphorIcons.plusCircle(), 'Add', '/transactions'),
       _NavItemData(PhosphorIcons.target(), 'Goals', '/goals'),
-      _NavItemData(PhosphorIcons.list(), 'More', null),
+      _NavItemData(PhosphorIcons.gear(), 'Settings', '/settings'),
     ];
 
     return Container(
@@ -115,7 +203,7 @@ class _BottomNav extends ConsumerWidget {
       ),
       child: BottomNavigationBar(
         currentIndex: _getCurrentIndex(location),
-        onTap: (index) {
+        onTap: (index) async {
           final item = navItems[index];
           if (item.label == 'Add') {
             if (RbacHelper.canCreateTransactions(perms)) {
@@ -131,41 +219,55 @@ class _BottomNav extends ConsumerWidget {
           } else if (item.route == null) {
             Scaffold.of(context).openDrawer();
           } else {
-            context.go(item.route!);
+            if (!await canNavigateAwayFromCurrentScreen(ref)) return;
+            if (context.mounted) context.go(item.route!);
           }
         },
         type: BottomNavigationBarType.fixed,
         backgroundColor: AppColors.surface,
         selectedItemColor: AppColors.primaryColor,
         unselectedItemColor: AppColors.textMuted,
-        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 10),
-        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 10),
+        selectedLabelStyle:
+            const TextStyle(fontWeight: FontWeight.w700, fontSize: 10),
+        unselectedLabelStyle:
+            const TextStyle(fontWeight: FontWeight.w500, fontSize: 10),
         items: navItems.map((item) {
           final isAdd = item.label == 'Add';
           final displayLabel = switch (item.label) {
             'Home' => context.l10n.home,
             'Txns' => context.l10n.navTransactions,
             'Goals' => context.l10n.navGoals,
-            'More' => context.l10n.more,
+            'Settings' => context.l10n.settings,
             _ => item.label,
           };
           final canAdd = RbacHelper.canCreateTransactions(perms);
           return BottomNavigationBarItem(
             icon: isAdd
-              ? Container(
-                  key: addButtonKey,
-                  width: 44, height: 44,
-                  decoration: BoxDecoration(
-                    color: canAdd ? AppColors.primaryColor : AppColors.bgElevated,
-                    shape: BoxShape.circle,
-                    border: canAdd ? null : Border.all(color: AppColors.border),
-                    boxShadow: canAdd
-                        ? const [BoxShadow(color: AppColors.primaryColor, blurRadius: 12, spreadRadius: -4)]
-                        : null,
-                  ),
-                  child: Icon(canAdd ? item.icon : PhosphorIcons.lock(), size: canAdd ? 24 : 18, color: canAdd ? Colors.white : AppColors.textMuted),
-                )
-              : Icon(item.icon, size: 24),
+                ? Container(
+                    key: addButtonKey,
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: canAdd
+                          ? AppColors.primaryColor
+                          : AppColors.bgElevated,
+                      shape: BoxShape.circle,
+                      border:
+                          canAdd ? null : Border.all(color: AppColors.border),
+                      boxShadow: canAdd
+                          ? const [
+                              BoxShadow(
+                                  color: AppColors.primaryColor,
+                                  blurRadius: 12,
+                                  spreadRadius: -4)
+                            ]
+                          : null,
+                    ),
+                    child: Icon(canAdd ? item.icon : PhosphorIcons.lock(),
+                        size: canAdd ? 24 : 18,
+                        color: canAdd ? Colors.white : AppColors.textMuted),
+                  )
+                : Icon(item.icon, size: 24),
             label: isAdd ? '' : displayLabel,
           );
         }).toList(),
@@ -177,6 +279,9 @@ class _BottomNav extends ConsumerWidget {
     if (location == '/') return 0;
     if (location.startsWith('/transactions')) return 1;
     if (location.startsWith('/goals')) return 3;
+    if (location.startsWith('/settings') || location.startsWith('/profile')) {
+      return 4;
+    }
     return 0;
   }
 }
@@ -195,7 +300,10 @@ class _Sidebar extends ConsumerWidget {
       width: isDrawer ? null : 288,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        border: isDrawer ? null : const Border(right: BorderSide(color: AppColors.border, width: 0.5)),
+        border: isDrawer
+            ? null
+            : const Border(
+                right: BorderSide(color: AppColors.border, width: 0.5)),
       ),
       child: Column(
         children: [
@@ -223,12 +331,15 @@ class _Sidebar extends ConsumerWidget {
               children: [
                 ...navItems.map((item) {
                   final route = item.route;
-                  final isActive = location == route || (route != '/' && location.startsWith(route));
+                  final isActive = location == route ||
+                      (route != '/' && location.startsWith(route));
                   return _NavItem(
                     icon: item.icon,
                     label: navLabelFor(context, route, item.label),
                     isActive: isActive,
-                    onTap: () {
+                    onTap: () async {
+                      if (!await canNavigateAwayFromCurrentScreen(ref)) return;
+                      if (!context.mounted) return;
                       if (isDrawer) Navigator.pop(context);
                       context.go(route);
                     },
@@ -240,64 +351,84 @@ class _Sidebar extends ConsumerWidget {
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.border, width: 0.5)),
-            ),
-            child: Column(
-              children: [
-                InkWell(
-                  onTap: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        backgroundColor: AppColors.surface,
-                        title: Text(context.l10n.logOutConfirmTitle, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textMain)),
-                        content: Text(context.l10n.logOutConfirmBody,
-                          style: const TextStyle(color: AppColors.textMuted)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.l10n.cancel)),
-                          TextButton(
-                            onPressed: () => Navigator.pop(context, true),
-                            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                            child: Text(context.l10n.logOut, style: const TextStyle(fontWeight: FontWeight.bold))
-                          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                border: Border(
+                    top: BorderSide(color: AppColors.border, width: 0.5)),
+              ),
+              child: Column(
+                children: [
+                  InkWell(
+                    onTap: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          backgroundColor: AppColors.surface,
+                          title: Text(context.l10n.logOutConfirmTitle,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textMain)),
+                          content: Text(context.l10n.logOutConfirmBody,
+                              style:
+                                  const TextStyle(color: AppColors.textMuted)),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24)),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(context, false),
+                                child: Text(context.l10n.cancel)),
+                            TextButton(
+                                onPressed: () => Navigator.pop(context, true),
+                                style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.danger),
+                                child: Text(context.l10n.logOut,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold))),
+                          ],
+                        ),
+                      );
+
+                      if (confirmed == true) {
+                        await ref.read(authServiceProvider).signOut();
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.danger.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(PhosphorIcons.signOut(),
+                              size: 16, color: AppColors.danger),
+                          const SizedBox(width: 8),
+                          Text(context.l10n.logOut,
+                              style: const TextStyle(
+                                  color: AppColors.danger,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13)),
                         ],
                       ),
-                    );
-
-                    if (confirmed == true) {
-                      await ref.read(authServiceProvider).signOut();
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.danger.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(PhosphorIcons.signOut(), size: 16, color: AppColors.danger),
-                        const SizedBox(width: 8),
-                        Text(context.l10n.logOut, style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 13)),
-                      ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                FutureBuilder<PackageInfo>(
-                  future: PackageInfo.fromPlatform(),
-                  builder: (context, snapshot) {
-                    final version = snapshot.data?.version ?? '...';
-                    return Text('v$version', style: const TextStyle(color: AppColors.textMuted, fontSize: 9));
-                  },
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  FutureBuilder<PackageInfo>(
+                    future: PackageInfo.fromPlatform(),
+                    builder: (context, snapshot) {
+                      final version = snapshot.data?.version ?? '...';
+                      return Text('v$version',
+                          style: const TextStyle(
+                              color: AppColors.textMuted, fontSize: 9));
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -315,6 +446,8 @@ class _TopBar extends ConsumerWidget {
     final title = _getTitle(context, route);
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final userId = ref.watch(currentUserProvider)?.uid;
 
     return Container(
       height: 72,
@@ -326,25 +459,67 @@ class _TopBar extends ConsumerWidget {
       child: Row(
         children: [
           if (isMobile) ...[
-            _TopBarAction(icon: PhosphorIcons.list(), onTap: () => Scaffold.of(context).openDrawer()),
+            _TopBarAction(
+                icon: PhosphorIcons.list(),
+                onTap: () => Scaffold.of(context).openDrawer()),
             const SizedBox(width: 16),
           ],
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain))),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.textMain,
+                    ),
+                  ),
+                ),
+                if (isMobile && workspace != null)
+                  GestureDetector(
+                    onTap: () => showWorkspaceMenu(context),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        workspace.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: RbacHelper.roleColorForWorkspace(
+                              workspace, userId),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           const SizedBox(width: 16),
           _OfflineIndicator(),
           const SizedBox(width: 16),
           const _NotificationBell(),
-          const SizedBox(width: 16),
-          const _ActivityButton(),
+          const SizedBox(width: 8),
+          const _SmsDetectionBadge(),
         ],
       ),
     );
   }
 
   String _getTitle(BuildContext context, String route) {
-    final base = '/${route.split('/').where((s) => s.isNotEmpty).map((s) => s.split('?').first).join('/')}';
+    final base =
+        '/${route.split('/').where((s) => s.isNotEmpty).map((s) => s.split('?').first).join('/')}';
     final name = route.split('/').last.replaceAll('-', ' ').split('?').first;
-    final fallback = name.isEmpty ? 'Dashboard' : name[0].toUpperCase() + name.substring(1);
+    final fallback =
+        name.isEmpty ? 'Dashboard' : name[0].toUpperCase() + name.substring(1);
     return navLabelFor(context, base == '//' ? '/' : base, fallback);
   }
 }
@@ -367,11 +542,16 @@ class _OfflineIndicator extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold), color: AppColors.warning, size: 14),
+            Icon(PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold),
+                color: AppColors.warning, size: 14),
             const SizedBox(width: 6),
             const Text(
               'OFFLINE',
-              style: TextStyle(color: AppColors.warning, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+              style: TextStyle(
+                  color: AppColors.warning,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.5),
             ),
           ],
         ),
@@ -420,16 +600,21 @@ class _OfflineBanner extends ConsumerWidget {
       );
     } else {
       leading = Icon(
-        isOffline ? PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold) : PhosphorIcons.cloudCheck(PhosphorIconsStyle.bold),
-        color: fgColor, size: 14,
+        isOffline
+            ? PhosphorIcons.cloudSlash(PhosphorIconsStyle.bold)
+            : PhosphorIcons.cloudCheck(PhosphorIconsStyle.bold),
+        color: fgColor,
+        size: 14,
       );
     }
 
     String message;
     if (isSyncing) {
-      message = 'Syncing $pendingCount change${pendingCount == 1 ? '' : 's'}...';
+      message =
+          'Syncing $pendingCount change${pendingCount == 1 ? '' : 's'}...';
     } else if (isOffline && pendingCount > 0) {
-      message = 'You are offline \u2014 $pendingCount transaction${pendingCount == 1 ? '' : 's'} will sync when reconnected';
+      message =
+          'You are offline \u2014 $pendingCount transaction${pendingCount == 1 ? '' : 's'} will sync when reconnected';
     } else if (isOffline) {
       message = "Your internet connectivity is turned off";
     } else {
@@ -441,26 +626,26 @@ class _OfflineBanner extends ConsumerWidget {
       secondChild: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        color: isSyncing 
+        color: isSyncing
             ? AppColors.primaryColor.withOpacity(0.12)
-            : isOffline 
-                ? AppColors.danger.withOpacity(0.15) 
+            : isOffline
+                ? AppColors.danger.withOpacity(0.15)
                 : AppColors.success.withOpacity(0.12),
         child: Row(
           children: [
             leading,
             const SizedBox(width: 12),
             Expanded(
-              child: Text(message,
+              child: Text(
+                message,
                 style: TextStyle(
-                  color: isSyncing 
-                      ? AppColors.primaryColor 
-                      : isOffline 
-                          ? AppColors.danger 
-                          : AppColors.success, 
-                  fontSize: 13, 
-                  fontWeight: FontWeight.bold
-                ),
+                    color: isSyncing
+                        ? AppColors.primaryColor
+                        : isOffline
+                            ? AppColors.danger
+                            : AppColors.success,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold),
               ),
             ),
             if (isOffline)
@@ -472,13 +657,18 @@ class _OfflineBanner extends ConsumerWidget {
                     ref.invalidate(isOfflineProvider);
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
                       color: AppColors.danger.withOpacity(0.2),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Text('Retry',
-                      style: TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.bold),
+                    child: const Text(
+                      'Retry',
+                      style: TextStyle(
+                          color: AppColors.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold),
                     ),
                   ),
                 ),
@@ -487,20 +677,102 @@ class _OfflineBanner extends ConsumerWidget {
               GestureDetector(
                 onTap: () => ref.read(offlineSyncServiceProvider).forceSync(),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: fgColor.withOpacity(0.15),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text('Sync Now',
-                    style: TextStyle(color: fgColor, fontSize: 11, fontWeight: FontWeight.w700),
+                  child: Text(
+                    'Sync Now',
+                    style: TextStyle(
+                        color: fgColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
           ],
         ),
       ),
-      crossFadeState: show ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+      crossFadeState:
+          show ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+      duration: const Duration(milliseconds: 300),
+      sizeCurve: Curves.easeInOut,
+    );
+  }
+}
+
+/// Dismissed only for the current app session — re-evaluating
+/// appUpdateStatusProvider (a fresh check per launch) is what makes it
+/// reappear on the next open rather than this flag persisting forever.
+final _updateBannerDismissedProvider = StateProvider<bool>((ref) => false);
+
+/// Optional-update nudge. Mandatory updates (system_config/app_version's
+/// updateRequired: true) are handled separately by the blocking dialog in
+/// _AppScaffoldState, not here — this banner is dismissible by design.
+class _UpdateBanner extends ConsumerWidget {
+  const _UpdateBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(appUpdateStatusProvider).valueOrNull;
+    final dismissed = ref.watch(_updateBannerDismissedProvider);
+    final show = status != null && !status.updateRequired && !dismissed;
+
+    return AnimatedCrossFade(
+      firstChild: const SizedBox(width: double.infinity, height: 0),
+      secondChild: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        color: AppColors.primaryColor.withOpacity(0.12),
+        child: Row(
+          children: [
+            Icon(PhosphorIcons.arrowCircleUp(PhosphorIconsStyle.bold),
+                color: AppColors.primaryColor, size: 14),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                status?.updateMessage ?? '',
+                style: const TextStyle(
+                    color: AppColors.primaryColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
+            InkWell(
+              onTap: () => launchUrl(Uri.parse(playStoreUrl),
+                  mode: LaunchMode.externalApplication),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Update',
+                  style: TextStyle(
+                      color: AppColors.primaryColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+            IconButton(
+              icon: Icon(PhosphorIcons.x(),
+                  size: 14, color: AppColors.primaryColor),
+              padding: const EdgeInsets.only(left: 4),
+              constraints: const BoxConstraints(),
+              onPressed: () => ref
+                  .read(_updateBannerDismissedProvider.notifier)
+                  .state = true,
+            ),
+          ],
+        ),
+      ),
+      crossFadeState:
+          show ? CrossFadeState.showSecond : CrossFadeState.showFirst,
       duration: const Duration(milliseconds: 300),
       sizeCurve: Curves.easeInOut,
     );
@@ -549,10 +821,14 @@ class _NotificationBellState extends ConsumerState<_NotificationBell> {
                       shape: BoxShape.circle,
                       border: Border.all(color: AppColors.bgDeep, width: 2),
                     ),
-                    constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                    constraints:
+                        const BoxConstraints(minWidth: 18, minHeight: 18),
                     child: Text(
                       unreadCount > 99 ? '99+' : '$unreadCount',
-                      style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w900),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 8,
+                          fontWeight: FontWeight.w900),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -613,6 +889,68 @@ class _NotificationBellState extends ConsumerState<_NotificationBell> {
   }
 }
 
+class _SmsDetectionBadge extends ConsumerWidget {
+  const _SmsDetectionBadge();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pendingCount =
+        ref.watch(pendingDetectionCountProvider).valueOrNull ?? 0;
+    final enabled = ref.watch(smsDetectionEnabledProvider);
+
+    // Detections are auto-added immediately now, so `pendingCount` is
+    // normally 0 — this icon is the only way back into the SMS Detection
+    // screen (to review/edit/undo auto-added transactions), so it must stay
+    // visible whenever detection is enabled, not just while something is
+    // stuck pending.
+    if (!enabled) return const SizedBox.shrink();
+
+    return InkWell(
+      onTap: () => context.push('/sms-detections'),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border.withOpacity(0.5)),
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(PhosphorIcons.chatText(),
+                color: AppColors.textMuted, size: 22),
+            if (pendingCount > 0)
+              Positioned(
+                right: -6,
+                top: -6,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.bgDeep, width: 2),
+                  ),
+                  constraints:
+                      const BoxConstraints(minWidth: 18, minHeight: 18),
+                  child: Text(
+                    pendingCount > 99 ? '99+' : '$pendingCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TopBarAction extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -636,27 +974,6 @@ class _TopBarAction extends StatelessWidget {
   }
 }
 
-class _ActivityButton extends ConsumerWidget {
-  const _ActivityButton();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return InkWell(
-      onTap: () => context.push('/activity-logs'),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        ),
-        child: Icon(PhosphorIcons.clockCounterClockwise(), color: AppColors.textMuted, size: 22),
-      ),
-    );
-  }
-}
-
 class _NavItemData {
   final IconData icon;
   final String label;
@@ -670,14 +987,20 @@ class _NavItem extends StatelessWidget {
   final bool isActive;
   final VoidCallback onTap;
 
-  const _NavItem({required this.icon, required this.label, required this.isActive, required this.onTap});
+  const _NavItem(
+      {required this.icon,
+      required this.label,
+      required this.isActive,
+      required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Material(
-        color: isActive ? AppColors.primaryColor.withOpacity(0.12) : Colors.transparent,
+        color: isActive
+            ? AppColors.primaryColor.withOpacity(0.12)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -693,16 +1016,22 @@ class _NavItem extends StatelessWidget {
                   height: 18,
                   margin: const EdgeInsets.only(right: 11),
                   decoration: BoxDecoration(
-                    color: isActive ? AppColors.primaryColor : Colors.transparent,
+                    color:
+                        isActive ? AppColors.primaryColor : Colors.transparent,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                Icon(icon, size: 22, color: isActive ? AppColors.primaryColor : AppColors.textMuted),
+                Icon(icon,
+                    size: 22,
+                    color: isActive
+                        ? AppColors.primaryColor
+                        : AppColors.textMuted),
                 const SizedBox(width: 12),
                 Text(label,
                     style: TextStyle(
                       fontSize: 15,
-                      color: isActive ? AppColors.textMain : AppColors.textMuted,
+                      color:
+                          isActive ? AppColors.textMain : AppColors.textMuted,
                       fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
                       letterSpacing: -0.1,
                     )),

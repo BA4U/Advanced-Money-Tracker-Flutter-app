@@ -85,7 +85,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     await _loadWorkspaces(user.uid, user.email ?? '');
   }
 
-  Future<void> _loadWorkspaces(String userId, String email) async {
+  Future<void> _loadWorkspaces(String userId, String email, {int attempt = 0}) async {
     state = state.copyWith(loading: true);
     final firestore = ref.read(firestoreServiceProvider);
 
@@ -143,7 +143,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
             }
           } else if (id == userId) {
             // Create personal workspace if it doesn't exist in Firestore but is the user's ID
-            await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
+            await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName'], photoURL: userData['photoURL'] as String?);
             final newWsDoc = await firestore.workspaces.doc(id).get();
             if (newWsDoc.exists) {
               loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
@@ -159,7 +159,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
       // SAFETY NET: If no workspaces were loaded at all, create personal workspace
       if (loadedWorkspaces.isEmpty) {
-        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName']);
+        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName'], photoURL: userData['photoURL'] as String?);
         final newWsDoc = await firestore.workspaces.doc(userId).get();
         if (newWsDoc.exists) {
           loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
@@ -167,8 +167,17 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         }
       }
 
+      // Retry rather than committing an empty result — e.g. the safety net
+      // above wrote the personal workspace but the immediate read-after-write
+      // came back empty. Without this, a brand-new user could get stuck
+      // permanently downgraded to viewer for the rest of the session.
+      if (loadedWorkspaces.isEmpty && attempt < 2) {
+        await Future.delayed(Duration(seconds: 1 << attempt));
+        return _loadWorkspaces(userId, email, attempt: attempt + 1);
+      }
+
       String? activeId = userData['lastActiveWorkspace'] as String?;
-      
+
       if (activeId == null || !seenIds.contains(activeId)) {
         activeId = userId;
       }
@@ -178,11 +187,21 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         activeWorkspaceId: activeId,
         loading: false,
       );
-      
+
       // Refresh pending invites separately
       _loadPendingInvites(normalizedEmail);
     } catch (e) {
-      debugPrint('Error in _loadWorkspaces: $e');
+      // Retry with backoff instead of giving up on the first transient
+      // error (e.g. a network blip right after signup) — previously this
+      // left `loading: false` with no workspace, permanently downgrading a
+      // brand-new owner to viewer for the rest of the session with no way
+      // to self-heal short of a manual refresh.
+      if (attempt < 2) {
+        debugPrint('Error in _loadWorkspaces (attempt $attempt), retrying: $e');
+        await Future.delayed(Duration(seconds: 1 << attempt));
+        return _loadWorkspaces(userId, email, attempt: attempt + 1);
+      }
+      debugPrint('Error in _loadWorkspaces (giving up after $attempt retries): $e');
       state = state.copyWith(loading: false);
     }
   }
@@ -213,7 +232,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     }
   }
 
-  Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName) async {
+  Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName, {String? photoURL}) async {
     final firestore = ref.read(firestoreServiceProvider);
     
     // Use part of email if displayName is 'User' or null
@@ -233,6 +252,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
           'userId': userId,
           'email': email,
           'displayName': effectiveName,
+          if (photoURL != null) 'photoURL': photoURL,
           'role': 'owner',
           'joinedAt': DateTime.now().millisecondsSinceEpoch,
           'status': 'accepted',
@@ -281,6 +301,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       userId: user.uid,
       email: user.email ?? '',
       displayName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+      photoURL: user.photoURL,
       invitedBy: invite.invitedBy,
       invitedByName: invite.invitedByName,
       inviteId: invite.id,
@@ -349,19 +370,23 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     final members = wsData?['members'] as Map<String, dynamic>?;
     final memberName = members?[memberId]?['displayName'] ?? members?[memberId]?['email'] ?? 'Member';
 
-    final batch = firestore.db.batch();
-
-    // 1. Remove from workspace members
-    batch.update(firestore.workspaces.doc(workspaceId), {
+    // Only the workspace-side removal — NOT batched with a write to the
+    // target member's own user doc. Firestore rules only let a user write
+    // their own users/{uid} document (isOwner(userId) in firestore.rules),
+    // so a batch that included cleaning up the target's own
+    // acceptedWorkspaceInvites array would fail that rule and, since a
+    // batch is atomic, take the whole removal down with it — which is
+    // exactly the "you don't have permission" error reported, even though
+    // the owner is fully authorized to remove a member from their own
+    // workspace. That stray array entry is harmless: security rules
+    // already deny the removed member read access to this workspace
+    // (isMember fails once their entry is gone), so it's silently skipped
+    // by the existing per-workspace try/catch in _loadWorkspaces(); it's
+    // cleaned up for real if they ever explicitly leave a workspace
+    // themselves via leaveWorkspace(), which writes to their own doc.
+    await firestore.workspaces.doc(workspaceId).update({
       'members.$memberId': FieldValue.delete(),
     });
-    
-    // 2. Cleanup target user record (if exists)
-    batch.set(firestore.userDoc(memberId), {
-      'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
-    }, SetOptions(merge: true));
-
-    await batch.commit();
     
     final user = ref.read(currentUserProvider);
     if (user != null) {
@@ -442,6 +467,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
           'userId': user.uid,
           'email': user.email ?? '',
           'displayName': effectiveName,
+          if (user.photoURL != null) 'photoURL': user.photoURL,
           'role': 'owner',
           'joinedAt': now,
           'status': 'accepted',
@@ -501,6 +527,14 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   Future<void> deleteWorkspace(String workspaceId) async {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
+
+    if (workspaceId == user.uid) {
+      throw Exception('You cannot delete your Personal Workspace.');
+    }
+
+    if (state.workspaces.length <= 1) {
+      throw Exception('You must have at least one workspace.');
+    }
 
     final firestore = ref.read(firestoreServiceProvider);
     
