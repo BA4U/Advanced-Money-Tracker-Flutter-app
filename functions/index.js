@@ -3,6 +3,7 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advancedmoneytracker.advanced_money_tracker';
 
@@ -15,6 +16,12 @@ const resendApiKey = defineSecret("RESEND_API_KEY");
 //   firebase functions:secrets:set REVENUECAT_SECRET
 // (Copy the "Secret API Key" from RevenueCat dashboard → Project Settings → API Keys)
 const revenueCatSecret = defineSecret("REVENUECAT_SECRET");
+
+// RevenueCat Webhook Signing Secret — used to verify that incoming webhook
+// requests are actually from RevenueCat (HMAC-SHA256). Set it with:
+//   firebase functions:secrets:set REVENUECAT_SIGNING_SECRET
+// (Copy from RevenueCat dashboard → Integrations → Webhooks → HMAC signing)
+const revenueCatSigningSecret = defineSecret("REVENUECAT_SIGNING_SECRET");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -408,7 +415,22 @@ async function checkAiQuota(userId) {
   }
 
   const data = userDoc.data() || {};
-  const tier = data.tier || 'free';
+  let tier = data.tier || 'free';
+
+  // ── Expiry safety net ───────────────────────────────────────────────────
+  // If the user has a paid plan but it has expired, downgrade them to free
+  // immediately. This catches cases where the RevenueCat webhook was missed
+  // or the user is on a Razorpay (web) plan that expired.
+  if (tier !== 'free' && data.planExpiresAt && data.planExpiresAt < Date.now()) {
+    await userRef.set({
+      tier: 'free',
+      aiDailyLimit: 5,
+      planExpiresAt: null,
+      paymentStatus: 'expired',
+    }, { merge: true });
+    tier = 'free';
+    console.log(`[checkAiQuota] Downgraded expired plan for user ${userId}`);
+  }
 
   // Pro is unlimited — matches the "UNLIMITED AI" badge shown in the app.
   if (tier === 'pro') return;
@@ -1153,5 +1175,166 @@ exports.onAIFeedbackCreated = onDocumentCreated('ai_feedback/{docId}', async (ev
 });
 
 
+/**
+ * revenuecatWebhook — Receives RevenueCat webhook events (subscription renewals,
+ * cancellations, expirations, billing issues) and syncs them to Firestore.
+ *
+ * This is the PRIMARY mechanism for handling subscription expiration on mobile.
+ * When a subscription expires, RevenueCat fires an EXPIRATION event and this
+ * function downgrades the user to free immediately — no client login needed.
+ *
+ * SECURITY: Verifies the HMAC-SHA256 signature from RevenueCat to prevent
+ * spoofed requests. The signing secret is set via:
+ *   firebase functions:secrets:set REVENUECAT_SIGNING_SECRET
+ *
+ * RevenueCat retries failed webhooks (non-200) up to 5 times, so we always
+ * return 200 to prevent unnecessary retries. Errors are logged but not surfaced.
+ */
+exports.revenuecatWebhook = onRequest(
+  { region: "us-central1", secrets: [revenueCatSigningSecret] },
+  async (req, res) => {
+    // Only accept POST requests
+    if (req.method !== "POST") {
+      return res.status(200).send("OK");
+    }
 
+    // ── HMAC signature verification ────────────────────────────────────────
+    const signingSecret = revenueCatSigningSecret.value();
+    if (signingSecret) {
+      const signatureHeader = req.headers["x-revenuecat-webhook-signature"];
+      if (!signatureHeader) {
+        console.warn("[RevenueCat Webhook] Missing signature header — rejecting");
+        return res.status(401).send("Unauthorized");
+      }
 
+      try {
+        const rawBody = JSON.stringify(req.body);
+        const parts = {};
+        signatureHeader.split(",").forEach((p) => {
+          const idx = p.indexOf("=");
+          parts[p.slice(0, idx)] = p.slice(idx + 1);
+        });
+
+        const signedPayload = `${parts.t}.${rawBody}`;
+        const computed = crypto
+          .createHmac("sha256", signingSecret)
+          .update(signedPayload)
+          .digest("hex");
+
+        if (computed !== parts.v1) {
+          console.warn("[RevenueCat Webhook] Invalid signature — rejecting");
+          return res.status(401).send("Unauthorized");
+        }
+      } catch (e) {
+        console.error("[RevenueCat Webhook] Signature verification error:", e);
+        return res.status(401).send("Unauthorized");
+      }
+    } else {
+      console.warn("[RevenueCat Webhook] No signing secret configured — skipping verification");
+    }
+
+    // ── Process event ──────────────────────────────────────────────────────
+    try {
+      const event = req.body.event;
+      if (!event || !event.type) {
+        return res.status(200).send("OK");
+      }
+
+      const userId = event.app_user_id;
+      const eventType = event.type;
+      const productId = event.product_id;
+      const expiresAtMs = event.expiration_at_ms;
+
+      console.log(`[RevenueCat Webhook] ${eventType} for user ${userId} (product: ${productId})`);
+
+      const userRef = db.collection("users").doc(userId);
+
+      switch (eventType) {
+        case "INITIAL_PURCHASE":
+        case "RENEWAL": {
+          // Determine tier from product ID
+          let tier, aiDailyLimit, billingCycle;
+          if (productId === "promax_monthly" || productId === "promax_yearly") {
+            tier = "pro";
+            aiDailyLimit = 999;
+            billingCycle = productId === "promax_yearly" ? "yearly" : "monthly";
+          } else if (productId === "savvy_yearly") {
+            tier = "premium";
+            aiDailyLimit = 50;
+            billingCycle = "yearly";
+          } else {
+            tier = "premium";
+            aiDailyLimit = 20;
+            billingCycle = "monthly";
+          }
+
+          await userRef.set({
+            tier,
+            billingCycle,
+            aiDailyLimit,
+            smartAdvisor: true,
+            lastUpgradeAt: admin.firestore.FieldValue.serverTimestamp(),
+            paymentStatus: "active",
+            planExpiresAt: expiresAtMs || null,
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} synced to tier ${tier}`);
+          break;
+        }
+
+        case "EXPIRATION": {
+          // Subscription has expired — downgrade to free immediately
+          await userRef.set({
+            tier: "free",
+            aiDailyLimit: 5,
+            planExpiresAt: null,
+            paymentStatus: "expired",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} downgraded to free (expired)`);
+          break;
+        }
+
+        case "CANCELLATION": {
+          // User cancelled but keeps access until expiration_at_ms
+          // Mark as cancelling so the UI can show a "renewal cancelled" message
+          await userRef.set({
+            paymentStatus: "cancelling",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} marked as cancelling`);
+          break;
+        }
+
+        case "UNCANCELLATION": {
+          // User re-enabled auto-renewal
+          await userRef.set({
+            paymentStatus: "active",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} uncancellation — renewal re-enabled`);
+          break;
+        }
+
+        case "BILLING_ISSUE": {
+          // Payment failed — flag but don't revoke yet (grace period)
+          await userRef.set({
+            paymentStatus: "billing_issue",
+          }, { merge: true });
+
+          console.log(`[RevenueCat Webhook] User ${userId} marked as billing_issue`);
+          break;
+        }
+
+        default:
+          console.log(`[RevenueCat Webhook] Unhandled event type: ${eventType}`);
+      }
+
+      return res.status(200).send("OK");
+    } catch (e) {
+      console.error("[RevenueCat Webhook] Processing error:", e);
+      // Still return 200 to prevent RevenueCat from retrying processing errors
+      return res.status(200).send("OK");
+    }
+  }
+);

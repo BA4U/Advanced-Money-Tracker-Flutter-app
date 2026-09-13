@@ -9,10 +9,11 @@ class PlatformPaymentImpl {
   final void Function(String tierId, {Map<String, dynamic>? paymentData})? onPaymentSuccess;
   final void Function(String message)? onPaymentError;
   final void Function()? onVerificationStarted;
+  final void Function()? onEntitlementLost;
 
   bool _hadEntitlement = false;
 
-  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError, this.onVerificationStarted}) {
+  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError, this.onVerificationStarted, this.onEntitlementLost}) {
     _rc.startListening();
     _rc.onCustomerInfoUpdated = _onCustomerInfoUpdated;
   }
@@ -39,6 +40,9 @@ class PlatformPaymentImpl {
         'source': 'revenuecat',
         'restored': true,
       });
+    } else if (!hasEntitlement && _hadEntitlement) {
+      // Entitlement lost — subscription expired or was revoked
+      onEntitlementLost?.call();
     }
     _hadEntitlement = hasEntitlement;
   }

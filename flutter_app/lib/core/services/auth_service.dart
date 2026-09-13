@@ -45,6 +45,7 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
   if (prefs?.getBool(syncedKey) == true) {
     // Already synced on this device before: don't block the UI.
     unawaited(firestore.syncUserProfile(user));
+    _checkAndDowngradeExpiredPlan(firestore, user.uid);
     return true;
   }
 
@@ -58,8 +59,38 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
       debugPrint('Sync key save error: $e');
     }
   }
+  _checkAndDowngradeExpiredPlan(firestore, user.uid);
   return ok;
 });
+
+/// Checks if the user's paid plan has expired and downgrades to free if so.
+/// This runs on every login as a safety net — catches cases where the
+/// RevenueCat webhook was missed or a manually-granted plan expired.
+Future<void> _checkAndDowngradeExpiredPlan(
+    FirestoreService firestore, String uid) async {
+  try {
+    final doc = await firestore.userDoc(uid).get();
+    final data = doc.data();
+    if (data == null) return;
+
+    final tier = data['tier'] as String? ?? 'free';
+    final planExpiresAt = data['planExpiresAt'] as int?;
+
+    if (tier != 'free' &&
+        planExpiresAt != null &&
+        planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
+      await firestore.userDoc(uid).set({
+        'tier': 'free',
+        'aiDailyLimit': 5,
+        'planExpiresAt': null,
+        'paymentStatus': 'expired',
+      }, SetOptions(merge: true));
+      debugPrint('[Auth] Plan expired for user $uid — downgraded to free');
+    }
+  } catch (e) {
+    debugPrint('[Auth] Error checking plan expiry: $e');
+  }
+}
 
 class AuthService {
   final Ref _ref;

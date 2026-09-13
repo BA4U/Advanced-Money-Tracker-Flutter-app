@@ -941,7 +941,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         final today = DateTime.now().toIso8601String().split('T')[0];
         
         final displayCount = (date == today) ? count : 0;
-        final limit = data['aiDailyLimit'] ?? (tier == 'pro' ? 50 : tier == 'premium' ? 20 : 5);
+        final limit = data['aiDailyLimit'] ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
         final isPro = tier == 'pro';
         
         final progress = (displayCount / limit).clamp(0.0, 1.0);

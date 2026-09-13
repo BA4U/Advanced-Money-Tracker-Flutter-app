@@ -76,7 +76,14 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
 
   Future<void> _syncFromRevenueCat(CustomerInfo customerInfo) async {
     final rc = RevenueCatService();
-    if (!rc.hasEntitlement(customerInfo)) {
+    final hasEntitlement = rc.hasEntitlement(customerInfo);
+
+    if (!hasEntitlement) {
+      // Entitlement lost — subscription expired or was revoked
+      final currentTier = state.currentUserTier;
+      if (currentTier != null && currentTier.id != 'free') {
+        await downgradeToFree();
+      }
       return;
     }
 
@@ -183,7 +190,24 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       final userDoc = await ref.read(firestoreServiceProvider).userDoc(uid).get();
       final userData = userDoc.data();
       if (userData != null) {
-        final tierId = userData['tier'] as String? ?? 'free';
+        var tierId = userData['tier'] as String? ?? 'free';
+        final planExpiresAt = userData['planExpiresAt'] as int?;
+
+        // ── Expiry safety net ─────────────────────────────────────────────
+        // If the user has a paid plan but it has expired, downgrade them to
+        // free immediately. This catches cases where the RevenueCat webhook
+        // was missed or the Razorpay (web) plan expired.
+        if (tierId != 'free' && planExpiresAt != null &&
+            planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
+          await ref.read(firestoreServiceProvider).userDoc(uid).set({
+            'tier': 'free',
+            'aiDailyLimit': 5,
+            'planExpiresAt': null,
+            'paymentStatus': 'expired',
+          }, SetOptions(merge: true));
+          tierId = 'free';
+        }
+
         final tier = state.tiers.firstWhere((t) => t.id == tierId,
           orElse: () => SubscriptionTier(
             id: 'free',
@@ -196,7 +220,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         );
         state = state.copyWith(
           currentUserTier: tier,
-          expiresAt: userData['planExpiresAt'] as int?,
+          expiresAt: tierId == 'free' ? null : planExpiresAt,
           billingCycle: userData['billingCycle'] as String?,
         );
       }
@@ -239,6 +263,39 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
       await _loadUserSubscription(user.uid);
     } catch (e) {
       debugPrint('Error refreshing from RevenueCat: $e');
+    }
+  }
+
+  Future<void> downgradeToFree() async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+
+    try {
+      await ref.read(firestoreServiceProvider).userDoc(user.uid).set({
+        'tier': 'free',
+        'aiDailyLimit': 5,
+        'planExpiresAt': null,
+        'paymentStatus': 'expired',
+      }, SetOptions(merge: true));
+
+      final freeTier = state.tiers.firstWhere(
+        (t) => t.id == 'free',
+        orElse: () => SubscriptionTier(
+          id: 'free',
+          name: 'Free',
+          price: 0,
+          currency: 'INR',
+          billingCycle: 'monthly',
+          features: ['Basic Tracking'],
+        ),
+      );
+      state = state.copyWith(
+        currentUserTier: freeTier,
+        expiresAt: null,
+        billingCycle: null,
+      );
+    } catch (e) {
+      debugPrint('Error downgrading to free: $e');
     }
   }
 }

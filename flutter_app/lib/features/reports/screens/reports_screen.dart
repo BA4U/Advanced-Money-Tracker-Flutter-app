@@ -1563,7 +1563,7 @@ class _TransactionItem extends StatelessWidget {
             Text(tx.category, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
           ])),
           const SizedBox(width: 8),
-          Text('${isInc ? '+' : '-'}${Formatters.compactCurrency(tx.amount)}', style: TextStyle(fontWeight: FontWeight.w900, color: col, fontSize: 13)),
+          Text('${isInc ? '+' : '-'}${Formatters.currency(tx.amount)}', style: TextStyle(fontWeight: FontWeight.w900, color: col, fontSize: 13)),
         ],
       ),
     );

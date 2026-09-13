@@ -714,7 +714,7 @@ class _TransactionCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             hoverColor: AppColors.primaryColor.withOpacity(0.04),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.border.withOpacity(0.2)),
@@ -722,12 +722,12 @@ class _TransactionCard extends StatelessWidget {
               child: Row(
                 children: [
                   Container(
-                    width: 42, height: 42,
+                    width: 38, height: 38,
                     decoration: BoxDecoration(
                       color: color.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(_getIcon(tx.icon, isIncome), color: color, size: 22),
+                    child: Icon(_getIcon(tx.icon, isIncome), color: color, size: 20),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -736,38 +736,38 @@ class _TransactionCard extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textMain, letterSpacing: -0.2),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain, letterSpacing: -0.2),
                           maxLines: 1, overflow: TextOverflow.ellipsis),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Text(tx.category,
-                          style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                          style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600),
                           maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   if (tx.createdByName != null)
                     Container(
-                      margin: const EdgeInsets.only(right: 16),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      margin: const EdgeInsets.only(right: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
                         color: AppColors.primaryColor.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text('By ${tx.createdByName}',
-                        style: const TextStyle(color: AppColors.primaryColor, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                        style: const TextStyle(color: AppColors.primaryColor, fontSize: 10, fontWeight: FontWeight.w800)),
                     ),
                   SizedBox(
-                    width: 90,
+                    width: 80,
                     child: Text(Formatters.dateShort(tx.date),
                       textAlign: TextAlign.right,
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 11.5, fontWeight: FontWeight.w500)),
                   ),
                   SizedBox(
-                    width: 130,
-                    child: Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                    width: 120,
+                    child: Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: currency)}',
                       textAlign: TextAlign.right,
-                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 16)),
+                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14)),
                   ),
                 ],
               ),
@@ -786,7 +786,7 @@ class _TransactionCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(24),
           child: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
@@ -794,53 +794,53 @@ class _TransactionCard extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 54, height: 54,
+                  width: 46, height: 46,
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     _getIcon(tx.icon, isIncome),
                     color: color,
-                    size: 26,
+                    size: 22,
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.bgDeep,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(tx.category,
-                                style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w700)),
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w700)),
                           ),
                           Text(Formatters.dateShort(tx.date),
-                              style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                              style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                         ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 20),
-                Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                const SizedBox(width: 14),
+                Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: currency)}',
                   style: TextStyle(
                     color: color,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
                   )),
               ],
             ),

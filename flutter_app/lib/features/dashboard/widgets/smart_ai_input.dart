@@ -365,7 +365,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('🎉 Transaction of ${Formatters.compactCurrency(tx.amount)} added!'),
+            content: Text('🎉 Transaction of ${Formatters.currency(tx.amount)} added!'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),
@@ -589,7 +589,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
               ],
             ),
           ),
-          Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: widget.currency)}',
+          Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: widget.currency)}',
             style: TextStyle(
               color: isIncome ? AppColors.income : AppColors.expense,
               fontWeight: FontWeight.w900,
