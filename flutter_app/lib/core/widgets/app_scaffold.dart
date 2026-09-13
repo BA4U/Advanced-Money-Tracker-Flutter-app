@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/services/update_check_service.dart';
 import '../../core/theme/colors.dart';
 import '../../core/services/auth_service.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -19,6 +21,7 @@ import '../../core/services/offline_sync_service.dart';
 import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/providers/member_profile_provider.dart';
+import '../../features/sms_detection/providers/sms_detection_providers.dart';
 import '../utils/l10n_ext.dart';
 
 /// Lets the currently-visible shell screen register a guard that runs
@@ -63,6 +66,11 @@ String navLabelFor(BuildContext context, String? route, String fallback) {
       return l10n.navSettings;
     case '/notifications':
       return l10n.notifications;
+    // Without an entry here the shell falls back to de-slugging the URL,
+    // which rendered "/sms-detections" as "Sms detections" — wrong casing,
+    // and a second title competing with the screen's own app bar.
+    case '/sms-detections':
+      return 'SMS Detection';
     default:
       return fallback;
   }
@@ -81,6 +89,16 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 
   @override
   Widget build(BuildContext context) {
+    // Mandatory-update prompt: fires once when the check resolves to a
+    // required update (system_config/app_version.updateRequired: true), as
+    // opposed to _UpdateBanner's dismissible nudge for optional updates.
+    ref.listen(appUpdateStatusProvider, (previous, next) {
+      final status = next.valueOrNull;
+      if (status != null && status.updateRequired) {
+        _showMandatoryUpdateDialog(status);
+      }
+    });
+
     // Warm the member-profile cache as soon as the active workspace (or its
     // member list) is known — before the user opens the switcher sheet or
     // Settings > Workspace. By the time they tap in, every member's photo
@@ -88,8 +106,8 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     // instead of popping in one by one. ref.read is idempotent here — once a
     // uid's provider has been created, re-reading it just returns the cached
     // instance rather than refetching, so this is safe on every rebuild.
-    final activeMemberIds = ref.watch(
-        workspaceProvider.select((s) => s.activeWorkspace?.members.keys.toList()));
+    final activeMemberIds = ref.watch(workspaceProvider
+        .select((s) => s.activeWorkspace?.members.keys.toList()));
     for (final uid in activeMemberIds ?? const <String>[]) {
       ref.read(memberProfileProvider(uid));
     }
@@ -113,6 +131,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
                     children: [
                       const _TopBar(),
                       const _OfflineBanner(),
+                      const _UpdateBanner(),
                       Expanded(
                         child: Center(
                           child: ConstrainedBox(
@@ -138,6 +157,27 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
           : null,
     );
   }
+
+  void _showMandatoryUpdateDialog(AppUpdateStatus status) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Update Required'),
+          content: Text(status.updateMessage),
+          actions: [
+            ElevatedButton(
+              onPressed: () => launchUrl(Uri.parse(playStoreUrl),
+                  mode: LaunchMode.externalApplication),
+              child: const Text('Update Now'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _BottomNav extends ConsumerWidget {
@@ -153,7 +193,7 @@ class _BottomNav extends ConsumerWidget {
       _NavItemData(PhosphorIcons.arrowsLeftRight(), 'Txns', '/transactions'),
       _NavItemData(PhosphorIcons.plusCircle(), 'Add', '/transactions'),
       _NavItemData(PhosphorIcons.target(), 'Goals', '/goals'),
-      _NavItemData(PhosphorIcons.list(), 'More', null),
+      _NavItemData(PhosphorIcons.gear(), 'Settings', '/settings'),
     ];
 
     return Container(
@@ -197,7 +237,7 @@ class _BottomNav extends ConsumerWidget {
             'Home' => context.l10n.home,
             'Txns' => context.l10n.navTransactions,
             'Goals' => context.l10n.navGoals,
-            'More' => context.l10n.more,
+            'Settings' => context.l10n.settings,
             _ => item.label,
           };
           final canAdd = RbacHelper.canCreateTransactions(perms);
@@ -239,6 +279,9 @@ class _BottomNav extends ConsumerWidget {
     if (location == '/') return 0;
     if (location.startsWith('/transactions')) return 1;
     if (location.startsWith('/goals')) return 3;
+    if (location.startsWith('/settings') || location.startsWith('/profile')) {
+      return 4;
+    }
     return 0;
   }
 }
@@ -308,80 +351,84 @@ class _Sidebar extends ConsumerWidget {
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: const BoxDecoration(
-              border:
-                  Border(top: BorderSide(color: AppColors.border, width: 0.5)),
-            ),
-            child: Column(
-              children: [
-                InkWell(
-                  onTap: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        backgroundColor: AppColors.surface,
-                        title: Text(context.l10n.logOutConfirmTitle,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textMain)),
-                        content: Text(context.l10n.logOutConfirmBody,
-                            style: const TextStyle(color: AppColors.textMuted)),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(24)),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: Text(context.l10n.cancel)),
-                          TextButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              style: TextButton.styleFrom(
-                                  foregroundColor: AppColors.danger),
-                              child: Text(context.l10n.logOut,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold))),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                border: Border(
+                    top: BorderSide(color: AppColors.border, width: 0.5)),
+              ),
+              child: Column(
+                children: [
+                  InkWell(
+                    onTap: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          backgroundColor: AppColors.surface,
+                          title: Text(context.l10n.logOutConfirmTitle,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textMain)),
+                          content: Text(context.l10n.logOutConfirmBody,
+                              style:
+                                  const TextStyle(color: AppColors.textMuted)),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24)),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(context, false),
+                                child: Text(context.l10n.cancel)),
+                            TextButton(
+                                onPressed: () => Navigator.pop(context, true),
+                                style: TextButton.styleFrom(
+                                    foregroundColor: AppColors.danger),
+                                child: Text(context.l10n.logOut,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold))),
+                          ],
+                        ),
+                      );
+
+                      if (confirmed == true) {
+                        await ref.read(authServiceProvider).signOut();
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.danger.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(PhosphorIcons.signOut(),
+                              size: 16, color: AppColors.danger),
+                          const SizedBox(width: 8),
+                          Text(context.l10n.logOut,
+                              style: const TextStyle(
+                                  color: AppColors.danger,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13)),
                         ],
                       ),
-                    );
-
-                    if (confirmed == true) {
-                      await ref.read(authServiceProvider).signOut();
-                    }
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.danger.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(PhosphorIcons.signOut(),
-                            size: 16, color: AppColors.danger),
-                        const SizedBox(width: 8),
-                        Text(context.l10n.logOut,
-                            style: const TextStyle(
-                                color: AppColors.danger,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13)),
-                      ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                FutureBuilder<PackageInfo>(
-                  future: PackageInfo.fromPlatform(),
-                  builder: (context, snapshot) {
-                    final version = snapshot.data?.version ?? '...';
-                    return Text('v$version',
-                        style: const TextStyle(
-                            color: AppColors.textMuted, fontSize: 9));
-                  },
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  FutureBuilder<PackageInfo>(
+                    future: PackageInfo.fromPlatform(),
+                    builder: (context, snapshot) {
+                      final version = snapshot.data?.version ?? '...';
+                      return Text('v$version',
+                          style: const TextStyle(
+                              color: AppColors.textMuted, fontSize: 9));
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -399,6 +446,8 @@ class _TopBar extends ConsumerWidget {
     final title = _getTitle(context, route);
     final size = MediaQuery.of(context).size;
     final isMobile = size.width <= 768;
+    final workspace = ref.watch(currentWorkspaceProvider);
+    final userId = ref.watch(currentUserProvider)?.uid;
 
     return Container(
       height: 72,
@@ -416,26 +465,50 @@ class _TopBar extends ConsumerWidget {
             const SizedBox(width: 16),
           ],
           Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                title,
-                maxLines: 1,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.textMain,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.textMain,
+                    ),
+                  ),
                 ),
-              ),
+                if (isMobile && workspace != null)
+                  GestureDetector(
+                    onTap: () => showWorkspaceMenu(context),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        workspace.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: RbacHelper.roleColorForWorkspace(
+                              workspace, userId),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 16),
           _OfflineIndicator(),
           const SizedBox(width: 16),
           const _NotificationBell(),
-          const SizedBox(width: 16),
-          const _ActivityButton(),
+          const SizedBox(width: 8),
+          const _SmsDetectionBadge(),
         ],
       ),
     );
@@ -630,6 +703,82 @@ class _OfflineBanner extends ConsumerWidget {
   }
 }
 
+/// Dismissed only for the current app session — re-evaluating
+/// appUpdateStatusProvider (a fresh check per launch) is what makes it
+/// reappear on the next open rather than this flag persisting forever.
+final _updateBannerDismissedProvider = StateProvider<bool>((ref) => false);
+
+/// Optional-update nudge. Mandatory updates (system_config/app_version's
+/// updateRequired: true) are handled separately by the blocking dialog in
+/// _AppScaffoldState, not here — this banner is dismissible by design.
+class _UpdateBanner extends ConsumerWidget {
+  const _UpdateBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(appUpdateStatusProvider).valueOrNull;
+    final dismissed = ref.watch(_updateBannerDismissedProvider);
+    final show = status != null && !status.updateRequired && !dismissed;
+
+    return AnimatedCrossFade(
+      firstChild: const SizedBox(width: double.infinity, height: 0),
+      secondChild: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        color: AppColors.primaryColor.withOpacity(0.12),
+        child: Row(
+          children: [
+            Icon(PhosphorIcons.arrowCircleUp(PhosphorIconsStyle.bold),
+                color: AppColors.primaryColor, size: 14),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                status?.updateMessage ?? '',
+                style: const TextStyle(
+                    color: AppColors.primaryColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold),
+              ),
+            ),
+            InkWell(
+              onTap: () => launchUrl(Uri.parse(playStoreUrl),
+                  mode: LaunchMode.externalApplication),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Update',
+                  style: TextStyle(
+                      color: AppColors.primaryColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+            IconButton(
+              icon: Icon(PhosphorIcons.x(),
+                  size: 14, color: AppColors.primaryColor),
+              padding: const EdgeInsets.only(left: 4),
+              constraints: const BoxConstraints(),
+              onPressed: () => ref
+                  .read(_updateBannerDismissedProvider.notifier)
+                  .state = true,
+            ),
+          ],
+        ),
+      ),
+      crossFadeState:
+          show ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+      duration: const Duration(milliseconds: 300),
+      sizeCurve: Curves.easeInOut,
+    );
+  }
+}
+
 class _NotificationBell extends ConsumerStatefulWidget {
   const _NotificationBell();
 
@@ -740,6 +889,68 @@ class _NotificationBellState extends ConsumerState<_NotificationBell> {
   }
 }
 
+class _SmsDetectionBadge extends ConsumerWidget {
+  const _SmsDetectionBadge();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pendingCount =
+        ref.watch(pendingDetectionCountProvider).valueOrNull ?? 0;
+    final enabled = ref.watch(smsDetectionEnabledProvider);
+
+    // Detections are auto-added immediately now, so `pendingCount` is
+    // normally 0 — this icon is the only way back into the SMS Detection
+    // screen (to review/edit/undo auto-added transactions), so it must stay
+    // visible whenever detection is enabled, not just while something is
+    // stuck pending.
+    if (!enabled) return const SizedBox.shrink();
+
+    return InkWell(
+      onTap: () => context.push('/sms-detections'),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border.withOpacity(0.5)),
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(PhosphorIcons.chatText(),
+                color: AppColors.textMuted, size: 22),
+            if (pendingCount > 0)
+              Positioned(
+                right: -6,
+                top: -6,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.bgDeep, width: 2),
+                  ),
+                  constraints:
+                      const BoxConstraints(minWidth: 18, minHeight: 18),
+                  child: Text(
+                    pendingCount > 99 ? '99+' : '$pendingCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TopBarAction extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -758,28 +969,6 @@ class _TopBarAction extends StatelessWidget {
           border: Border.all(color: AppColors.border.withOpacity(0.5)),
         ),
         child: Icon(icon, color: AppColors.textMuted, size: 22),
-      ),
-    );
-  }
-}
-
-class _ActivityButton extends ConsumerWidget {
-  const _ActivityButton();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return InkWell(
-      onTap: () => context.push('/activity-logs'),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border.withOpacity(0.5)),
-        ),
-        child: Icon(PhosphorIcons.clockCounterClockwise(),
-            color: AppColors.textMuted, size: 22),
       ),
     );
   }

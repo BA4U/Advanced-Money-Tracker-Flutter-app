@@ -354,11 +354,6 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       ref.read(budgetAlertServiceProvider).checkTransactionBudget(
         userId: user.uid,
         txData: tx.toMap(),
-        showNotification: (title, body) => ref.read(localNotificationServiceProvider).showNotification(
-          id: DateTime.now().millisecondsSinceEpoch.hashCode,
-          title: title,
-          body: body,
-        ),
       );
 
       if (mounted) {

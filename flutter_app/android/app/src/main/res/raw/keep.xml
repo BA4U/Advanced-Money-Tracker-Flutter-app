@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  shrinkResources (enabled in the release build type) strips any resource
+  it can't find a static reference to. flutter_local_notifications passes
+  the icon name as a raw Dart string ('@drawable/ic_stat_notify') through a
+  method channel, which is invisible to that static analysis — so the
+  resource kept getting silently stripped from release builds even though
+  the name was correct, breaking every local notification with an
+  invalid_icon PlatformException. This is the documented fix:
+  https://developer.android.com/studio/build/shrink-code#keep-resources
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_notify" />

@@ -644,7 +644,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mostSaved => 'Most Saved';
 
   @override
-  String get spendingAnalysis => 'Spending Analysis';
+  String get spendingAnalysis => 'Analysis';
 
   @override
   String get week => 'Week';

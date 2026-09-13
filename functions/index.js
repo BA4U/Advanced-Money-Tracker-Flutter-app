@@ -415,9 +415,44 @@ async function checkAiQuota(userId) {
 
   // Same remote-config doc the client reads (system_config/ai_config), so
   // the limit shown in the UI and the limit enforced here never drift apart.
-  const configSnap = await db.collection('system_config').doc('ai_config').get();
+  const configRef = db.collection('system_config').doc('ai_config');
+  const configSnap = await configRef.get();
   const config = configSnap.data() || {};
-  const defaultLimit = tier === 'premium' ? (config.premiumDailyLimit ?? 20) : (config.freeDailyLimit ?? 5);
+
+  // Seed the tier-framing / quota fields the first time this runs after
+  // they were added, mirroring the ai_keys auto-init below — clients can't
+  // write to system_config (firestore.rules), so this Cloud Function is the
+  // only thing that can create them. Once seeded, edit the doc directly in
+  // the Firebase Console to change quotas or AI response framing without
+  // shipping an app update. Only fills in fields that are still missing, so
+  // it never overwrites a value someone already customized.
+  const aiConfigSeed = {
+    premiumDailyLimit: 50,
+    premiumCoachInstructions:
+      'This user is on the Savvy plan. Frame suggestions mainly around ways to save more money: cheaper alternatives, cutting recurring costs, and building a safety net.',
+    proCoachInstructions:
+      'This user is on the Pro Max plan. Frame suggestions mainly around reaching their financial goals faster: how much to redirect each month, how many months that saves, and one concrete next step.',
+    maxOutputTokens: 1024,
+  };
+  const missingFields = Object.keys(aiConfigSeed).filter((key) => config[key] === undefined);
+  if (missingFields.length > 0) {
+    const patch = {};
+    missingFields.forEach((key) => { patch[key] = aiConfigSeed[key]; });
+    await configRef.set(patch, { merge: true });
+    Object.assign(config, patch);
+  }
+
+  // One-time self-correction: an earlier deploy seeded maxOutputTokens at
+  // 350, which is too low for gemini-2.5-flash (its internal thinking
+  // tokens count against this same limit in this SDK version), and was
+  // truncating chat replies mid-sentence. Fixes it wherever it was already
+  // seeded at that bad value; harmless no-op once corrected.
+  if (config.maxOutputTokens === 350) {
+    await configRef.set({ maxOutputTokens: 1024 }, { merge: true });
+    config.maxOutputTokens = 1024;
+  }
+
+  const defaultLimit = tier === 'premium' ? (config.premiumDailyLimit ?? 50) : (config.freeDailyLimit ?? 5);
   const dailyLimit = data.aiDailyLimit ?? defaultLimit;
 
   const today = new Date().toISOString().split('T')[0];
@@ -472,6 +507,33 @@ exports.refundAiQuota = onCall({ region: "us-central1" }, async (request) => {
     tx.update(userRef, { aiUsageCount: FieldValue.increment(-1) });
   });
 
+  return { ok: true };
+});
+
+/**
+ * Seeds system_config/app_version with the currently-shipped release the
+ * first time this ever runs, so the doc exists to hand-edit afterward.
+ * Clients can't write to system_config (firestore.rules), so this Cloud
+ * Function is the only way to create it. The client calls this once at
+ * startup, then reads the doc directly to compare against its own build.
+ *
+ * To announce a new release: open Firebase Console -> Firestore ->
+ * system_config/app_version and bump latestVersionCode / latestVersionName.
+ * Set updateRequired: true only when the update truly can't be skipped.
+ */
+exports.ensureAppVersionConfig = onCall({ region: "us-central1" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+  const ref = db.collection('system_config').doc('app_version');
+  const snap = await ref.get();
+  if (!snap.exists) {
+    await ref.set({
+      latestVersionCode: 15,
+      latestVersionName: '3.2.6',
+      updateRequired: false,
+      updateMessage: 'A new version is available with bug fixes and improvements.',
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
   return { ok: true };
 });
 
@@ -555,140 +617,22 @@ exports.scanReceipt = onCall({ region: "us-central1" }, async (request) => {
 });
 
 /**
- * UNIVERSAL RULE-BASED NOTIFICATION TRIGGER
+ * The old `onTransactionCreated` "universal rule-based notification trigger"
+ * lived here. Its two rules are both gone now: the savings-milestone rule
+ * was the source of the random "Financial Insight" push firing off of any
+ * unrelated transaction (including SMS auto-adds) with no user opt-in, and
+ * the overspending-alert rule read a `categories` collection nothing in the
+ * app has written to in a long time (the app uses `categoryTypes`), so it
+ * was silent dead code that only ran an unthrottled Firestore query on every
+ * single transaction write for no effect. Real budget-limit alerts for
+ * users are handled entirely client-side by `BudgetAlertService`
+ * (budget_alert_service.dart), which has its own per-month, per-threshold
+ * dedup. Removing this trigger entirely — rather than leaving an empty
+ * shell — avoids paying for a Firestore read on every transaction with
+ * nothing to show for it, and removes the dead `categories`-collection rule
+ * as a landmine that would silently start double-alerting again if that
+ * collection were ever populated.
  */
-exports.onTransactionCreated = onDocumentCreated("transactions/{transactionId}", async (event) => {
-  const snapshot = event.data;
-  if (!snapshot) return;
-
-  const txData = snapshot.data();
-  const userId = txData.userId;
-  const category = txData.category;
-  const amount = txData.amount;
-
-  // 1. AUTO-SETUP: Create default configs if they don't exist
-  await initializeNotificationConfigs();
-
-  // 2. Get User Profile for Personalization
-  const userDoc = await db.collection('users').doc(userId).get();
-  const userData = userDoc.data() || {};
-  const userName = userData.displayName || "there";
-  // Settings > Preferences > "Smart Budget Alerts" toggle (defaults true to
-  // match the client's own default). These rules previously fired
-  // regardless of this setting, so turning it off in the app did nothing.
-  const budgetAlertsEnabled = userData.budgetAlerts !== false;
-
-  // 3. Fetch active rules
-  const configsSnapshot = await db.collection('notification_configs')
-    .where('isActive', '==', true)
-    .get();
-
-  if (configsSnapshot.empty) return;
-
-  for (const doc of configsSnapshot.docs) {
-    const config = doc.data();
-
-    try {
-      // RULE: Overspending Alert
-      if (doc.id === 'budget_alert' && txData.type === 'expense' && budgetAlertsEnabled) {
-        const budgetSnap = await db.collection('categories')
-          .where('userId', '==', userId)
-          .where('name', '==', category)
-          .limit(1)
-          .get();
-
-        if (!budgetSnap.empty) {
-          const budget = budgetSnap.docs[0].data();
-          const limit = budget.budgetLimit;
-
-          if (amount > (limit * 0.5)) {
-            await sendPersonalizedNotification(userId, config.message, {
-              '{{name}}': userName,
-              '{{category}}': category,
-              '{{limit}}': limit.toString()
-            });
-          }
-        }
-      }
-
-      // RULE: Savings Milestone
-      if (doc.id === 'savings_milestone' && txData.type === 'income' && budgetAlertsEnabled) {
-        const allTx = await db.collection('transactions')
-          .where('userId', '==', userId)
-          .get();
-
-        let totalBalance = 0;
-        allTx.forEach(t => {
-          const d = t.data();
-          totalBalance += (d.type === 'income' ? d.amount : -d.amount);
-        });
-
-        const threshold = config.threshold || 50000;
-        // Dedupe: without this, every qualifying transaction after crossing
-        // the threshold re-sent the same notification forever. Track which
-        // threshold multiples have already been notified, per user.
-        const notifiedMilestones = userData.notifiedSavingsMilestones || [];
-        const milestone = Math.floor(totalBalance / threshold) * threshold;
-
-        if (milestone > 0 && totalBalance >= milestone && !notifiedMilestones.includes(milestone)) {
-          await sendPersonalizedNotification(userId, config.message, {
-            '{{name}}': userName,
-            '{{amount}}': totalBalance.toLocaleString('en-IN')
-          });
-          await db.collection('users').doc(userId).update({
-            notifiedSavingsMilestones: FieldValue.arrayUnion(milestone),
-          });
-        }
-      }
-    } catch (err) {
-      console.error(`Rule ${doc.id} failed:`, err);
-    }
-  }
-});
-
-/**
- * Bootstraps the notification_configs collection with default values
- */
-async function initializeNotificationConfigs() {
-  const configRef = db.collection('notification_configs');
-  const budgetAlert = await configRef.doc('budget_alert').get();
-
-  if (!budgetAlert.exists) {
-    console.log("Initializing notification configurations...");
-    await configRef.doc('budget_alert').set({
-      isActive: true,
-      message: "Hey {{name}}, you are about to overspend in {{category}}. Please purchase our plan so that you can stay on track!",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    });
-
-    await configRef.doc('savings_milestone').set({
-      isActive: true,
-      threshold: 50000,
-      message: "Hey {{name}}, you achieved a great total balance of ₹{{amount}}! Now, for next month, would you actually want to achieve your goals? Purchase this plan.",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    });
-  }
-}
-
-/**
- * Helper to replace placeholders and send the FCM
- */
-async function sendPersonalizedNotification(userId, template, placeholders) {
-  let messageBody = template;
-  Object.keys(placeholders).forEach(key => {
-    // Global replacement for placeholders
-    messageBody = messageBody.split(key).join(placeholders[key]);
-  });
-
-  await sendFCMNotification(userId, {
-    title: "Financial Insight 💡",
-    // 'route' is the key the client's tap-to-navigate handler actually
-    // reads (fcm_service.dart) — 'screen' was never recognized there, so
-    // tapping this notification silently did nothing.
-    body: messageBody,
-    data: { type: "promotion", route: "/subscription" }
-  });
-}
 
 async function sendFCMNotification(userId, notification) {
   const userRef = db.collection('users').doc(userId);
@@ -732,39 +676,23 @@ async function sendFCMNotification(userId, notification) {
 
 /**
  * BROADCAST — Send a notification to every user of the app.
- * 
- * Uses TWO delivery mechanisms:
- *   1. pending_push (Firestore) — reliable, works for all users even without FCM tokens.
- *      The app listens to users/{uid}/pending_push and shows local notifications.
- *   2. FCM (push notification) — for background delivery when app is closed.
- *      Stale/invalid FCM tokens are cleaned up automatically.
+ *
+ * FCM only. This used to ALSO write to pending_push "for reliable
+ * delivery" — but the FCM `notification` block is already auto-displayed
+ * by the OS in background/terminated state and by the client's own
+ * FirebaseMessaging.onMessage listener while foregrounded, so the
+ * pending_push write was producing a second, duplicate banner for every
+ * broadcast on every device (see sendPushNotification/onNotificationCreated
+ * above, which had the same bug and were already fixed the same way).
  */
 async function sendToAllUsers(title, body, data) {
   const usersSnapshot = await db.collection('users').get();
   let fcmSent = 0, fcmFailed = 0, fcmReached = 0, cleaned = 0;
-  let pushDelivered = 0;
 
   for (const userDoc of usersSnapshot.docs) {
     const userData = userDoc.data() || {};
     const userId = userDoc.id;
 
-    // Method 1: Write to pending_push (Firestore-based, most reliable)
-    // The app's pending_push listener picks this up and shows a local notification.
-    try {
-      await userDoc.ref.collection('pending_push').add({
-        title,
-        body,
-        payload: JSON.stringify(data || { type: 'broadcast' }),
-        data: data || { type: 'broadcast' },
-        expiresAt: admin.firestore.Timestamp.fromDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)), // 7 days
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      pushDelivered++;
-    } catch (err) {
-      console.error(`[Broadcast] pending_push error for user ${userId}:`, err.message);
-    }
-
-    // Method 2: FCM (push notification for background delivery)
     const tokens = userData.fcmTokens || [];
     if (tokens.length === 0) continue;
     fcmReached++;
@@ -806,7 +734,6 @@ async function sendToAllUsers(title, body, data) {
 
   return {
     totalUsers: usersSnapshot.docs.length,
-    pushDelivered,
     fcmReached,
     fcmSent,
     fcmFailed,
@@ -826,7 +753,7 @@ exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
   if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
 
   const result = await sendToAllUsers(title, body, data);
-  console.log(`[Broadcast] Complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push sent, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+  console.log(`[Broadcast] Complete. ${result.totalUsers} total users, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
   return { success: true, ...result };
 });
 
@@ -850,7 +777,7 @@ exports.sendBroadcastHttp = onRequest(async (req, res) => {
   const data = req.body?.data || (req.query.data ? JSON.parse(req.query.data) : { type: 'broadcast' });
 
   const result = await sendToAllUsers(title, body, data);
-  res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.pushDelivered} pending_push, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
+  res.status(200).send(`Broadcast complete. ${result.totalUsers} total users, ${result.fcmSent} FCM sent, ${result.fcmFailed} FCM failed, ${result.cleaned} stale tokens removed.`);
 });
 
 /**
@@ -951,6 +878,85 @@ exports.sendToTopic = onCall({ region: "us-central1" }, async (request) => {
 });
 
 /**
+ * Firestore trigger: when a new activity_logs entry is created (transaction
+ * added/updated/deleted, goal/loan/recurring added/updated/deleted, member
+ * changes, workspace renames — anything that already calls
+ * FirestoreService.recordLog on the client), fan out one `notifications` doc
+ * to every OTHER member of that workspace, so teammates get a real
+ * notification instead of only seeing it if they happen to open Activity
+ * History. Reuses onNotificationCreated below for delivery — this function
+ * only ever writes the notification doc(s), one per recipient.
+ */
+exports.onActivityLogCreated = onDocumentCreated(
+  { document: "activity_logs/{logId}" },
+  async (event) => {
+    const log = event.data?.data();
+    if (!log) return;
+
+    const { workspaceId, userId: actorId, userName, action, entityType, entityName } = log;
+    if (!workspaceId || !actorId) return;
+
+    const workspaceSnap = await db.collection("workspaces").doc(workspaceId).get();
+    if (!workspaceSnap.exists) return;
+
+    const members = workspaceSnap.data().members || {};
+    const recipientIds = Object.keys(members).filter((uid) => uid !== actorId);
+    // Personal / single-member workspace — nobody else to tell, skip the
+    // reads/writes entirely rather than paying for a no-op fan-out.
+    if (recipientIds.length === 0) return;
+
+    const actionText = action ? `${action.charAt(0).toUpperCase()}${action.slice(1)}` : "Updated";
+    const entityText = entityType || "item";
+    let message = entityName
+      ? `${actionText} a ${entityText}: ${entityName}`
+      : `${actionText} a ${entityText}`;
+
+    // If the client sent a per-field diff in `details`, append a concise
+    // human-readable change summary so workspace members see exactly what
+    // changed (e.g. "amount ₹500→₹750, category Food→Travel") instead of
+    // only the generic "Updated a transaction: Food".
+    const details = log.details;
+    if (details && typeof details === 'object' && Object.keys(details).length > 0) {
+      const fieldLabels = { amount: 'Amount', category: 'Category', type: 'Type', note: 'Note', date: 'Date' };
+      const parts = [];
+      for (const [field, change] of Object.entries(details)) {
+        if (change && typeof change === 'object' && 'before' in change && 'after' in change) {
+          const label = fieldLabels[field] || field;
+          const before = change.before ?? '(empty)';
+          const after = change.after ?? '(empty)';
+          // Truncate very long values (e.g. long notes) to keep the
+          // notification readable.
+          const truncate = (v) => {
+            const s = String(v);
+            return s.length > 40 ? s.substring(0, 37) + '...' : s;
+          };
+          parts.push(`${label} ${truncate(before)}→${truncate(after)}`);
+        }
+      }
+      if (parts.length > 0) {
+        message += ' — ' + parts.join(', ');
+      }
+    }
+
+    const batch = db.batch();
+    const now = Date.now();
+    for (const recipientId of recipientIds) {
+      const ref = db.collection("notifications").doc();
+      batch.set(ref, {
+        userId: recipientId,
+        type: "workspace_activity",
+        title: userName || "Workspace update",
+        message,
+        workspaceId,
+        read: false,
+        createdAt: now,
+      });
+    }
+    await batch.commit();
+  }
+);
+
+/**
  * Firestore trigger: when a new notification is created in the
  * `notifications` collection, automatically deliver it via:
  *   1. pending_push (Firestore) — foreground in-app delivery
@@ -966,6 +972,14 @@ exports.onNotificationCreated = onDocumentCreated(
     const title = data.title || "New Update";
     const body = data.message || "";
     if (!userId || !body) return;
+
+    // Callers that already deliver their own push (e.g. the SMS-detection
+    // local notification, which needs a device-local "Remove" action button
+    // FCM can't express) write `silent: true` so this record still shows up
+    // in the in-app Notification Center without ALSO firing a second FCM
+    // push a few seconds later — that duplicate-banner bug is exactly what
+    // hit broadcasts and budget alerts before they were fixed the same way.
+    if (data.silent === true) return;
 
     // Deliver via FCM only. This used to ALSO write to pending_push "for
     // guaranteed in-app delivery" — but sendFCMNotification always sends a

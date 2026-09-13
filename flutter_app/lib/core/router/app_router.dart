@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/screens/login_screen.dart';
@@ -12,6 +13,7 @@ import '../../features/loans/screens/loans_screen.dart';
 import '../../features/reports/screens/reports_screen.dart';
 import '../../features/scheduled/screens/scheduled_screen.dart';
 import '../../features/ai_coach/screens/ai_coach_screen.dart';
+import '../../features/sms_detection/screens/sms_detection_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/activity_logs/screens/activity_logs_screen.dart';
 import '../../features/workspace_v2/screens/notifications_screen.dart';
@@ -23,6 +25,43 @@ import '../services/analytics_service.dart';
 import '../providers/common_providers.dart';
 import '../theme/colors.dart';
 
+/// Stable across GoRouter rebuilds (routerProvider recreates GoRouter on auth
+/// changes) — lets non-widget code (e.g. a notification tap callback) navigate
+/// without needing a BuildContext of its own.
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Records the current route with Crashlytics on every navigation.
+///
+/// Layout errors (a RenderFlex overflow, say) are caught by the global
+/// `FlutterError.onError` in main.dart, so the only stack frame Crashlytics
+/// ever sees is that handler — the report says "overflowed by 6.3 pixels"
+/// and gives no clue which screen did it. Release builds strip the widget
+/// creator info that would name it, but the route is always available, and
+/// knowing the screen is enough to find the widget.
+///
+/// Breadcrumbs (`log`) keep the navigation history leading up to the error;
+/// the custom key answers "where was the user when it broke".
+class _CrashlyticsRouteObserver extends NavigatorObserver {
+  void _record(Route<dynamic>? route) {
+    final name = route?.settings.name;
+    if (name == null || name.isEmpty) return;
+    FirebaseCrashlytics.instance.setCustomKey('current_route', name);
+    FirebaseCrashlytics.instance.log('navigated to $name');
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _record(route);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _record(previousRoute);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _record(newRoute);
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authStateProvider);
   final userSync = ref.watch(userSyncProvider);
@@ -30,8 +69,9 @@ final routerProvider = Provider<GoRouter>((ref) {
   final analytics = ref.watch(analyticsServiceProvider);
 
   return GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/',
-    observers: [analytics.observer],
+    observers: [analytics.observer, _CrashlyticsRouteObserver()],
     redirect: (context, state) {
       final user = authState.valueOrNull;
       final isLoggedIn = user != null;
@@ -147,6 +187,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/subscription',
             builder: (context, state) => const SubscriptionScreen(),
+          ),
+          GoRoute(
+            path: '/sms-detections',
+            builder: (context, state) => const SmsDetectionScreen(),
           ),
         ],
       ),

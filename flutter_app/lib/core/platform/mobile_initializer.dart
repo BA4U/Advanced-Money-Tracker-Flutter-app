@@ -1,18 +1,17 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/workspace_v2/services/fcm_service.dart';
-import '../services/background_task_service.dart';
 import '../services/local_notification_service.dart';
 import '../services/firestore_service.dart';
 import '../services/auth_service.dart';
 import '../services/offline_sync_service.dart';
+import '../../features/sms_detection/providers/sms_detection_providers.dart';
 import 'platform_initializer.dart';
 
 class MobileInitializer implements PlatformInitializer {
   @override
   Future<void> initMain() async {
-    // We will initialize services in initAppState where we have access to 'ref'
-    // or use a global singleton pattern for notifications.
+    // SMS Detection Service initialized in initAppState via ref
   }
 
   @override
@@ -59,8 +58,30 @@ class MobileInitializer implements PlatformInitializer {
       }
     });
     
-    // Initialize Background Tasks - This will now explicitly CANCEL any old tasks causing debug notifications.
-    BackgroundTaskService.initialize();
+    // Initialize SMS Detection Service (fire-and-forget after other services).
+    // `smsDetectionEnabledProvider` now derives its value from the persisted
+    // setting directly, so the only thing left to do here is re-arm the
+    // native listener on cold start if it was previously turned on —
+    // otherwise the toggle looked "on" in the UI but nothing was actually
+    // listening until the user re-flipped it.
+    final smsService = ref.read(smsDetectionServiceProvider);
+    final smsRepo = ref.read(smsDetectionRepositoryProvider);
+    final smsParser = ref.read(smsTransactionParserProvider);
+    smsService.initialize().then((_) async {
+      // Restores any patterns the user previously taught the parser (see
+      // teachSmsPatternProvider) — the parser instance itself only holds
+      // them in memory, so this has to run on every cold start.
+      smsParser.loadUserPatterns(await smsRepo.getUserPatterns());
+
+      if (ref.read(smsDetectionEnabledProvider)) {
+        await smsService.enableDetection(true);
+        // Replays any SMS the native side stashed while the app was fully
+        // closed (see SmsBroadcastReceiver/SmsCatchUpWorker dead-letter
+        // queue) — must run after enableDetection so _onSmsReceived doesn't
+        // discard them as "detection disabled".
+        await smsService.drainPendingBackgroundSms();
+      }
+    });
   }
 }
 

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -112,8 +113,14 @@ class ExportService {
     html.Url.revokeObjectUrl(url);
   }
 
+  Future<pw.MemoryImage> _loadLogo() async {
+    final data = await rootBundle.load('assets/images/logo_square.png');
+    return pw.MemoryImage(data.buffer.asUint8List());
+  }
+
   Future<void> generateTransactionReceipt(Transaction transaction) async {
     final pdf = pw.Document();
+    final logo = await _loadLogo();
     final dateStr = DateFormat('MMM dd, yyyy - hh:mm a').format(
       DateTime.fromMillisecondsSinceEpoch(transaction.date),
     );
@@ -122,10 +129,20 @@ class ExportService {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         build: (pw.Context context) {
-          return pw.Column(
+          return pw.Stack(
+            children: [
+              pw.Positioned.fill(
+                child: pw.Center(
+                  child: pw.Opacity(
+                    opacity: 0.06,
+                    child: pw.Image(logo, width: 260),
+                  ),
+                ),
+              ),
+              pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              _buildHeader('Transaction Receipt'),
+              _buildHeader('Transaction Receipt', logo: logo),
               pw.SizedBox(height: 40),
               pw.Container(
                 padding: const pw.EdgeInsets.all(24),
@@ -169,6 +186,8 @@ class ExportService {
               pw.Spacer(),
               _buildFooter(),
             ],
+          ),
+            ],
           );
         },
       ),
@@ -191,7 +210,8 @@ class ExportService {
     }
   ) async {
     final pdf = pw.Document();
-    
+    final logo = await _loadLogo();
+
     double totalIncome = 0;
     double totalExpense = 0;
     final Map<String, double> catMap = {};
@@ -209,8 +229,16 @@ class ExportService {
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        header: (pw.Context context) => _buildHeader(title),
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          buildBackground: (pw.Context context) => pw.Center(
+            child: pw.Opacity(
+              opacity: 0.06,
+              child: pw.Image(logo, width: 260),
+            ),
+          ),
+        ),
+        header: (pw.Context context) => _buildHeader(title, logo: logo),
         footer: (pw.Context context) => _buildFooter(context),
         build: (pw.Context context) => [
           pw.SizedBox(height: 20),
@@ -348,24 +376,38 @@ class ExportService {
     );
   }
 
-  pw.Widget _buildHeader(String title) {
-    return pw.Container(
-      padding: const pw.EdgeInsets.only(bottom: 20),
-      decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey200, width: 2))),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
+  pw.Widget _buildHeader(String title, {pw.ImageProvider? logo}) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Container(
+          padding: const pw.EdgeInsets.only(bottom: 16),
+          decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey200, width: 2))),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: [
-              pw.Text('ADVANCED MONEY TRACKER', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: primaryColor)),
-              pw.SizedBox(height: 4),
-              pw.Text(title, style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: bgDark)),
+              pw.Row(
+                children: [
+                  if (logo != null) ...[
+                    pw.Image(logo, width: 44, height: 44),
+                    pw.SizedBox(width: 14),
+                  ],
+                  pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text('ADVANCED MONEY TRACKER', style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: primaryColor)),
+                      pw.SizedBox(height: 4),
+                      pw.Text(title, style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: bgDark)),
+                    ],
+                  ),
+                ],
+              ),
+              pw.Text(DateFormat('MMM dd, yyyy').format(DateTime.now()), style: pw.TextStyle(color: textMuted, fontSize: 12)),
             ],
           ),
-          pw.Text(DateFormat('MMM dd, yyyy').format(DateTime.now()), style: pw.TextStyle(color: textMuted, fontSize: 12)),
-        ],
-      ),
+        ),
+        pw.Container(height: 3, color: primaryColor, margin: const pw.EdgeInsets.only(top: 8, bottom: 4)),
+      ],
     );
   }
 

@@ -73,16 +73,15 @@ final reportsFilterProvider = StateProvider<ReportsFilter>((ref) {
   );
 });
 
-final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
-  // EDGE CASE FIX: Wait for user sync
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return ReportsData(
-    totalIncome: 0, totalExpense: 0, transactions: [], 
-    monthlyData: {}, monthlyIncome: {}, categoryData: {}, 
-    dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {},
-    categoryLabels: {},
-  );
+Future<ReportsData> _emptyReportsData() async => ReportsData(
+      totalIncome: 0, totalExpense: 0, transactions: [],
+      monthlyData: {}, monthlyIncome: {}, categoryData: {},
+      dailyData: {}, dailyIncome: {}, monthlyCategoryMap: {}, dailyTxns: {},
+      categoryLabels: {},
+    );
 
+Future<ReportsData> _buildReportsData(Ref ref, String userId,
+    {required int startTimeMs, required ReportsFilter filter}) async {
   final firestore = ref.read(firestoreServiceProvider);
   final activeWorkspaceId = ref.watch(activeWorkspaceProvider) ?? userId;
   final catTypes = ref.read(categoryTypesProvider).valueOrNull ?? [];
@@ -90,21 +89,6 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     if (tx.categoryId != null) return tx.categoryId!;
     final match = catTypes.where((c) => c.name == tx.category).firstOrNull;
     return match?.id ?? tx.category;
-  }
-  final filter = ref.watch(reportsFilterProvider);
-  final currentTime = DateTime.now();
-  int startTimeMs = 0;
-
-  // OPTIMIZATION: Only fetch what's needed for the filter
-  if (filter.timeRange == 'This Week') {
-    final startOfWeek = currentTime.subtract(Duration(days: currentTime.weekday - 1));
-    startTimeMs = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
-  } else if (filter.timeRange == 'This Month') {
-    startTimeMs = DateTime(currentTime.year, currentTime.month, 1).millisecondsSinceEpoch;
-  } else if (filter.timeRange == 'This Year') {
-    startTimeMs = DateTime(currentTime.year, 1, 1).millisecondsSinceEpoch;
-  } else if (filter.timeRange == 'Custom' && filter.customRange != null) {
-    startTimeMs = filter.customRange!.start.millisecondsSinceEpoch;
   }
 
   cf.Query query = firestore.transactions.where('userId', isEqualTo: activeWorkspaceId);
@@ -117,7 +101,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
   var transactions = snapshot.docs
       .map((doc) => model.Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
       .toList();
-  
+
   if (filter.timeRange == 'Custom' && filter.customRange != null) {
     final endMs = filter.customRange!.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
     transactions = transactions.where((t) => t.date < endMs).toList();
@@ -142,7 +126,7 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
 
   final monthlyData = <String, double>{};
   final monthlyIncome = <String, double>{};
-  final monthlyCategoryMap = <String, Map<String, double>>{}; 
+  final monthlyCategoryMap = <String, Map<String, double>>{};
 
   for (final tx in transactions) {
     final date = DateTime.fromMillisecondsSinceEpoch(tx.date);
@@ -193,6 +177,69 @@ final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId)
     dailyTxns: dailyTxns,
     categoryLabels: categoryLabels,
   );
+}
+
+final reportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
+  // EDGE CASE FIX: Wait for user sync
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.valueOrNull != true) return _emptyReportsData();
+
+  final filter = ref.watch(reportsFilterProvider);
+  final currentTime = DateTime.now();
+  int startTimeMs = 0;
+
+  // OPTIMIZATION: Only fetch what's needed for the filter
+  if (filter.timeRange == 'This Week') {
+    final startOfWeek = currentTime.subtract(Duration(days: currentTime.weekday - 1));
+    startTimeMs = DateTime(startOfWeek.year, startOfWeek.month, startOfWeek.day).millisecondsSinceEpoch;
+  } else if (filter.timeRange == 'This Month') {
+    startTimeMs = DateTime(currentTime.year, currentTime.month, 1).millisecondsSinceEpoch;
+  } else if (filter.timeRange == 'This Year') {
+    startTimeMs = DateTime(currentTime.year, 1, 1).millisecondsSinceEpoch;
+  } else if (filter.timeRange == 'Custom' && filter.customRange != null) {
+    startTimeMs = filter.customRange!.start.millisecondsSinceEpoch;
+  }
+
+  return _buildReportsData(ref, userId, startTimeMs: startTimeMs, filter: filter);
+});
+
+// Bar chart gets its own wider, independent window (6mo/1yr/2yr/all) so
+// Calendar/Line don't pay for extra Firestore reads when Bar is never opened.
+final barChartRangeProvider = StateProvider<String>((ref) => '6mo');
+
+final barChartReportsProvider = FutureProvider.family<ReportsData, String>((ref, userId) async {
+  final syncStatus = ref.watch(userSyncProvider);
+  if (syncStatus.valueOrNull != true) return _emptyReportsData();
+
+  final range = ref.watch(barChartRangeProvider);
+  final filter = ref.watch(reportsFilterProvider);
+  final currentTime = DateTime.now();
+
+  int monthsBack;
+  switch (range) {
+    case '1yr':
+      monthsBack = 11;
+      break;
+    case '2yr':
+      monthsBack = 23;
+      break;
+    case 'all':
+      monthsBack = -1;
+      break;
+    case '6mo':
+    default:
+      monthsBack = 5;
+  }
+  final startTimeMs = monthsBack < 0
+      ? 0
+      : DateTime(currentTime.year, currentTime.month - monthsBack, 1).millisecondsSinceEpoch;
+
+  // Respect the txType/category filters, but never the timeRange/customRange
+  // cutoff — that's what monthsBack above controls instead.
+  return _buildReportsData(ref, userId,
+      startTimeMs: startTimeMs,
+      filter: ReportsFilter(
+          timeRange: 'This Year', txType: filter.txType, category: filter.category));
 });
 
 class ReportsData {
@@ -262,7 +309,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   ? const Center(child: Text('Failed to load data'))
                   : _viewIndex == 0
                       ? _CalendarReport(data: data ?? _emptyData(), initialDate: _calendarDate, onDateChanged: (d) => setState(() => _calendarDate = d))
-                      : _TrendReport(data: data ?? _emptyData()),
+                      : _TrendReport(data: data ?? _emptyData(), userId: user.uid),
             ),
           ],
         ),
@@ -812,14 +859,15 @@ class _ToggleBtn extends StatelessWidget {
 
 class _TrendReport extends ConsumerStatefulWidget {
   final ReportsData data;
-  const _TrendReport({required this.data});
+  final String userId;
+  const _TrendReport({required this.data, required this.userId});
 
   @override
   ConsumerState<_TrendReport> createState() => _TrendReportState();
 }
 
 class _TrendReportState extends ConsumerState<_TrendReport> {
-  String _chartType = 'Line';
+  String _chartType = 'Bar';
 
   /// Resolve display name for a category key (id or legacy name).
   String _catLabel(String key, List<CategoryType> types) {
@@ -871,17 +919,18 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
                 children: [
                   Icon(PhosphorIcons.chartBar(PhosphorIconsStyle.bold), color: AppColors.primaryColor, size: 20),
                   const SizedBox(width: 12),
-                  Text(context.l10n.spendingAnalysis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(context.l10n.spendingAnalysis,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+                  ),
+                  const SizedBox(width: 8),
                   _buildChartToggle(),
                 ],
               ),
               const SizedBox(height: 32),
-              _chartType == 'Line' ? _buildLineChart() : _buildStackedBarChart(categoryTypes),
-              if (_chartType == 'Bar') ...[
-                const SizedBox(height: 24),
-                _buildLegend(categoryTypes),
-              ]
+              _chartType == 'Line' ? _buildLineChart() : _buildBarSection(categoryTypes),
             ],
           ),
         ),
@@ -927,13 +976,73 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
     );
   }
 
+  Widget _buildBarSection(List<CategoryType> catTypes) {
+    final barAsync = ref.watch(barChartReportsProvider(widget.userId));
+    return barAsync.when(
+      data: (data) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildRangeSelector(),
+          const SizedBox(height: 16),
+          _buildStackedBarChart(data, catTypes),
+          const SizedBox(height: 24),
+          _buildLegend(data, catTypes),
+        ],
+      ),
+      loading: () => const SizedBox(height: 280, child: Center(child: CircularProgressIndicator())),
+      error: (_, __) => const SizedBox(height: 280, child: Center(child: Text('Failed to load'))),
+    );
+  }
+
+  Widget _buildRangeSelector() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        _buildRangeOption('6mo', '6M'),
+        const SizedBox(width: 6),
+        _buildRangeOption('1yr', '1Y'),
+        const SizedBox(width: 6),
+        _buildRangeOption('2yr', '2Y'),
+        const SizedBox(width: 6),
+        _buildRangeOption('all', 'All'),
+      ],
+    );
+  }
+
+  Widget _buildRangeOption(String value, String label) {
+    final range = ref.watch(barChartRangeProvider);
+    final isSelected = range == value;
+    return GestureDetector(
+      onTap: () => ref.read(barChartRangeProvider.notifier).state = value,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primaryColor.withOpacity(0.15) : AppColors.bgDeep,
+          borderRadius: BorderRadius.circular(100),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                color: isSelected ? AppColors.primaryColor : AppColors.textMuted,
+                fontWeight: FontWeight.w800,
+                fontSize: 10)),
+      ),
+    );
+  }
+
+  double _barWidthForCount(int n) {
+    if (n <= 6) return 28;
+    if (n <= 12) return 18;
+    if (n <= 24) return 10;
+    return 6;
+  }
+
   Widget _buildLineChart() {
     final sortedKeys = widget.data.dailyData.keys.toList()..sort();
     if (sortedKeys.isEmpty) return const SizedBox(height: 200, child: Center(child: Text('No trends available')));
 
     final chartData = sortedKeys.map((k) => _ChartPoint(
       y: widget.data.dailyData[k] ?? 0,
-      label: k.substring(8),
+      label: DateFormat('d MMM').format(DateTime.parse(k)),
       fullDate: k
     )).toList();
 
@@ -943,6 +1052,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
       height: 220,
       child: LineChart(
         LineChartData(
+          minY: 0,
           gridData: const FlGridData(show: false),
           titlesData: FlTitlesData(
             rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -974,6 +1084,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
             LineChartBarData(
               spots: chartData.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.y)).toList(),
               isCurved: true,
+              preventCurveOverShooting: true,
               color: AppColors.primaryColor,
               barWidth: 3,
               dotData: const FlDotData(show: false),
@@ -997,21 +1108,22 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
     );
   }
 
-  Widget _buildStackedBarChart(List<CategoryType> catTypes) {
-    final sortedMonths = widget.data.monthlyCategoryMap.keys.toList()..sort();
+  Widget _buildStackedBarChart(ReportsData data, List<CategoryType> catTypes) {
+    final sortedMonths = data.monthlyCategoryMap.keys.toList()..sort();
     if (sortedMonths.isEmpty) return const SizedBox(height: 200, child: Center(child: Text('Add transactions to see analysis')));
+    final barWidth = _barWidthForCount(sortedMonths.length);
 
     return SizedBox(
       height: 250,
       child: BarChart(
         BarChartData(
           alignment: BarChartAlignment.spaceAround,
-          maxY: widget.data.monthlyData.values.isEmpty ? 100 : widget.data.monthlyData.values.reduce((a, b) => a > b ? a : b) * 1.2,
+          maxY: data.monthlyData.values.isEmpty ? 100 : data.monthlyData.values.reduce((a, b) => a > b ? a : b) * 1.2,
           barTouchData: BarTouchData(
             touchCallback: (event, response) {
               if (event is FlTapUpEvent && response?.spot != null) {
                 final monthKey = sortedMonths[response!.spot!.touchedBarGroupIndex];
-                 _showMonthDetails(monthKey);
+                 _showMonthDetails(monthKey, data);
               }
             },
             touchTooltipData: BarTouchTooltipData(
@@ -1047,7 +1159,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
           gridData: const FlGridData(show: false),
           barGroups: sortedMonths.asMap().entries.map((e) {
             final monthKey = e.value;
-            final catMap = widget.data.monthlyCategoryMap[monthKey] ?? {};
+            final catMap = data.monthlyCategoryMap[monthKey] ?? {};
             
             double currentY = 0;
             final List<BarChartRodStackItem> stacks = [];
@@ -1063,7 +1175,7 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
               barRods: [
                 BarChartRodData(
                   toY: currentY,
-                  width: 16,
+                  width: barWidth,
                   borderRadius: BorderRadius.circular(4),
                   rodStackItems: stacks,
                 )
@@ -1075,8 +1187,8 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
     );
   }
 
-  Widget _buildLegend(List<CategoryType> catTypes) {
-    final activeCats = widget.data.categoryData.keys.toList();
+  Widget _buildLegend(ReportsData data, List<CategoryType> catTypes) {
+    final activeCats = data.categoryData.keys.toList();
     return Wrap(
       spacing: 16,
       runSpacing: 8,
@@ -1102,8 +1214,8 @@ class _TrendReportState extends ConsumerState<_TrendReport> {
     _showTxModal(DateFormat('MMM dd, yyyy').format(DateTime.parse(date)), txns);
   }
 
-  void _showMonthDetails(String monthKey) {
-    final txns = widget.data.transactions.where((t) {
+  void _showMonthDetails(String monthKey, ReportsData data) {
+    final txns = data.transactions.where((t) {
       final d = DateTime.fromMillisecondsSinceEpoch(t.date);
       return '${d.year}-${d.month.toString().padLeft(2, '0')}' == monthKey;
     }).toList();
@@ -1231,9 +1343,44 @@ class _CalendarReport extends StatelessWidget {
                             )),
                       ),
                       const Spacer(),
-                      if (dInc > 0) _MiniTag(label: '+${Formatters.compactCurrency(dInc)}', color: AppColors.income, large: isWeb),
-                      if (dInc > 0 && dExp > 0) const SizedBox(height: 2),
-                      if (dExp > 0) _MiniTag(label: '-${Formatters.compactCurrency(dExp)}', color: AppColors.expense, large: isWeb),
+                      // Flexible + scaleDown, because the cell height is
+                      // pinned by the grid's childAspectRatio while this
+                      // content is not: a day with BOTH an income and an
+                      // expense tag stacks two rows plus the day number, and
+                      // at a large system font scale that exceeds the cell
+                      // and throws "RenderFlex overflowed on the bottom".
+                      // Shrinking the tags degrades gracefully; overflowing
+                      // does not.
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: ConstrainedBox(
+                            constraints:
+                                const BoxConstraints(maxWidth: 200),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (dInc > 0)
+                                  _MiniTag(
+                                      label:
+                                          '+${Formatters.compactCurrency(dInc)}',
+                                      color: AppColors.income,
+                                      large: isWeb),
+                                if (dInc > 0 && dExp > 0)
+                                  const SizedBox(height: 2),
+                                if (dExp > 0)
+                                  _MiniTag(
+                                      label:
+                                          '-${Formatters.compactCurrency(dExp)}',
+                                      color: AppColors.expense,
+                                      large: isWeb),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),

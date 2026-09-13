@@ -7,7 +7,8 @@ enum Feature {
   unlimitedAI,
   workspaceCollaboration,
   dataExport,
-  customCategories
+  customCategories,
+  smsDetection
 }
 
 class CapabilityService {
@@ -27,6 +28,8 @@ class CapabilityService {
         return true; // Everyone gets this in current model
       case Feature.dataExport:
         return tier == 'pro';
+      case Feature.smsDetection:
+        return tier == 'premium' || tier == 'pro';
     }
   }
 

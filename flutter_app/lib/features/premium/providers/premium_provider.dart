@@ -14,12 +14,16 @@ class PremiumState {
   final SubscriptionTier? currentUserTier;
   final bool loading;
   final String? error;
+  final int? expiresAt;
+  final String? billingCycle;
 
   PremiumState({
     this.tiers = const [],
     this.currentUserTier,
     this.loading = false,
     this.error,
+    this.expiresAt,
+    this.billingCycle,
   });
 
   PremiumState copyWith({
@@ -27,12 +31,16 @@ class PremiumState {
     SubscriptionTier? currentUserTier,
     bool? loading,
     String? error,
+    int? expiresAt,
+    String? billingCycle,
   }) {
     return PremiumState(
       tiers: tiers ?? this.tiers,
       currentUserTier: currentUserTier ?? this.currentUserTier,
       loading: loading ?? this.loading,
       error: error ?? this.error,
+      expiresAt: expiresAt ?? this.expiresAt,
+      billingCycle: billingCycle ?? this.billingCycle,
     );
   }
 }
@@ -186,7 +194,11 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
             features: ['Basic Tracking'],
           )
         );
-        state = state.copyWith(currentUserTier: tier);
+        state = state.copyWith(
+          currentUserTier: tier,
+          expiresAt: userData['planExpiresAt'] as int?,
+          billingCycle: userData['billingCycle'] as String?,
+        );
       }
     } catch (e) {
       debugPrint('Error loading user subscription: $e');
@@ -237,6 +249,19 @@ final premiumProvider = StateNotifierProvider<PremiumNotifier, PremiumState>((re
 
 final userSubscriptionProvider = Provider<SubscriptionTier?>((ref) {
   return ref.watch(premiumProvider).currentUserTier;
+});
+
+/// Millis-since-epoch the current plan renews/ends, or null if unknown/free.
+/// Only meaningful alongside a paid `userSubscriptionProvider` tier — always
+/// check `tier.id != 'free'` before displaying, since a stale value can
+/// linger in Firestore after a downgrade with no active entitlement.
+final subscriptionExpiryProvider = Provider<int?>((ref) {
+  return ref.watch(premiumProvider).expiresAt;
+});
+
+/// 'monthly' or 'yearly' for the current plan, or null if unknown/free.
+final subscriptionBillingCycleProvider = Provider<String?>((ref) {
+  return ref.watch(premiumProvider).billingCycle;
 });
 
 final isPremiumProvider = Provider<bool>((ref) {

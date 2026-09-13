@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../sms_detection/models/detected_sms_transaction.dart';
+import '../../sms_detection/providers/sms_detection_providers.dart';
 import '../../workspace/models/notification_model.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../providers/notification_provider.dart';
@@ -168,6 +170,10 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
     final note = widget.note;
     final timeStr = _formatTime(note.createdAt);
     final isInvite = note.type == 'workspace_invite' && note.inviteId != null;
+    final isSmsDetection = (note.type == 'sms_transaction_added' ||
+            note.type == 'sms_transaction_detected') &&
+        note.link != null &&
+        note.link!.startsWith('sms:');
 
     return InkWell(
       onTap: () {
@@ -223,6 +229,7 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
                     ),
                   ),
                   if (isInvite) _buildInviteActions(note),
+                  if (isSmsDetection) _buildSmsActions(note),
                 ],
               ),
             ),
@@ -335,6 +342,69 @@ class _NotificationTileState extends ConsumerState<_NotificationTile> {
       ),
       error: (_, __) => const SizedBox.shrink(),
     );
+  }
+
+  Widget _buildSmsActions(AppNotification note) {
+    final detectionId = note.link!.substring('sms:'.length);
+    final historyAsync = ref.watch(detectionHistoryProvider);
+    return historyAsync.when(
+      data: (history) {
+        final matching =
+            history.where((t) => t.id == detectionId && t.status == 'confirmed');
+        final txn = matching.isEmpty ? null : matching.first;
+        if (txn == null) {
+          return const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'This transaction was already removed.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 11, fontStyle: FontStyle.italic),
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _isProcessing ? null : () => _removeSmsTransaction(note, txn),
+              icon: _isProcessing
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.undo, size: 16),
+              label: const Text('Remove', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                minimumSize: const Size(0, 34),
+                side: BorderSide(color: AppColors.danger.withOpacity(0.4)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        );
+      },
+      loading: () => const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
+
+  Future<void> _removeSmsTransaction(AppNotification note, DetectedSmsTransaction txn) async {
+    setState(() => _isProcessing = true);
+    try {
+      await ref.read(removeAutoAddedTransactionProvider)(txn.id);
+      if (!note.read && note.id != null) {
+        ref.read(markNotificationAsReadProvider)(note.id!);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Transaction removed'), backgroundColor: AppColors.danger),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
   }
 
   String _formatTime(int ms) {

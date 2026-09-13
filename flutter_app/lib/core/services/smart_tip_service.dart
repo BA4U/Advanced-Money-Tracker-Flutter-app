@@ -140,23 +140,11 @@ class SmartTipService {
         }
       }
 
-      // 3. Fallback to AI for Premium Users (ONLY once a week)
-      // This is where we safely keep the AI logic for paid users as a value-add.
-      final tier = userData['tier'] ?? 'free';
-      if (tier != 'free') {
-        final lastAiInsight = userData['lastAiInsightDate'] as String? ?? '';
-        final today = now.toIso8601String().split('T')[0];
-        
-        // Only run AI if it's been a week or it's a specific day (e.g., Sunday)
-        // For simplicity here, we check if it's been 7 days.
-        final lastDate = DateTime.tryParse(lastAiInsight) ?? now.subtract(const Duration(days: 8));
-        if (now.difference(lastDate).inDays >= 7) {
-          // This still uses the GeminiService but we've gated it heavily
-          // Note: In a real PR, we'd call GeminiService here and then update 'lastAiInsightDate'
-          // For this safe implementation, we'll let the UI handle the AI call if no local tip exists.
-        }
-      }
-
+      // No local rule matched. The caller (AiInsightCard) falls back to the
+      // AI advisor for paid tiers on its own — that path is already
+      // throttled to once per workspace per day via the `aiInsight` cache
+      // in GeminiService.getDailyInsight, so no additional gating belongs
+      // here.
       return null;
     } catch (e) {
       return null;

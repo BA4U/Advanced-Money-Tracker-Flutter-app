@@ -22,9 +22,12 @@ class FirestoreService {
   cf.FirebaseFirestore get db => _db;
 
   // --- TRANSACTION HELPERS ---
-  Future<void> addTransaction(app.Transaction txn) async {
+  /// Returns the new transaction's Firestore document ID, so callers that
+  /// need to link back to it (e.g. SMS detection confirming a real
+  /// transaction) don't have to duplicate this write.
+  Future<String> addTransaction(app.Transaction txn) async {
     final batch = _db.batch();
-    
+
     // Add transaction
     final txRef = transactions.doc();
     batch.set(txRef, txn.toMap());
@@ -38,6 +41,7 @@ class FirestoreService {
     });
 
     await batch.commit();
+    return txRef.id;
   }
 
   Future<void> updateTransaction(app.Transaction oldTxn, app.Transaction newTxn) async {

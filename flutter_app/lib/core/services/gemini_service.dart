@@ -27,6 +27,27 @@ class AiConfig {
   final int contextTransactionCount;
   final String extraCoachInstructions;
 
+  /// Tier-specific framing appended on top of extraCoachInstructions —
+  /// Savvy (tier 'premium') responses lean toward saving money, Pro Max
+  /// (tier 'pro') responses lean toward hitting goals faster. Editable from
+  /// Firestore without an app update, same as every other field here.
+  final String premiumCoachInstructions;
+  final String proCoachInstructions;
+
+  /// NOT currently applied to any generation call — kept only as a
+  /// remote-config field for a future model/SDK that can actually support
+  /// it safely. coachModel defaults to gemini-2.5-flash, a "thinking" model
+  /// whose internal reasoning tokens count against generationConfig's
+  /// maxOutputTokens in google_generative_ai 0.4.7 (no separate
+  /// thinkingBudget control in this SDK version). Both 350 and 1024 were
+  /// tried live and both truncated the visible answer mid-sentence — the
+  /// thinking phase for this app's snapshot-heavy coach prompt reliably
+  /// consumes most or all of the cap before any visible text is emitted.
+  /// Response length is controlled solely via guideline #5 in the prompt
+  /// template below. Do not wire this into a generationConfig again
+  /// without first confirming the SDK exposes a real thinking-budget knob.
+  final int maxOutputTokens;
+
   /// Full prompt templates, editable from Firestore. When set, these REPLACE
   /// the built-in prompts. Placeholders are substituted at call time:
   ///   Coach:  {snapshot} {history} {query} {currency} {language}
@@ -44,9 +65,14 @@ class AiConfig {
     this.coachModel = 'gemini-2.5-flash',
     this.parserModel = 'gemini-1.5-flash',
     this.freeDailyLimit = 5,
-    this.premiumDailyLimit = 20,
+    this.premiumDailyLimit = 50,
     this.contextTransactionCount = 25,
     this.extraCoachInstructions = '',
+    this.premiumCoachInstructions =
+        'This user is on the Savvy plan. Frame suggestions mainly around ways to save more money: cheaper alternatives, cutting recurring costs, and building a safety net.',
+    this.proCoachInstructions =
+        'This user is on the Pro Max plan. Frame suggestions mainly around reaching their financial goals faster: how much to redirect each month, how many months that saves, and one concrete next step.',
+    this.maxOutputTokens = 1024,
     this.coachPromptTemplate = '',
     this.parserPromptTemplate = '',
     this.insightPromptTemplate = '',
@@ -74,6 +100,9 @@ class AiConfig {
       premiumDailyLimit: (data['premiumDailyLimit'] as num?)?.toInt() ?? def.premiumDailyLimit,
       contextTransactionCount: (data['contextTransactionCount'] as num?)?.toInt() ?? def.contextTransactionCount,
       extraCoachInstructions: data['extraCoachInstructions'] as String? ?? def.extraCoachInstructions,
+      premiumCoachInstructions: data['premiumCoachInstructions'] as String? ?? def.premiumCoachInstructions,
+      proCoachInstructions: data['proCoachInstructions'] as String? ?? def.proCoachInstructions,
+      maxOutputTokens: (data['maxOutputTokens'] as num?)?.toInt() ?? def.maxOutputTokens,
       coachPromptTemplate: data['coachPromptTemplate'] as String? ?? def.coachPromptTemplate,
       parserPromptTemplate: data['parserPromptTemplate'] as String? ?? def.parserPromptTemplate,
       insightPromptTemplate: data['insightPromptTemplate'] as String? ?? def.insightPromptTemplate,
@@ -89,6 +118,15 @@ String renderPromptTemplate(String template, Map<String, String> vars) {
     out = out.replaceAll('{$key}', value);
   });
   return out;
+}
+
+/// "Anuj Mishra" -> "Anuj" for the coach's greeting — a full legal/display
+/// name in every reply reads as stiff and robotic next to a first-name
+/// greeting.
+String _firstName(String fullName) {
+  final trimmed = fullName.trim();
+  if (trimmed.isEmpty) return 'there';
+  return trimmed.split(RegExp(r'\s+')).first;
 }
 
 class GeminiService {
@@ -120,7 +158,7 @@ Guidelines:
 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
 4. If the user asks for suggestions, give 3 actionable points.
-5. Be encouraging but professionally accurate. Keep answers concise.
+5. Be encouraging but professionally accurate. Keep the response short: 3-5 sentences or a brief bullet list, well under 150 words, unless the user explicitly asks for more detail.
 6. Think like a proactive money strategist, not a calculator. Don't just report numbers — look for smarter ways to use money they're already spending. Example: someone paying ₹10,000/year on a gym could get a ₹10,000/year health insurance plan that *also* includes a free fitness pass — same spend, strictly more value. Look for these "same cost, more benefit" swaps in recurring expenses, subscriptions, and coverage gaps.
 7. When a user wants to buy something that strains their budget or goals, first ask if it's actually a priority for them — don't assume. If it is, help them get it smartly: no-cost EMI, a cheaper equivalent model, a known upcoming sale, or a cashback card — not just "don't buy it."
 8. Tie suggestions back to their goals when relevant (e.g. "redirecting this {currency}X/month gets you to [goal] N months sooner").
@@ -128,6 +166,21 @@ $extraInstructions
 
 Format responses using clean Markdown.
 ''';
+
+  /// Picks the tier-specific framing (Savvy leans toward saving, Pro Max
+  /// leans toward goals) and appends it after the global extra instructions,
+  /// so both the streaming and non-streaming coach paths build the exact
+  /// same instructions from the exact same tier.
+  String _tierCoachInstructions(AiConfig config, String tier) {
+    final tierSpecific = tier == 'pro'
+        ? config.proCoachInstructions
+        : tier == 'premium'
+            ? config.premiumCoachInstructions
+            : '';
+    return [config.extraCoachInstructions, tierSpecific]
+        .where((s) => s.trim().isNotEmpty)
+        .join('\n');
+  }
 
   Future<AiConfig> getConfig() async {
     final now = DateTime.now();
@@ -394,13 +447,15 @@ Format responses using clean Markdown.
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
       final currency = userData['currency'] ?? 'INR';
-      final username = userData['displayName'] ?? 'there';
+      final username = _firstName(userData['displayName'] as String? ?? 'there');
+      final tier = userData['tier'] ?? 'free';
 
       final historyText = history.isEmpty
           ? ''
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
-      final defaultTemplate = _defaultCoachPromptTemplate(config.extraCoachInstructions);
+      final defaultTemplate =
+          _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
 
       final template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
@@ -587,7 +642,8 @@ Format responses using clean Markdown.
       final userDoc = await _db.collection('users').doc(userId).get();
       final userData = userDoc.data() ?? {};
       final currency = userData['currency'] ?? 'INR';
-      final username = userData['displayName'] ?? 'there';
+      final username = _firstName(userData['displayName'] as String? ?? 'there');
+      final tier = userData['tier'] ?? 'free';
 
       // Conversation memory: include the last few turns so follow-up
       // questions ("what about last week?") actually work.
@@ -596,7 +652,8 @@ Format responses using clean Markdown.
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
       // Built-in prompt, used unless a remote template overrides it.
-      final defaultTemplate = _defaultCoachPromptTemplate(config.extraCoachInstructions);
+      final defaultTemplate =
+          _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
 
       final template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
@@ -618,7 +675,9 @@ Format responses using clean Markdown.
         if (cached != null) return cached;
       }
 
-      return await _callWithRotation(modelName: config.coachModel, (model) async {
+      return await _callWithRotation(
+          modelName: config.coachModel,
+          (model) async {
         final response = await model.generateContent([Content.text(prompt)]);
         final text = response.text ?? 'Error';
         // Cache non-error responses

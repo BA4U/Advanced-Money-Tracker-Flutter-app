@@ -67,13 +67,15 @@ final createNotificationProvider = Provider.autoDispose<
       required String title,
       required String message,
       String? link,
+      bool silent,
     })>((ref) {
   return (
       {required String userId,
       required String type,
       required String title,
       required String message,
-      String? link}) async {
+      String? link,
+      bool silent = false}) async {
     final firestore = ref.read(firestoreServiceProvider);
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
@@ -85,6 +87,12 @@ final createNotificationProvider = Provider.autoDispose<
       'link': link,
       'read': false,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
+      // Set by callers that already deliver their own push locally, so the
+      // onNotificationCreated Cloud Function records this for the in-app
+      // Notification Center without ALSO firing a second FCM push a few
+      // seconds later — see that function's comment for the duplicate-
+      // banner bug this avoids.
+      'silent': silent,
     });
   };
 });

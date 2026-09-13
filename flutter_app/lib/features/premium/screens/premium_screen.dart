@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/payment_service.dart';
@@ -35,7 +38,13 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!kIsWeb && !_paywallAttempted) {
+    // Only auto-launch the purchase paywall for a free/unknown-tier user.
+    // An already-subscribed user landing here (redirected by openPaywall())
+    // should see their plan status instead of an immediate repeat purchase
+    // prompt.
+    final currentTier = ref.read(premiumProvider).currentUserTier;
+    final isFreeOrUnknown = currentTier == null || currentTier.id == 'free';
+    if (!kIsWeb && !_paywallAttempted && isFreeOrUnknown) {
       _paywallAttempted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _presentPaywall());
     }
@@ -133,7 +142,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
             ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
             : kIsWeb
               ? _buildWebPricing(context, state, currentTier)
-              : _buildMobileFallback(),
+              : _buildMobileView(state, currentTier),
         ),
         if (_isVerifying)
           Container(
@@ -156,11 +165,16 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     );
   }
 
-  // Mobile purchases go through the RevenueCat paywall auto-launched in
-  // didChangeDependencies. This is only what's visible behind/after it (e.g.
-  // if the user dismisses the paywall without buying) — kept intentionally
-  // minimal so there's no second, differently-styled purchase path.
-  Widget _buildMobileFallback() {
+  // Mobile: free/unknown-tier users go through the RevenueCat paywall
+  // auto-launched in didChangeDependencies — this is only what's visible
+  // behind/after it (e.g. if dismissed without buying). Already-subscribed
+  // users are redirected here (via openPaywall()) instead of relaunching the
+  // paywall, so they get a status view instead of a confusing repeat "buy"
+  // prompt.
+  Widget _buildMobileView(PremiumState state, SubscriptionTier? currentTier) {
+    if (currentTier != null && currentTier.id != 'free') {
+      return _buildYourPlanView(currentTier, state);
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -190,6 +204,78 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
         ),
       ),
     );
+  }
+
+  Widget _buildYourPlanView(SubscriptionTier tier, PremiumState state) {
+    final isYearly = state.billingCycle == 'yearly';
+    final displayPrice = isYearly ? (tier.yearlyPrice ?? (tier.price * 10)) : tier.price;
+    final accentColor = tier.id == 'pro' ? Colors.purple.shade400 : Colors.orange.shade500;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: accentColor.withOpacity(0.1), shape: BoxShape.circle),
+              child: Icon(PhosphorIcons.crown(PhosphorIconsStyle.fill), color: accentColor, size: 40),
+            ),
+            const SizedBox(height: 16),
+            Text(tier.name,
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 6),
+            Text(
+              '₹${displayPrice.toInt()}${isYearly ? '/yr' : '/mo'}',
+              style: const TextStyle(color: AppColors.textMuted, fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            if (state.expiresAt != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Ends on ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(state.expiresAt!))}',
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ],
+            const SizedBox(height: 28),
+            ElevatedButton.icon(
+              onPressed: _manageSubscription,
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('Manage Subscription', style: TextStyle(fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accentColor,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 52),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: _presentPaywall,
+              child: const Text('Compare other plans',
+                  style: TextStyle(color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _manageSubscription() async {
+    String? url;
+    try {
+      final info = await Purchases.getCustomerInfo();
+      url = info.managementURL;
+    } catch (e) {
+      debugPrint('Could not fetch RevenueCat managementURL: $e');
+    }
+    url ??= 'https://play.google.com/store/account/subscriptions';
+    if (!mounted) return;
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      _handlePaymentError('Could not open subscription management.');
+    }
   }
 
   // Web has no RevenueCat paywall (no Flutter Web support), so this custom
@@ -242,6 +328,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                     onPurchase: () => _startPurchase(tier),
                     isCurrent: currentTier?.id == tier.id,
                     isYearly: _isYearly,
+                    expiresAt: currentTier?.id == tier.id ? state.expiresAt : null,
                   ),
                 ),
               )).toList(),
@@ -255,6 +342,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                   onPurchase: () => _startPurchase(tier),
                   isCurrent: currentTier?.id == tier.id,
                   isYearly: _isYearly,
+                  expiresAt: currentTier?.id == tier.id ? state.expiresAt : null,
                 ),
               )).toList(),
             ),
@@ -327,12 +415,14 @@ class _PricingCard extends StatefulWidget {
   final VoidCallback onPurchase;
   final bool isCurrent;
   final bool isYearly;
+  final int? expiresAt;
 
   const _PricingCard({
     required this.tier,
     required this.onPurchase,
     required this.isCurrent,
     this.isYearly = false,
+    this.expiresAt,
   });
 
   @override
@@ -401,9 +491,23 @@ class _PricingCardState extends State<_PricingCard> {
                 color: accentColor,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
               ),
-              child: const Text('YOUR CURRENT PLAN',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('YOUR CURRENT PLAN',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+                  if (widget.expiresAt != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Ends on ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(widget.expiresAt!))}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white70, fontSize: 9, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                ],
+              ),
             )
           else if (isPremium)
             Container(
