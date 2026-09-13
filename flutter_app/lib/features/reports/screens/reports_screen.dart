@@ -1284,12 +1284,13 @@ class _CalendarReport extends StatelessWidget {
       children: [
         _buildCalendarHeader(),
         _buildWeekdayHeader(isWeb),
+        _buildCalendarSummary(),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              childAspectRatio: isWeb ? 1.45 : 0.75,
+              childAspectRatio: isWeb ? 1.45 : 0.88,
               mainAxisSpacing: 6,
               crossAxisSpacing: 6,
             ),
@@ -1343,43 +1344,26 @@ class _CalendarReport extends StatelessWidget {
                             )),
                       ),
                       const Spacer(),
-                      // Flexible + scaleDown, because the cell height is
-                      // pinned by the grid's childAspectRatio while this
-                      // content is not: a day with BOTH an income and an
-                      // expense tag stacks two rows plus the day number, and
-                      // at a large system font scale that exceeds the cell
-                      // and throws "RenderFlex overflowed on the bottom".
-                      // Shrinking the tags degrades gracefully; overflowing
-                      // does not.
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.bottomLeft,
-                          child: ConstrainedBox(
-                            constraints:
-                                const BoxConstraints(maxWidth: 200),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (dInc > 0)
-                                  _MiniTag(
-                                      label:
-                                          '+${Formatters.compactCurrency(dInc)}',
-                                      color: AppColors.income,
-                                      large: isWeb),
-                                if (dInc > 0 && dExp > 0)
-                                  const SizedBox(height: 2),
-                                if (dExp > 0)
-                                  _MiniTag(
-                                      label:
-                                          '-${Formatters.compactCurrency(dExp)}',
-                                      color: AppColors.expense,
-                                      large: isWeb),
-                              ],
-                            ),
-                          ),
-                        ),
+
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (dInc > 0)
+                            _MiniTag(
+                                label:
+                                    '+${Formatters.compactCurrency(dInc)}',
+                                color: AppColors.income,
+                                large: isWeb),
+                          if (dInc > 0 && dExp > 0)
+                            const SizedBox(height: 2),
+                          if (dExp > 0)
+                            _MiniTag(
+                                label:
+                                    '-${Formatters.compactCurrency(dExp)}',
+                                color: AppColors.expense,
+                                large: isWeb),
+                        ],
                       ),
                     ],
                   ),
@@ -1410,6 +1394,37 @@ class _CalendarReport extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Row(children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => Expanded(child: Center(child: Text(d.toUpperCase(), style: TextStyle(fontSize: isWeb ? 11 : 10, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: AppColors.textMuted))))).toList()),
+    );
+  }
+
+  Widget _buildCalendarSummary() {
+    final now = DateTime.now();
+    final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-';
+    double incThisMonth = 0, expThisMonth = 0;
+    data.dailyData.forEach((key, val) {
+      if (key.startsWith(monthKey)) expThisMonth += val;
+    });
+    data.dailyIncome.forEach((key, val) {
+      if (key.startsWith(monthKey)) incThisMonth += val;
+    });
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: _MiniSummary(label: 'Income', value: incThisMonth, color: AppColors.income),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _MiniSummary(label: 'Expense', value: expThisMonth, color: AppColors.expense),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _MiniSummary(label: 'Savings', value: incThisMonth - expThisMonth, color: AppColors.success),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1444,15 +1459,48 @@ class _MiniTag extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: large ? 6 : 2, vertical: large ? 2 : 1),
+      padding: EdgeInsets.symmetric(horizontal: large ? 6 : 3, vertical: large ? 2 : 1),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(large ? 6 : 2),
+        color: color.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(large ? 6 : 3),
       ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(label, style: TextStyle(fontSize: large ? 11 : 7, color: color, fontWeight: FontWeight.w800)),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: large ? 11 : 10, color: color, fontWeight: FontWeight.w800),
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
+      ),
+    );
+  }
+}
+
+class _MiniSummary extends StatelessWidget {
+  final String label;
+  final double value;
+  final Color color;
+  const _MiniSummary({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label.toUpperCase(), style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 0.5)),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(Formatters.compactCurrency(value), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
+          ),
+        ],
       ),
     );
   }
