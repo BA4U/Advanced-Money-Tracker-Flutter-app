@@ -101,6 +101,7 @@ class FirestoreService {
         'email': user.email,
         'displayName': user.displayName ?? user.email?.split('@').first ?? 'User',
         'tier': 'free',            // free, premium, pro
+        'aiUsageCount': 0,         // Quota counter — firestore.rules requires 0 on user-doc create
         'aiDailyLimit': 5,        // Default for free
         'smartAdvisor': false,     // Default for free
         'currency': 'INR',
