@@ -5,6 +5,14 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:go_router/go_router.dart';
+import '../router/app_router.dart';
+import '../../features/sms_detection/services/sms_detection_repository.dart';
+import '../../features/transactions/models/transaction.dart' as app;
+import 'firestore_service.dart';
+
+const _kRemoveSmsActionId = 'remove_sms';
+const _kSmsDetectedPayloadPrefix = 'sms_detected:';
 
 final localNotificationServiceProvider = Provider((ref) => LocalNotificationService());
 
@@ -68,7 +76,7 @@ class LocalNotificationService {
     
     tz.initializeTimeZones();
 
-    const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@drawable/ic_stat_notify');
     
     const DarwinInitializationSettings initializationSettingsIOS = DarwinInitializationSettings(
       requestAlertPermission: true,
@@ -83,9 +91,7 @@ class LocalNotificationService {
 
     await _flutterLocalNotificationsPlugin.initialize(
       initializationSettings,
-      onDidReceiveNotificationResponse: (details) {
-        // Handle notification tap here
-      },
+      onDidReceiveNotificationResponse: _handleSmsNotificationResponse,
     );
 
     // Request permissions for Android 13+
@@ -94,6 +100,114 @@ class LocalNotificationService {
         ?.requestNotificationsPermission();
     
     _initialized = true;
+  }
+
+  /// Handles both a plain tap on the notification body and a tap on the
+  /// "Remove" action button.
+  ///
+  /// The transaction is already written to Firestore by the time this
+  /// notification appears (auto-added on detection), so "Remove" undoes it
+  /// right here with no extra UI — delete the real transaction it created,
+  /// then mark the local detection record removed. A plain tap just opens
+  /// the SMS Detection screen to review the full history.
+  void _handleSmsNotificationResponse(NotificationResponse details) {
+    final payload = details.payload;
+    if (payload == null || !payload.startsWith(_kSmsDetectedPayloadPrefix)) {
+      return;
+    }
+    final detectionId = payload.substring(_kSmsDetectedPayloadPrefix.length);
+    if (detectionId.isEmpty) return;
+
+    if (details.actionId == _kRemoveSmsActionId) {
+      _removeAutoAddedTransaction(detectionId);
+      return;
+    }
+
+    // Plain tap opens the SMS Detection screen. Only works while the
+    // Flutter engine is already alive (foreground/background) — a fully
+    // cold-started launch from this tap may land on the default route
+    // instead, since the navigator isn't built yet when this fires.
+    final context = rootNavigatorKey.currentContext;
+    if (context != null) {
+      GoRouter.of(context).push('/sms-detections');
+    }
+  }
+
+  Future<void> _removeAutoAddedTransaction(String detectionId) async {
+    try {
+      final repo = SmsDetectionRepository();
+      final txn = await repo.getById(detectionId);
+      // A detection fanned out to multiple workspaces creates one real
+      // transaction per workspace — undo needs to remove all of them.
+      final realTxnIds = txn?.confirmedTransactionIds ??
+          (txn?.confirmedTransactionId != null
+              ? [txn!.confirmedTransactionId!]
+              : const <String>[]);
+      if (realTxnIds.isNotEmpty) {
+        final firestore = FirestoreService();
+        for (final realTxnId in realTxnIds) {
+          final doc = await firestore.transactions.doc(realTxnId).get();
+          if (doc.exists) {
+            final data = doc.data() as Map<String, dynamic>;
+            await firestore.deleteTransaction(app.Transaction.fromMap(data, doc.id));
+          }
+        }
+      }
+      await repo.removeConfirmed(detectionId);
+      // Notifications are keyed on the SMS content hash, not the detection
+      // id — cancel using the same id showSmsDetectionNotification used.
+      if (txn != null) {
+        await cancelNotification(txn.smsHash.hashCode);
+      }
+    } catch (e) {
+      debugPrint('[NotificationService] Error removing SMS transaction: $e');
+    }
+  }
+
+  /// Show an SMS detection notification using the dedicated channel. When
+  /// [showRemoveAction] is true (a transaction was actually auto-added),
+  /// includes a one-tap "Remove" action to undo it instantly.
+  Future<void> showSmsDetectionNotification({
+    required int id,
+    required String title,
+    required String body,
+    String? payload,
+    bool showRemoveAction = true,
+  }) async {
+    final androidNotificationDetails = AndroidNotificationDetails(
+      'sms_detection',
+      'SMS Expense Detection',
+      channelDescription: 'Automatically detected expenses from your messages',
+      importance: Importance.max,
+      priority: Priority.high,
+      showWhen: true,
+      icon: '@drawable/ic_stat_notify',
+      actions: showRemoveAction
+          ? [
+              AndroidNotificationAction(_kRemoveSmsActionId, 'Remove',
+                  cancelNotification: true),
+            ]
+          : null,
+    );
+
+    final notificationDetails = NotificationDetails(
+      android: androidNotificationDetails,
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+
+    try {
+      await _flutterLocalNotificationsPlugin.show(
+        id, title, body, notificationDetails,
+        payload: payload,
+      );
+      debugPrint('[NotificationService] SMS detection notification sent');
+    } catch (e) {
+      debugPrint('[NotificationService] Error showing SMS notification: $e');
+    }
   }
 
   Future<void> showNotification({
@@ -111,7 +225,7 @@ class LocalNotificationService {
       importance: Importance.max,
       priority: Priority.high,
       showWhen: true,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_stat_notify',
     );
     
     const NotificationDetails notificationDetails = NotificationDetails(

@@ -92,6 +92,29 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   DateTimeRange? _customDateRange;
   int _displayedPages = 1;
   static const int _pageSize = 20;
+  final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
+  String _searchQuery = '';
+  bool _searchExpanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocusNode.addListener(() {
+      if (!_searchFocusNode.hasFocus && _searchQuery.isEmpty) {
+        setState(() => _searchExpanded = false);
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +171,14 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
               return date.isAfter(start.subtract(const Duration(seconds: 1))) &&
                      date.isBefore(end.add(const Duration(days: 1)));
             }).toList();
+          }
+
+          // 4. Filter by search text (note or category)
+          if (_searchQuery.trim().isNotEmpty) {
+            final q = _searchQuery.trim().toLowerCase();
+            filtered = filtered.where((t) =>
+                t.note.toLowerCase().contains(q) ||
+                t.category.toLowerCase().contains(q)).toList();
           }
 
           final currency = currencyAsync.valueOrNull ?? 'INR';
@@ -262,6 +293,12 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       clipBehavior: Clip.none, // Allows shadows or slight overflows to show
       child: Row(
         children: [
+          // 0. Search — same pill chrome as the dropdowns below, added to
+          // the same horizontally-scrolling row so it costs zero extra
+          // vertical space.
+          _buildSearchField(),
+          const SizedBox(width: 8),
+
           // 1. Type Dropdown
           _buildDropdown(
             value: _typeFilter,
@@ -320,6 +357,93 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 });
               }
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField() {
+    final isFocused = _searchFocusNode.hasFocus;
+    // Only expand into the input pill once the user actually wants to
+    // search — otherwise a plain icon button, no placeholder text or box
+    // taking up space among the filter chips. Driven by explicit state
+    // (not just focus) because the TextField/FocusNode aren't even in the
+    // tree while collapsed — requestFocus() on an unmounted node is a
+    // silent no-op, so tapping the icon has to flip this flag itself.
+    final expanded = _searchExpanded || _searchQuery.isNotEmpty;
+
+    if (!expanded) {
+      return Material(
+        color: AppColors.bgDeep,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => setState(() => _searchExpanded = true),
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.border.withOpacity(0.3)),
+            ),
+            child: Icon(PhosphorIcons.magnifyingGlass(),
+                size: 16, color: AppColors.textMuted),
+          ),
+        ),
+      );
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      width: 160,
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppColors.bgDeep,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(
+          color: isFocused
+              ? AppColors.primaryColor
+              : AppColors.border.withOpacity(0.3),
+          width: isFocused ? 1.5 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(PhosphorIcons.magnifyingGlass(),
+              size: 16,
+              color: isFocused ? AppColors.primaryColor : AppColors.textMuted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              autofocus: true,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMain),
+              decoration: const InputDecoration(
+                isDense: true,
+                isCollapsed: true,
+                border: InputBorder.none,
+              ),
+              onChanged: (v) => setState(() {
+                _searchQuery = v;
+                ref.read(transactionsLimitProvider.notifier).state = 20;
+              }),
+            ),
+          ),
+          InkWell(
+            onTap: () => setState(() {
+              _searchController.clear();
+              _searchQuery = '';
+              _searchFocusNode.unfocus();
+            }),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(PhosphorIcons.x(), size: 14, color: AppColors.textMuted),
+            ),
           ),
         ],
       ),
@@ -590,7 +714,7 @@ class _TransactionCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             hoverColor: AppColors.primaryColor.withOpacity(0.04),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.border.withOpacity(0.2)),
@@ -598,12 +722,12 @@ class _TransactionCard extends StatelessWidget {
               child: Row(
                 children: [
                   Container(
-                    width: 42, height: 42,
+                    width: 38, height: 38,
                     decoration: BoxDecoration(
                       color: color.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(_getIcon(tx.icon, isIncome), color: color, size: 22),
+                    child: Icon(_getIcon(tx.icon, isIncome), color: color, size: 20),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -612,38 +736,38 @@ class _TransactionCard extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textMain, letterSpacing: -0.2),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain, letterSpacing: -0.2),
                           maxLines: 1, overflow: TextOverflow.ellipsis),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Text(tx.category,
-                          style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                          style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w600),
                           maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   if (tx.createdByName != null)
                     Container(
-                      margin: const EdgeInsets.only(right: 16),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      margin: const EdgeInsets.only(right: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
                         color: AppColors.primaryColor.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text('By ${tx.createdByName}',
-                        style: const TextStyle(color: AppColors.primaryColor, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                        style: const TextStyle(color: AppColors.primaryColor, fontSize: 10, fontWeight: FontWeight.w800)),
                     ),
                   SizedBox(
-                    width: 90,
+                    width: 80,
                     child: Text(Formatters.dateShort(tx.date),
                       textAlign: TextAlign.right,
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 11.5, fontWeight: FontWeight.w500)),
                   ),
                   SizedBox(
-                    width: 130,
-                    child: Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                    width: 120,
+                    child: Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: currency)}',
                       textAlign: TextAlign.right,
-                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 16)),
+                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14)),
                   ),
                 ],
               ),
@@ -662,7 +786,7 @@ class _TransactionCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(24),
           child: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: AppColors.border.withOpacity(0.2)),
@@ -670,53 +794,53 @@ class _TransactionCard extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 54, height: 54,
+                  width: 46, height: 46,
                   decoration: BoxDecoration(
                     color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     _getIcon(tx.icon, isIncome),
                     color: color,
-                    size: 26,
+                    size: 22,
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppColors.textMain),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: AppColors.bgDeep,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(tx.category,
-                                style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w700)),
+                                style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w700)),
                           ),
                           Text(Formatters.dateShort(tx.date),
-                              style: const TextStyle(color: AppColors.textMuted, fontSize: 12, fontWeight: FontWeight.w500)),
+                              style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
                         ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 20),
-                Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: currency)}',
+                const SizedBox(width: 14),
+                Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: currency)}',
                   style: TextStyle(
                     color: color,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
                   )),
               ],
             ),

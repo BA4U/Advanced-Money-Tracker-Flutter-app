@@ -10,7 +10,6 @@ class RbacHelper {
   /// Human-readable role label for [ws] from [userId]'s point of view.
   /// "Personal" for a user's own workspace, otherwise the role capitalized.
   static String roleDisplayName(Workspace ws, String? userId) {
-    if (ws.isPersonal) return 'Personal';
     if (ws.ownerId == userId) return 'Owner';
     final member = ws.members[userId];
     if (member == null) return 'Viewer';
@@ -25,11 +24,10 @@ class RbacHelper {
   /// can add/edit data), viewer (yellow/amber, look-but-don't-touch).
   static Color roleColor(String role) {
     switch (role.toLowerCase()) {
-      case 'personal': return AppColors.primaryColor;
-      case 'owner': return const Color(0xFFFFD700);
-      case 'admin': return AppColors.danger;
-      case 'editor': return AppColors.success;
-      case 'viewer': return AppColors.warning;
+      case 'owner': return AppColors.primaryColor;
+      case 'admin': return AppColors.warning;
+      case 'editor': return const Color(0xFF00ACC1); // Cyan/Teal
+      case 'viewer': return AppColors.success; // Green
       default: return AppColors.textMuted;
     }
   }

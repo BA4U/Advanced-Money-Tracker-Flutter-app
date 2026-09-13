@@ -9,6 +9,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/suggestion_service.dart';
+import '../../premium/open_paywall.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/financial_snapshot_service.dart';
@@ -218,7 +219,7 @@ class GoalCard extends ConsumerWidget {
                                         final question = 'Deep AI Analysis for my goal "${goal.name}". Can I realistically reach this on time? Give me actionable adjustments and timeline projection.';
                                         context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
                                       }
-                                    : () => context.push('/subscription'),
+                                    : () => openPaywall(context),
                                 borderRadius: BorderRadius.circular(16),
                                 child: Container(
                                   padding: const EdgeInsets.all(12),
@@ -267,6 +268,84 @@ class GoalCard extends ConsumerWidget {
                                           ),
                                           const SizedBox(width: 8),
                                           Icon(PhosphorIcons.caretRight(), color: isPaid ? AppColors.primaryColor : AppColors.warning, size: 14),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                          orElse: () => const SizedBox.shrink(),
+                        );
+                      }
+                    ),
+                    const SizedBox(height: 16),
+                  ]
+                  // --- OVERDUE: target date passed, goal not yet complete ---
+                  else if (goal.progress < 1.0 && isExpired) ...[
+                    Consumer(
+                      builder: (context, ref, child) {
+                        final user = ref.read(authServiceProvider).currentUser;
+                        final userProfileAsync = ref.watch(userProfileStreamProvider(user?.uid ?? ''));
+
+                        return userProfileAsync.maybeWhen(
+                          data: (userData) {
+                            final tier = userData['tier'] ?? 'free';
+                            final isPaid = tier == 'premium' || tier == 'pro';
+
+                            final suggestion = ref.read(suggestionServiceProvider).getOverdueGoalSuggestion(
+                              tier: tier,
+                              remaining: remaining,
+                              goalName: goal.name,
+                            );
+
+                            return Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: isPaid
+                                    ? () {
+                                        final contextStr = 'Goal: ${goal.name}, Target: ${Formatters.compactCurrency(goal.targetAmount, currencyCode: currency ?? 'INR')}, Saved: ${Formatters.compactCurrency(goal.currentSaved, currencyCode: currency ?? 'INR')}, Target Date (passed): $dateStr.';
+                                        final question = 'My goal "${goal.name}" passed its target date and isn\'t complete. Give me a new realistic timeline and a catch-up plan.';
+                                        context.push('/ai-coach', extra: {'context': contextStr, 'question': question});
+                                      }
+                                    : () => openPaywall(context),
+                                borderRadius: BorderRadius.circular(16),
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.danger.withOpacity(0.05),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: AppColors.danger.withOpacity(0.15)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(PhosphorIcons.calendarX(PhosphorIconsStyle.fill), color: AppColors.danger, size: 16),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(isPaid ? 'Deep AI Analysis:' : 'Goal Overdue:',
+                                              style: TextStyle(color: AppColors.danger, fontSize: 11, fontWeight: FontWeight.bold),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        crossAxisAlignment: CrossAxisAlignment.end,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              suggestion,
+                                              style: const TextStyle(color: AppColors.textMain, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Icon(PhosphorIcons.caretRight(), color: AppColors.danger, size: 14),
                                         ],
                                       ),
                                     ],

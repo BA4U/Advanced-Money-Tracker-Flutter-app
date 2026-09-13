@@ -11,6 +11,7 @@ export interface WorkspaceMember {
     userId: string;
     email: string;
     displayName?: string;
+    photoURL?: string;
     invitedBy?: string;
     invitedByName?: string;
     inviteId?: string;

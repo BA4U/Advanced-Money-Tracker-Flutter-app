@@ -1,3 +1,5 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -199,7 +201,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get aiCoach => 'Coach IA';
 
   @override
-  String get aiCoachWelcome => 'Je suis votre coach financier IA. Posez-moi vos questions sur vos finances !';
+  String get aiCoachWelcome =>
+      'Je suis votre coach financier IA. Posez-moi vos questions sur vos finances !';
 
   @override
   String get aiCoachPlaceholder => 'Posez une question sur vos finances...';
@@ -334,7 +337,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get smartInput => 'Saisie intelligente';
 
   @override
-  String get smartInputHint => 'ex. « 50 dépensés au déjeuner » ou « salaire 50000 »';
+  String get smartInputHint =>
+      'ex. « 50 dépensés au déjeuner » ou « salaire 50000 »';
 
   @override
   String get voiceInput => 'Saisie vocale';
@@ -574,7 +578,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get logOutConfirmTitle => 'Se déconnecter ?';
 
   @override
-  String get logOutConfirmBody => 'Voulez-vous vraiment vous déconnecter ? Vous devrez vous reconnecter pour accéder à vos données.';
+  String get logOutConfirmBody =>
+      'Voulez-vous vraiment vous déconnecter ? Vous devrez vous reconnecter pour accéder à vos données.';
 
   @override
   String get saveChanges => 'Enregistrer les modifications';
@@ -655,5 +660,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get setFirstGoal => 'Créez votre premier objectif !';
 
   @override
-  String get noTransactionsFound => 'Aucune transaction ne correspond à vos filtres';
+  String get noTransactionsFound =>
+      'Aucune transaction ne correspond à vos filtres';
 }

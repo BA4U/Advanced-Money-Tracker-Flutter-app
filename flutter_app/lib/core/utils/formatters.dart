@@ -22,7 +22,9 @@ class Formatters {
     } else if (absAmount >= 1000) {
       value = '${(absAmount / 1000).toStringAsFixed(1)}K';
     } else {
-      final formatter = NumberFormat('#,##0', 'en_US');
+      final hasDecimal = absAmount != absAmount.roundToDouble();
+      final pattern = hasDecimal ? '#,##0.##' : '#,##0';
+      final formatter = NumberFormat(pattern, 'en_US');
       final formatted = formatter.format(absAmount);
       return isNegative ? '-$symbol$formatted' : '$symbol$formatted';
     }

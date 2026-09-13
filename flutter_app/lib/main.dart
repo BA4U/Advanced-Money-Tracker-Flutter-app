@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -12,7 +13,15 @@ import 'l10n/gen/app_localizations.dart';
 import 'core/services/cache_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/offline_sync_service.dart';
+import 'core/services/app_lock_service.dart';
+import 'features/sms_detection/services/sms_detection_repository.dart';
 import 'core/widgets/splash_screen.dart';
+import 'core/widgets/lock_screen.dart';
+
+import 'core/providers/common_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
+import 'core/services/revenuecat_service.dart';
 
 // THE DEEP FIX: Conditional imports for platform-specific services
 import 'core/platform/mobile_initializer.dart' 
@@ -21,10 +30,29 @@ import 'core/platform/mobile_initializer.dart'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Android 15 (targetSdk 35+) draws every app edge-to-edge whether it opts
+  // in or not. Flutter already does this on recent versions, but declaring
+  // it explicitly makes the behaviour identical below API 35 too, rather
+  // than the app looking subtly different across versions. Transparent bars
+  // go with it so the system doesn't paint its own scrim over our
+  // background, and contrast enforcement is off for the same reason.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarContrastEnforced: false,
+    systemStatusBarContrastEnforced: false,
+  ));
+
+  // Initialize SharedPreferences early
+  final prefs = await SharedPreferences.getInstance();
+
   // Initialize Cache (Hive) before Firebase to prevent "Box not found" errors
   try {
     await CacheService.init();
     await OfflineSyncService.ensureBox();
+    await SmsDetectionRepository.ensureBox();
   } catch (e) {
     debugPrint('Cache init error: $e');
   }
@@ -41,7 +69,22 @@ void main() async {
   // Global crash handlers — set up ASAP
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+
+    // A RenderFlex overflow is a layout defect, not a crash: the app keeps
+    // running and the user sees a few clipped pixels. Reporting it through
+    // recordFlutterFatalError counted every occurrence against the
+    // crash-free-users metric in Play Console — 54 "crashes" from a 6px
+    // overflow — which both misstates stability and buries real crashes
+    // under noise. Still reported, so it can't be silently ignored; just
+    // not as fatal.
+    final isLayoutOverflow =
+        details.exceptionAsString().contains('overflowed');
+
+    if (isLayoutOverflow) {
+      FirebaseCrashlytics.instance.recordFlutterError(details, fatal: false);
+    } else {
+      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+    }
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
@@ -51,8 +94,11 @@ void main() async {
 
   // Show splash immediately while deferred init runs in background
   runApp(
-    const ProviderScope(
-      child: MoneyTrackerApp(),
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+      child: const MoneyTrackerApp(),
     ),
   );
 }
@@ -67,6 +113,18 @@ Future<void> _deferredInit() async {
   } catch (e) {
     debugPrint('Deferred init error: $e');
   }
+
+  // Initialize RevenueCat for in-app purchases (mobile only — web uses Razorpay)
+  if (!kIsWeb) {
+    try {
+      await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.error);
+      await Purchases.configure(PurchasesConfiguration(
+        RevenueCatService.apiKey,
+      ));
+    } catch (e) {
+      debugPrint('RevenueCat init error: $e');
+    }
+  }
 }
 
 class MoneyTrackerApp extends ConsumerStatefulWidget {
@@ -76,15 +134,21 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
   ConsumerState<MoneyTrackerApp> createState() => _MoneyTrackerAppState();
 }
 
-class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
+class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsBindingObserver {
   bool _minimumSplashDone = false;
+  bool _pendingLockOnResume = false;
 
   @override
   void initState() {
     super.initState();
-    // Minimum splash time — aligned with the splash screen animation duration (1600ms)
-    // plus a small buffer to ensure the fade-out completes.
-    Future.delayed(const Duration(milliseconds: 1750), () {
+    debugPrint('[DIAG-APP] MoneyTrackerApp.initState @ ${DateTime.now()}');
+    WidgetsBinding.instance.addObserver(this);
+
+    // Minimum splash time — aligned with the splash screen animation duration (2400ms)
+    // plus a small buffer so the gentle fade-out fully completes before the
+    // splash is removed and content is revealed.
+    Future.delayed(const Duration(milliseconds: 2500), () {
+      debugPrint('[DIAG-APP] minimumSplashDone timer fired @ ${DateTime.now()}');
       if (mounted) setState(() => _minimumSplashDone = true);
     });
 
@@ -93,38 +157,58 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _deferredInit();
       platform.getPlatformInitializer().initAppState(ref);
+      _engageLockIfEnabled(); // cold start — lock immediately if enabled
 
       if (mounted) {
         // Splash logo first so it's decoded and fades in smoothly (no pop-in).
-        precacheImage(const AssetImage('assets/images/app_icon_mark.png'), context);
+        precacheImage(const AssetImage('assets/images/logo_square.png'), context);
       }
     });
   }
 
   @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Engaging on `paused` (confirmed backgrounded) rather than `inactive`
+  // (a brief transient state also hit during normal transitions like
+  // opening a system picker) avoids locking the app on every incidental
+  // focus change.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pendingLockOnResume = true;
+    } else if (state == AppLifecycleState.resumed && _pendingLockOnResume) {
+      _pendingLockOnResume = false;
+      _engageLockIfEnabled();
+    }
+  }
+
+  Future<void> _engageLockIfEnabled() async {
+    final lockService = ref.read(appLockServiceProvider);
+    final enabled = await lockService.isEnabled();
+    final hasPin = await lockService.hasPin();
+    if (enabled && hasPin && mounted) {
+      ref.read(appLockEngagedProvider.notifier).state = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
+    final userSync = ref.watch(userSyncProvider);
     final locale = ref.watch(localeProvider);
 
-    final showSplash = authState.isLoading || !_minimumSplashDone;
-
-    if (showSplash) {
-      return MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.darkTheme,
-        locale: locale,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const SplashScreen(),
-      );
-    }
+    final isSyncing = authState.valueOrNull != null && userSync.isLoading;
+    final showSplash = authState.isLoading || !_minimumSplashDone || isSyncing;
+    debugPrint('[DIAG-APP] build() authLoading=${authState.isLoading} minDone=$_minimumSplashDone '
+        'isSyncing=$isSyncing => showSplash=$showSplash @ ${DateTime.now()}');
 
     final router = ref.watch(routerProvider);
+    final lockEngaged = ref.watch(appLockEngagedProvider);
+
     return MaterialApp.router(
       title: 'Advanced Money Tracker',
       debugShowCheckedModeBanner: false,
@@ -138,6 +222,17 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) {
+        return Stack(
+          children: [
+            if (child != null) child,
+            if (!showSplash && lockEngaged)
+              const LockScreen(),
+            if (showSplash)
+              const SplashScreen(),
+          ],
+        );
+      },
     );
   }
 }

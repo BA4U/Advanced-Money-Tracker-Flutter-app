@@ -354,11 +354,6 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       ref.read(budgetAlertServiceProvider).checkTransactionBudget(
         userId: user.uid,
         txData: tx.toMap(),
-        showNotification: (title, body) => ref.read(localNotificationServiceProvider).showNotification(
-          id: DateTime.now().millisecondsSinceEpoch.hashCode,
-          title: title,
-          body: body,
-        ),
       );
 
       if (mounted) {
@@ -370,7 +365,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('🎉 Transaction of ${Formatters.compactCurrency(tx.amount)} added!'),
+            content: Text('🎉 Transaction of ${Formatters.currency(tx.amount)} added!'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),
@@ -594,7 +589,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
               ],
             ),
           ),
-          Text('${isIncome ? '+' : '-'}${Formatters.compactCurrency(tx.amount, currencyCode: widget.currency)}',
+          Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: widget.currency)}',
             style: TextStyle(
               color: isIncome ? AppColors.income : AppColors.expense,
               fontWeight: FontWeight.w900,

@@ -9,10 +9,13 @@ import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/offline_sync_service.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../models/loan.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/widgets/option_picker_sheet.dart';
 
 class LoanModal extends ConsumerStatefulWidget {
   final Loan? loan;
@@ -165,6 +168,7 @@ class _LoanModalState extends ConsumerState<LoanModal> {
 
   @override
   Widget build(BuildContext context) {
+    final perms = ref.watch(workspacePermissionsProvider);
     final categoriesAsync = ref.watch(categoryTypesProvider);
 
     return Container(
@@ -335,29 +339,49 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                   Row(
                     children: [
                       Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: _category,
-                          isExpanded: true,
-                          items: loanCategories.map((c) => DropdownMenuItem(value: c, child: Text(c, overflow: TextOverflow.ellipsis))).toList(),
-                          onChanged: (v) => setState(() => _category = v!),
-                          decoration: InputDecoration(
-                            labelText: 'Category',
-                            isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                        child: InkWell(
+                          onTap: () async {
+                            final picked = await showOptionPickerSheet<String>(
+                              context: context,
+                              title: 'Category',
+                              options: loanCategories,
+                              selected: _category,
+                              labelBuilder: (c) => c,
+                            );
+                            if (picked != null) setState(() => _category = picked);
+                          },
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'Category',
+                              isDense: true,
+                              prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                              suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                            ),
+                            child: Text(_category, overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: _nextPaymentDay,
-                          isExpanded: true,
-                          items: List.generate(28, (index) => index + 1).map((d) => DropdownMenuItem(value: d, child: Text('Day $d', overflow: TextOverflow.ellipsis))).toList(),
-                          onChanged: (v) => setState(() => _nextPaymentDay = v!),
-                          decoration: InputDecoration(
-                            labelText: 'Payment Day',
-                            isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                        child: InkWell(
+                          onTap: () async {
+                            final picked = await showOptionPickerSheet<int>(
+                              context: context,
+                              title: 'Payment Day',
+                              options: List.generate(28, (index) => index + 1),
+                              selected: _nextPaymentDay,
+                              labelBuilder: (d) => 'Day $d',
+                            );
+                            if (picked != null) setState(() => _nextPaymentDay = picked);
+                          },
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'Payment Day',
+                              isDense: true,
+                              prefixIcon: Icon(PhosphorIcons.calendar(), color: AppColors.primaryColor),
+                              suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                            ),
+                            child: Text('Day $_nextPaymentDay', overflow: TextOverflow.ellipsis),
                           ),
                         ),
                       ),
@@ -375,6 +399,18 @@ class _LoanModalState extends ConsumerState<LoanModal> {
                         ? const CircularProgressIndicator(color: Colors.white)
                         : const Text('Save Loan Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
+                  if (widget.loan != null && RbacHelper.canDeleteLoans(perms)) ...[
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _loading ? null : _delete,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.danger,
+                        minimumSize: const Size(double.infinity, 50),
+                      ),
+                      icon: Icon(PhosphorIcons.trash()),
+                      label: const Text('Delete Loan', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -382,5 +418,54 @@ class _LoanModalState extends ConsumerState<LoanModal> {
         },
       ),
     );
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Loan?'),
+        content: const Text('This will permanently remove this loan and its tracking history. This action cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      setState(() => _loading = true);
+      try {
+        final user = ref.read(currentUserProvider);
+        final workspaceId = ref.read(activeWorkspaceProvider) ?? user?.uid;
+        
+        await ref.read(firestoreServiceProvider).loans.doc(widget.loan!.id).delete();
+        
+        if (user != null && workspaceId != null) {
+          await ref.read(firestoreServiceProvider).recordLog(
+            workspaceId: workspaceId,
+            userId: user.uid,
+            userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
+            action: 'deleted',
+            entityType: 'loan',
+            entityName: widget.loan!.name,
+          );
+        }
+        
+        if (mounted) Navigator.pop(context);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(ErrorHandler.userFriendlyError(e)), backgroundColor: AppColors.danger),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+    }
   }
 }

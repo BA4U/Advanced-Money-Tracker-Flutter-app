@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import '../theme/colors.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -19,19 +20,25 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-    // Fill the progress bar over ~1.3s. The app transitions to content when
-    // auth is ready AND the minimum splash time (main.dart) has elapsed, which
-    // is aligned to be just after this — so the bar completes, then the app loads.
-    // Intro: 0.0 -> 0.8 (1.28s)
-    // Outro: 0.8 -> 1.0 (0.32s)
+    debugPrint('[DIAG-SPLASH] initState @ ${DateTime.now()}');
+    // Smooth, deliberate splash over 2.4s so it never feels like it "pops in
+    // and out". Timeline (fractions of the 2400ms controller):
+    //   Fade in:  0.00 -> 0.22  (~530ms) — logo + tagline + bar ease in gently
+    //   Hold:     0.22 -> 0.82  (~1440ms) — fully visible, > 1s as requested
+    //   Fade out: 0.82 -> 1.00  (~430ms) — whole screen eases out
+    // The progress bar fills across 0.00 -> 0.80 so it completes just before the
+    // exit fade. main.dart keeps the splash mounted until just past 2400ms.
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 2400),
     );
-    // Logo + tagline: entrance
+    _controller.addStatusListener((status) {
+      debugPrint('[DIAG-SPLASH] status=$status value=${_controller.value} @ ${DateTime.now()}');
+    });
+    // Logo + tagline: gentle entrance (slower so it visibly eases in)
     _fade = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.22, curve: Curves.easeInOut),
     );
     // Exit fade: entire screen fades out at the very end
     final exitFade = Tween<double>(begin: 1.0, end: 0.0).animate(
@@ -44,32 +51,34 @@ class _SplashScreenState extends State<SplashScreen>
     _scale = Tween<double>(begin: 0.97, end: 1.0).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.22, curve: Curves.easeOutCubic),
       ),
     );
     _slide = Tween<Offset>(begin: const Offset(0, 0.05), end: Offset.zero)
         .animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.0, 0.45, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.22, curve: Curves.easeOutCubic),
       ),
     );
-    // Progress bar: fills smoothly
+    // Progress bar: fills smoothly and completes just before the exit fade
     _progress = CurvedAnimation(
-      parent: _controller, 
-      curve: const Interval(0.0, 0.85, curve: Curves.easeInOut),
+      parent: _controller,
+      curve: const Interval(0.0, 0.80, curve: Curves.easeInOut),
     );
 
     // Start the entrance only after the first frame is painted, so the fade
     // genuinely begins at opacity 0 (prevents the logo popping in mid-fade
     // during the native -> Flutter handoff).
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint('[DIAG-SPLASH] postFrameCallback fired, mounted=$mounted @ ${DateTime.now()}');
       if (mounted) _controller.forward();
     });
   }
 
   @override
   void dispose() {
+    debugPrint('[DIAG-SPLASH] dispose @ ${DateTime.now()}');
     _controller.dispose();
     super.dispose();
   }
@@ -79,10 +88,11 @@ class _SplashScreenState extends State<SplashScreen>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
-        // Calculate exit opacity: 1.0 until 0.85, then fade to 0.0
+        // Hold fully visible until 0.82, then ease the whole screen out smoothly.
         double exitOpacity = 1.0;
-        if (_controller.value > 0.85) {
-          exitOpacity = (1.0 - _controller.value) / (1.0 - 0.85);
+        if (_controller.value > 0.82) {
+          final t = ((_controller.value - 0.82) / (1.0 - 0.82)).clamp(0.0, 1.0);
+          exitOpacity = 1.0 - Curves.easeInOut.transform(t);
         }
 
         return Opacity(
@@ -156,12 +166,12 @@ class _SplashScreenState extends State<SplashScreen>
                                 fit: BoxFit.contain,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 12),
                             Text(
                               'Take control of your finances',
                               style: TextStyle(
                                 color: Colors.white.withOpacity(0.55),
-                                fontSize: 13,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w500,
                                 letterSpacing: 0.3,
                               ),

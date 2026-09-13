@@ -15,6 +15,8 @@ import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/utils/currency_icon.dart';
+import '../../../core/widgets/option_picker_sheet.dart';
 
 import 'package:intl/intl.dart';
 
@@ -241,27 +243,17 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                   const SizedBox(height: 16),
                   InkWell(
                     onTap: _selectDate,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.bgElevated,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.border.withOpacity(0.3)),
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Target Date',
+                        labelStyle: const TextStyle(fontWeight: FontWeight.bold),
+                        isDense: true,
+                        prefixIcon: Icon(PhosphorIcons.calendarBlank(),
+                            color: AppColors.primaryColor),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(PhosphorIcons.calendarBlank(), color: AppColors.primaryColor),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('Target Date', style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
-                              Text(DateFormat('dd MMMM yyyy').format(_targetDate), 
-                                style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                        ],
+                      child: Text(
+                        DateFormat('dd MMMM yyyy').format(_targetDate),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
@@ -276,9 +268,14 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                           maxLength: 12,
                           decoration: InputDecoration(
                             labelText: 'Target Amount',
+                            hintText: '0.00',
                             counterText: "",
                             isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.target(), color: AppColors.primaryColor),
+                            prefixIcon: ref.watch(userCurrencyProvider).when(
+                              data: (c) => Icon(currencyIcon(c), color: AppColors.primaryColor),
+                              loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                              error: (_, __) => Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                            ),
                           ),
                           validator: (v) {
                             if (v == null || v.isEmpty) return 'Required';
@@ -297,9 +294,14 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                           maxLength: 12,
                           decoration: InputDecoration(
                             labelText: 'Already Saved',
+                            hintText: '0.00',
                             counterText: "",
                             isDense: true,
-                            prefixIcon: Icon(PhosphorIcons.piggyBank(), color: AppColors.primaryColor),
+                            prefixIcon: ref.watch(userCurrencyProvider).when(
+                              data: (c) => Icon(currencyIcon(c), color: AppColors.primaryColor),
+                              loading: () => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                              error: (_, __) => Icon(PhosphorIcons.currencyDollar(), color: AppColors.primaryColor),
+                            ),
                           ),
                           validator: (v) {
                             if (v == null || v.isEmpty) return 'Required';
@@ -314,15 +316,25 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: _category,
-                    isExpanded: true,
-                    items: goalCategories.map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase(), overflow: TextOverflow.ellipsis))).toList(),
-                    onChanged: (v) => setState(() => _category = v!),
-                    decoration: InputDecoration(
-                      labelText: 'Category',
-                      isDense: true,
-                      prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showOptionPickerSheet<String>(
+                        context: context,
+                        title: 'Category',
+                        options: goalCategories,
+                        selected: _category,
+                        labelBuilder: (c) => c.toUpperCase(),
+                      );
+                      if (picked != null) setState(() => _category = picked);
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Category',
+                        isDense: true,
+                        prefixIcon: Icon(PhosphorIcons.tag(), color: AppColors.primaryColor),
+                        suffixIcon: Icon(PhosphorIcons.caretDown(), size: 16, color: AppColors.textMuted),
+                      ),
+                      child: Text(_category.toUpperCase(), overflow: TextOverflow.ellipsis),
                     ),
                   ),
                   const SizedBox(height: 32),

@@ -13,6 +13,7 @@ class Transaction {
   final String? createdBy;
   final String? createdByName;
   final String? createdByRole;
+  final bool detectedFromSms;
 
   Transaction({
     this.id,
@@ -29,6 +30,7 @@ class Transaction {
     this.createdBy,
     this.createdByName,
     this.createdByRole,
+    this.detectedFromSms = false,
   });
 
   factory Transaction.fromMap(Map<String, dynamic> map, String docId) {
@@ -47,6 +49,7 @@ class Transaction {
       createdBy: map['createdBy'] as String?,
       createdByName: map['createdByName'] as String?,
       createdByRole: map['createdByRole'] as String?,
+      detectedFromSms: map['detectedFromSms'] as bool? ?? false,
     );
   }
 
@@ -65,6 +68,7 @@ class Transaction {
       if (createdBy != null) 'createdBy': createdBy,
       if (createdByName != null) 'createdByName': createdByName,
       if (createdByRole != null) 'createdByRole': createdByRole,
+      'detectedFromSms': detectedFromSms,
     };
   }
 }

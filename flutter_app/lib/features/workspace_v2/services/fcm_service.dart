@@ -2,7 +2,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/local_notification_service.dart';
@@ -19,7 +18,6 @@ class FcmService {
   }
 
   Future<void> initialize() async {
-    // ... (keep permission request)
     NotificationSettings settings = await _messaging.requestPermission(
       alert: true,
       badge: true,

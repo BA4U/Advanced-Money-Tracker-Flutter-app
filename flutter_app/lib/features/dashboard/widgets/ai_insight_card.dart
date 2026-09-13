@@ -23,6 +23,7 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
   SmartTip? _tip;
   bool _loaded = false;
   bool _isDismissed = false;
+  bool _advisorDisabled = false;
 
   @override
   void initState() {
@@ -40,7 +41,10 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
     final bool isAdvisorEnabled = userData['smartAdvisor'] as bool? ?? false;
 
     if (!isAdvisorEnabled) {
-      if (mounted) setState(() => _loaded = true);
+      if (mounted) setState(() {
+        _loaded = true;
+        _advisorDisabled = true;
+      });
       return;
     }
 
@@ -106,7 +110,13 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loaded || _tip == null || _isDismissed) return const SizedBox.shrink();
+    if (!_loaded) return const SizedBox.shrink();
+
+    // Advisor is off (by default or by explicit user choice) — show nothing,
+    // rather than nagging the user to turn it on.
+    if (_advisorDisabled) return const SizedBox.shrink();
+
+    if (_tip == null || _isDismissed) return const SizedBox.shrink();
 
     final (icon, color) = _styleFor(_tip!.type);
 
