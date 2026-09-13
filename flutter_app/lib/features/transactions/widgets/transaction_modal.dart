@@ -195,7 +195,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-                '🎉 Transaction of ${Formatters.compactCurrency(txn.amount)} added!'),
+                '🎉 Transaction of ${Formatters.currency(txn.amount)} added!'),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),

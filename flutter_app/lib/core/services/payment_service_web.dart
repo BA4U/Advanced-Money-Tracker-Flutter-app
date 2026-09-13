@@ -11,8 +11,9 @@ class PlatformPaymentImpl {
   final void Function(String tierId, {Map<String, dynamic>? paymentData})? onPaymentSuccess;
   final void Function(String message)? onPaymentError;
   final void Function()? onVerificationStarted;
+  final void Function()? onEntitlementLost;
 
-  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError, this.onVerificationStarted});
+  PlatformPaymentImpl({this.onPaymentSuccess, this.onPaymentError, this.onVerificationStarted, this.onEntitlementLost});
 
   void dispose() {}
 

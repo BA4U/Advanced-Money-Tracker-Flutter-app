@@ -32,7 +32,13 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       onPaymentSuccess: _handlePaymentSuccess,
       onPaymentError: _handlePaymentError,
       onVerificationStarted: _handleVerificationStarted,
+      onEntitlementLost: _handleEntitlementLost,
     );
+  }
+
+  void _handleEntitlementLost() {
+    // Downgrade to free when RevenueCat reports entitlement loss
+    ref.read(premiumProvider.notifier).downgradeToFree();
   }
 
   @override

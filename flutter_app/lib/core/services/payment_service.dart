@@ -10,10 +10,12 @@ class PaymentService {
     void Function(String, {Map<String, dynamic>? paymentData})? onPaymentSuccess,
     void Function(String)? onPaymentError, 
     void Function()? onVerificationStarted,
+    void Function()? onEntitlementLost,
   }) : _impl = PlatformPaymentImpl(
           onPaymentSuccess: onPaymentSuccess, 
           onPaymentError: onPaymentError,
           onVerificationStarted: onVerificationStarted,
+          onEntitlementLost: onEntitlementLost,
         );
 
   void dispose() => _impl.dispose();
