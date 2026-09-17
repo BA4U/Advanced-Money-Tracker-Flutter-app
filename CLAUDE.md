@@ -5,6 +5,11 @@ once by AI-assisted changes made elsewhere (in this tool or another one)
 without the user being told exactly what changed. Read this before touching
 any of the files listed below.
 
+**See also `HANDOFF.md`** — the one-page state of the project: what's live on
+the Play Store, what's in the next release, how to build and sign it, and what
+work is open or deliberately deferred. Read it first for orientation; read this
+file before editing anything.
+
 ## Ground rule
 
 Before modifying a file/feature listed under "Verified working" below:
