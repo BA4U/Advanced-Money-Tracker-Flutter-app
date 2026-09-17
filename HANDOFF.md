@@ -1,0 +1,191 @@
+# Handoff — Advanced Money Tracker
+
+**One-page state of the project.** Read this first, then `CLAUDE.md` (which lists
+the "do not touch without asking" areas). Update this file whenever you ship a
+release or finish a significant piece of work — it is the only place that says
+what is live, what is next, and what is deliberately unfinished.
+
+> **Last updated:** 2026-09-17 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
+
+---
+
+## 1. Where the project stands
+
+| | |
+|---|---|
+| **Live on Play Store** | **3.2.6 (versionCode 15)** — submitted, in Google review |
+| **Next release (this build)** | **3.2.7 (versionCode 16)** — built and signed, ready to upload |
+| **Platforms** | Android (Play Store) · Web · iOS not shipped |
+| **Repo root** | `E:\Advanced Money Tracker app Android and IOS` |
+| **App code** | `flutter_app/` · Branch `fix/new-user-onboarding-userdoc` |
+| **Package ID** | `com.advancedmoneytracker.advanced_money_tracker` |
+
+---
+
+## 2. What's in 3.2.7 (versionCode 16)
+
+All of it is Crashlytics triage on top of the SMS auto-tracking feature that
+shipped in 3.2.6.
+
+**Crash / stability**
+- **Riverpod self-dependency (real crash, fixed).** `_autoAddTransaction` in
+  `sms_detection_providers.dart` read its own provider
+  (`smsDetectionServiceProvider`) from inside that provider's own callback,
+  tripping riverpod's `'A provider cannot depend on itself'` assert. Asserts are
+  stripped in release, so this only crashed debug/profile builds — but it
+  crashed them every time a high-confidence SMS auto-added. Now goes straight to
+  `smsDetectionRepositoryProvider.markConfirmed(...)`.
+- **RenderFlex overflows are no longer reported as fatal.** `main.dart`'s global
+  `FlutterError.onError` routes anything containing `overflowed` to
+  `recordFlutterError(details, fatal: false)`. A 6px layout clip was counting 54
+  "crashes" against crash-free-users in Play Console and burying real crashes.
+- **Route breadcrumbs added.** `_CrashlyticsRouteObserver` in `app_router.dart`
+  sets the `current_route` custom key and logs a breadcrumb on every push/pop/
+  replace. Overflows are caught globally, so the only stack frame Crashlytics
+  ever saw was `main.dart` — now the report names the screen.
+- **Reports calendar cell** (`reports_screen.dart`): day tags wrapped in
+  `Flexible` / `FittedBox(scaleDown)` so a day carrying both an income and an
+  expense tag shrinks instead of overflowing the fixed `childAspectRatio: 0.75`
+  cell. **This is the leading candidate for the 6.3px overflow, not a confirmed
+  fix** — see §5.
+- **FCM notification icon.** Added `default_notification_icon` →
+  `@drawable/ic_stat_notify` to `AndroidManifest.xml`. Background/terminated
+  pushes were falling back to the full-colour launcher icon, which Android
+  silhouettes into a white blob. (The separate `invalid_icon @mipmap/ic_launcher`
+  Crashlytics issue was **already fixed** before 3.2.6 — the only remaining
+  reference is in the unused `AndroidManifest_backup.xml`.)
+
+**SMS auto-tracking improvements (shipped in 3.2.6, context for anyone reading)**
+- Future-dated SIP/EMI notices ("₹5,000 will be debited on the 5th") are
+  classified `future_notice` and no longer create a transaction.
+- Notifications say "Money received" / "Spend detected" with the amount, instead
+  of "Transaction added".
+- Counterparty extraction (`counterparty_extractor.dart`) names the merchant or
+  person instead of the bank where possible.
+- "BETA" chip next to the Settings toggle and in the detection screen app bar.
+- Ignored items can be restored to Review (`restoreToPending`).
+- Detections at ≥85% confidence display as **100%**.
+
+---
+
+## 3. How to cut a release
+
+```bash
+cd "E:\Advanced Money Tracker app Android and IOS\flutter_app"
+flutter analyze lib          # must report 0 errors (warnings are pre-existing debt)
+flutter build appbundle --release --no-tree-shake-icons
+```
+
+- Output: `flutter_app/build/app/outputs/bundle/release/app-release.aab`
+- **Play Store takes the `.aab`, not an APK.** Build an APK
+  (`flutter build apk --release`) only for sideload testing.
+- **Bump `version:` in `flutter_app/pubspec.yaml` first** — Play rejects a
+  duplicate versionCode. Format `<name>+<code>`; the code must always increase.
+- Signing is automatic via `android/key.properties` + `android/app/upload-keystore.jks`.
+  Credentials are in `RELEASE_DETAILS.md`. **Losing that keystore means never
+  being able to update the app again** — keep it backed up off this machine.
+
+### Environment gotchas (these have each cost a build)
+- **Flutter SDK is not on PATH.** It lives at `C:\tools\flutter\bin`. Prepend it.
+- **JDK must be 21.** Android Studio's bundled JBR auto-updated to JDK 25, which
+  Gradle 8.14 cannot parse (`IllegalArgumentException: 25.0.2`) — every release
+  build failed at plugin resolution. Fixed by installing Temurin 21 and running
+  `flutter config --jdk-dir="C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot"`.
+  If builds start failing this way again, check whether the JDK moved.
+- **`--no-tree-shake-icons` is mandatory.** The vendored
+  `packages/phosphor_flutter_local` builds `IconData` non-constantly, and
+  Flutter refuses to tree-shake icon fonts when it sees that
+  (`Target aot_android_asset_bundle failed`). Cost is ~3MB of Phosphor font
+  files shipped whole. Making `phosphor_icon_data.dart` const would remove the
+  need for the flag.
+- **`flutter analyze` with no path reports ~9,500 issues** from the vendored
+  `packages/phosphor_flutter_local/example/` — not app code. Always analyze
+  `lib` specifically.
+- Gradle occasionally fails on a file lock. Retrying usually works.
+
+---
+
+## 4. Version ledger
+
+| Version | Code | What it was |
+|---|---|---|
+| 3.2.7 | 16 | Crashlytics triage — riverpod crash, overflow reporting, route breadcrumbs, FCM icon |
+| 3.2.6 | 15 | SMS auto-detection, notification detail diff, battery exemption |
+| 3.1.9 | 11 | Biometric app lock, live workspace avatars |
+| 3.1.8 | 10 | Release size 155MB → 81MB |
+| 3.1.8 | 8–9 | Workspace invitation UX |
+| 3.1.6 | 6–7 | Welcome screen, adaptive icon, splash timing |
+| 3.1.4 | 4–5 | Premium bypass / AI quota security fixes; `.env` unbundled |
+| 3.0.x | 1–3 | Crash audit, offline sync, AI Coach streaming |
+
+---
+
+## 5. Open work — read before picking something up
+
+**Unverified in this release**
+- **The 6.3px overflow fix is a candidate, not a confirmation.** The test device
+  dropped off wireless ADB before it could be reproduced. The route breadcrumb
+  was added precisely so the *next* Crashlytics occurrence names the screen. If
+  it still appears in 3.2.7, read `current_route` on the new report first.
+- Nothing in 3.2.7 has been verified on a physical device.
+
+**Highest-leverage next SMS work (not yet authorised)**
+- **`debited by Rs 9400.00` word-order gap.** Roughly 57 messages sit in the
+  Review tab at 40–59% confidence because this word order matches no bank
+  pattern and falls through to the generic heuristic, which is hard-capped at
+  0.59. Adding the reversed-order patterns would move most of them above the
+  0.6 auto-add threshold. This is the single biggest accuracy win available.
+
+**Deliberately deferred**
+- **AGP 9.0 upgrade** (currently AGP 8.11.1 / Gradle 8.14). This is the
+  remaining half of Play Console's R8 recommendation; the two `gradle.properties`
+  flags (`enableR8.fullMode`, `preciseShrinking`) are already in. Held back
+  while the app is in Play review — a toolchain change now risks a build
+  regression on a pending submission.
+- **First-login onboarding** for notification + SMS permissions.
+- **Worldwide SMS strategy** — parsing is India-centric (₹, UPI, NEFT, Indian
+  bank sender codes). Awaiting a product decision.
+
+**Known risk, not a bug**
+- `RELEASE_DETAILS.md` holds the keystore passwords in plain text inside the
+  repo. Fine while the repo is private; must be dealt with before it is ever
+  made public or shared.
+
+---
+
+## 6. Map of the SMS feature (the newest, least-documented area)
+
+```
+flutter_app/lib/features/sms_detection/
+├── services/
+│   ├── sms_transaction_parser.dart    parse() → type: income|expense|otp|
+│   │                                  balance_inquiry|future_notice
+│   ├── sms_detection_service.dart     capture routes, dedup, _isTransactional()
+│   └── sms_detection_repository.dart  Hive; keys pending_/confirmed_/ignored_/
+│                                      unmatched_; restoreToPending()
+├── utils/counterparty_extractor.dart  who money went to / came from
+├── providers/sms_detection_providers.dart   auto-add + notification wording
+├── screens/sms_detection_screen.dart  Review / Added / Removed tabs
+└── widgets/detected_transaction_tile.dart
+```
+
+**Confidence thresholds** — `_autoAddThreshold = 0.6` (auto-adds),
+`_reviewThreshold = 0.35` (shows in Review), heuristic fallback hard-capped at
+**0.59** so it can never auto-add, display shows **100%** at ≥`_certainAt = 0.85`.
+
+Full feature reference with every keyword list and worked examples:
+`D:\ANUJ (Personal)\Obsidian Vault\02-Projects\AMT Company\App Documentation\12 - SMS Auto-Tracking.md`
+
+---
+
+## 7. Conventions worth knowing
+
+- Commit a verified checkpoint after each fix. `CLAUDE.md` explains why: a
+  15-file uncommitted migration is how "an AI broke something and nobody could
+  tell what changed" kept happening here.
+- Notification `type` strings (`sms_transaction_added`,
+  `sms_transaction_detected`) are **load-bearing** —
+  `notification_panel.dart` keys its SMS-specific UI off those exact strings.
+  Renaming them silently breaks the Remove action.
+- Analyzer warnings in `lib` (~485, mostly `withOpacity` deprecations and unused
+  imports) are pre-existing debt, not a regression. Errors must stay at zero.
