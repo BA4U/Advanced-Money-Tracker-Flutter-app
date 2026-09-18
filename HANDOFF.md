@@ -5,7 +5,7 @@ the "do not touch without asking" areas). Update this file whenever you ship a
 release or finish a significant piece of work — it is the only place that says
 what is live, what is next, and what is deliberately unfinished.
 
-> **Last updated:** 2026-09-17 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
+> **Last updated:** 2026-09-18 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
 
 ---
 
@@ -24,8 +24,8 @@ what is live, what is next, and what is deliberately unfinished.
 
 ## 2. What's in 3.2.7 (versionCode 16)
 
-All of it is Crashlytics triage on top of the SMS auto-tracking feature that
-shipped in 3.2.6.
+Crashlytics triage on top of the SMS auto-tracking feature that shipped in
+3.2.6, plus an app-wide amount-formatting change.
 
 **Crash / stability**
 - **Riverpod self-dependency (real crash, fixed).** `_autoAddTransaction` in
@@ -54,6 +54,17 @@ shipped in 3.2.6.
   silhouettes into a white blob. (The separate `invalid_icon @mipmap/ic_launcher`
   Crashlytics issue was **already fixed** before 3.2.6 — the only remaining
   reference is in the unused `AndroidManifest_backup.xml`.)
+
+**Display**
+- **Amounts drop a meaningless `.00` everywhere.** `₹50` instead of `₹50.00`,
+  while `₹50.25` keeps its paise. The rule lives in
+  `Formatters.number` / `Formatters.amountInput` (`lib/core/utils/formatters.dart`)
+  and every display path routes through it — transaction lists, dashboard,
+  reports, compact `1K`/`1.5L` labels, the PDF export, local notifications, and
+  the prefilled amount text fields. Covered by `test/formatters_amount_test.dart`.
+  **Use `Formatters.number` for anything shown on screen and
+  `Formatters.amountInput` for anything that goes into a `TextField`** — the
+  latter omits grouping commas, which `double.parse` cannot read back.
 
 **SMS auto-tracking improvements (shipped in 3.2.6, context for anyone reading)**
 - Future-dated SIP/EMI notices ("₹5,000 will be debited on the 5th") are
@@ -109,7 +120,7 @@ flutter build appbundle --release --no-tree-shake-icons
 
 | Version | Code | What it was |
 |---|---|---|
-| 3.2.7 | 16 | Crashlytics triage — riverpod crash, overflow reporting, route breadcrumbs, FCM icon |
+| 3.2.7 | 16 | Crashlytics triage (riverpod crash, overflow reporting, route breadcrumbs, FCM icon) + amounts drop trailing `.00` |
 | 3.2.6 | 15 | SMS auto-detection, notification detail diff, battery exemption |
 | 3.1.9 | 11 | Biometric app lock, live workspace avatars |
 | 3.1.8 | 10 | Release size 155MB → 81MB |

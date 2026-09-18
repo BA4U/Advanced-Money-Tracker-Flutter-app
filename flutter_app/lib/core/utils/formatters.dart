@@ -2,10 +2,30 @@ import 'package:intl/intl.dart';
 import '../constants/app_constants.dart';
 
 class Formatters {
+  /// A bare number with thousands separators, carrying decimals only when
+  /// they mean something: 50 -> "50", 50.25 -> "50.25", 50.2 -> "50.2".
+  ///
+  /// Most amounts in this app are whole rupees, and a screen full of ".00"
+  /// is noise that makes the digits that matter harder to scan. Paise are
+  /// still shown whenever they exist, so nothing is ever rounded away in
+  /// front of the user.
+  static String number(double amount) {
+    final pattern = amount == amount.roundToDouble() ? '#,##0' : '#,##0.##';
+    return NumberFormat(pattern, 'en_US').format(amount);
+  }
+
+  /// Same rule as [number], but with no grouping separators — for text
+  /// fields whose contents get parsed back with `double.parse`, which
+  /// chokes on a comma.
+  static String amountInput(double amount) {
+    if (amount == amount.roundToDouble()) return amount.toStringAsFixed(0);
+    final fixed = amount.toStringAsFixed(2);
+    return fixed.endsWith('0') ? fixed.substring(0, fixed.length - 1) : fixed;
+  }
+
   static String currency(double amount, {String currencyCode = 'INR'}) {
     final symbol = AppConstants.currencySymbols[currencyCode] ?? '₹';
-    final formatter = NumberFormat('#,##0.00', 'en_US');
-    final formatted = formatter.format(amount.abs());
+    final formatted = number(amount.abs());
     return amount < 0 ? '-$symbol$formatted' : '$symbol$formatted';
   }
 
@@ -16,20 +36,24 @@ class Formatters {
     
     String value;
     if (absAmount >= 10000000) {
-      value = '${(absAmount / 10000000).toStringAsFixed(1)}Cr';
+      value = '${_unit(absAmount / 10000000)}Cr';
     } else if (absAmount >= 100000) {
-      value = '${(absAmount / 100000).toStringAsFixed(1)}L';
+      value = '${_unit(absAmount / 100000)}L';
     } else if (absAmount >= 1000) {
-      value = '${(absAmount / 1000).toStringAsFixed(1)}K';
+      value = '${_unit(absAmount / 1000)}K';
     } else {
-      final hasDecimal = absAmount != absAmount.roundToDouble();
-      final pattern = hasDecimal ? '#,##0.##' : '#,##0';
-      final formatter = NumberFormat(pattern, 'en_US');
-      final formatted = formatter.format(absAmount);
+      final formatted = number(absAmount);
       return isNegative ? '-$symbol$formatted' : '$symbol$formatted';
     }
     
     return isNegative ? '-$symbol$value' : '$symbol$value';
+  }
+
+  /// One decimal place for a compact unit, dropped when it is a zero:
+  /// 1.5K stays, 1.0K becomes 1K.
+  static String _unit(double value) {
+    final fixed = value.toStringAsFixed(1);
+    return fixed.endsWith('.0') ? fixed.substring(0, fixed.length - 2) : fixed;
   }
 
   static String date(int milliseconds) {
