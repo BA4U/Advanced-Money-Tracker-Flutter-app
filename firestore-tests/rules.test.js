@@ -32,7 +32,19 @@ const shippedClientDoc = {
 // What the fixed client (3.2.7+) writes.
 const fixedClientDoc = { ...shippedClientDoc, aiUsageCount: 0 };
 
+// What the live web build (frontend/, last deployed 2026-07-03) writes: no
+// tier, no quota fields at all.
+const liveWebDoc = {
+  uid: UID,
+  email: 'alice@example.com',
+  displayName: 'Alice',
+  currency: 'INR',
+  language: 'en',
+  createdAt: 1,
+};
+
 const cases = [
+  ['live web build (no tier at all)', (db) => setDoc(doc(db, 'users', UID), liveWebDoc)],
   ['shipped client (no aiUsageCount)', (db) => setDoc(doc(db, 'users', UID), shippedClientDoc)],
   ['fixed client (aiUsageCount: 0)', (db) => setDoc(doc(db, 'users', UID), fixedClientDoc)],
   ['tier escalation on create', (db) => setDoc(doc(db, 'users', UID), { ...fixedClientDoc, tier: 'pro' })],
