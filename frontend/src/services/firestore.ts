@@ -46,7 +46,14 @@ export async function createUserProfile(userId: string, email: string, displayNa
         monthlyEarningGoal: 0,
         preferredVoiceURI: '',
         language: 'en',
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        // firestore.rules requires tier == 'free' on a users/{uid} create, and
+        // rejects a non-zero aiUsageCount or a non-default aiDailyLimit. This
+        // client used to send none of the three, so every web signup had its
+        // user doc denied and the personal workspace below never ran.
+        tier: 'free',
+        aiUsageCount: 0,
+        aiDailyLimit: 5,
     };
     await setDoc(userRef, userProfile);
 

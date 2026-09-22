@@ -1,0 +1,21 @@
+diff --git a/firestore.rules b/firestore.rules
+index 1863a99..a35b2c9 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -83,6 +83,16 @@ service cloud.firestore {
+ 
+       allow read: if isSignedIn();
+ 
++      // ── PREVIOUS RULE, kept until this change has run in production
++      // without incident. To restore it, delete the allow-create block below
++      // and uncomment these four lines.
++      //
++      // allow create: if isOwner(userId)
++      //   && request.resource.data.tier == 'free'
++      //   && request.resource.data.aiUsageCount == 0
++      //   && request.resource.data.aiDailyLimit == 5;
++      // ──────────────────────────────────────────────────────────────────
++      //
+       // A quota field the client leaves out is treated as "not granted yet",
+       // which is exactly as safe as an explicit 0/5 — the AI paths already
+       // read a missing counter as zero usage and a missing limit as the free
