@@ -6,6 +6,7 @@ import { useWorkspace } from '../contexts/WorkspaceContext';
 import { subscribeToTransactions, getCurrencySymbol, getUserProfile } from '../services/firestore';
 import { subscribeToRecurringTransactions } from '../services/automation';
 import { CATEGORY_TYPE_INFO } from '../utils/categoryTypes';
+import { formatAmount } from '../utils/formatAmount';
 import type { Transaction, CategoryType, UserProfile, RecurringTransaction } from '../types';
 import './Calendar.css';
 
@@ -208,19 +209,19 @@ export function Calendar() {
                 <div className="summary-card">
                     <span className="summary-label">Monthly Income</span>
                     <span className="summary-amount income">
-                        {currencySymbol}{((currentMonthSummary?.income) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol}{formatAmount(currentMonthSummary?.income || 0)}
                     </span>
                 </div>
                 <div className="summary-card">
                     <span className="summary-label">Monthly Expenses</span>
                     <span className="summary-amount expense">
-                        {currencySymbol}{((currentMonthSummary?.expense) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol}{formatAmount(currentMonthSummary?.expense || 0)}
                     </span>
                 </div>
                 <div className="summary-card">
                     <span className="summary-label">Remaining Balance</span>
                     <span className="summary-amount">
-                        {currencySymbol}{((currentMonthSummary?.balance) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol}{formatAmount(currentMonthSummary?.balance || 0)}
                     </span>
                 </div>
             </div>

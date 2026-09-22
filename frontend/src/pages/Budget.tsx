@@ -5,6 +5,7 @@ import { useWorkspace } from '../contexts/WorkspaceContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { formatAmount } from '../utils/formatAmount';
 import {
     subscribeToCategories,
     subscribeToTransactions,
@@ -238,12 +239,12 @@ export function Budget() {
                                     <div className="stat-row">
                                         <span>Spent:</span>
                                         <span className={clsx('amount', isOverBudget && 'over-budget')}>
-                                            {currencySymbol}{spent.toFixed(2)}
+                                            {currencySymbol}{formatAmount(spent)}
                                         </span>
                                     </div>
                                     <div className="stat-row">
                                         <span>Budget:</span>
-                                        <span>{currencySymbol}{cat.budgetLimit.toFixed(2)}</span>
+                                        <span>{currencySymbol}{formatAmount(cat.budgetLimit)}</span>
                                     </div>
                                 </div>
 
