@@ -5,7 +5,7 @@ the "do not touch without asking" areas). Update this file whenever you ship a
 release or finish a significant piece of work — it is the only place that says
 what is live, what is next, and what is deliberately unfinished.
 
-> **Last updated:** 2026-09-18 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
+> **Last updated:** 2026-09-22 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
 
 ---
 
@@ -66,6 +66,29 @@ Crashlytics triage on top of the SMS auto-tracking feature that shipped in
   `Formatters.amountInput` for anything that goes into a `TextField`** — the
   latter omits grouping commas, which `double.parse` cannot read back.
 
+**Account creation / billing**
+- **New signups produced an Auth account and nothing else.** `firestore.rules`
+  has required `aiUsageCount == 0` on `users/{uid}` create since 2026-07-05,
+  and no shipped client ever wrote that field, so the create was denied — and
+  since `ensurePersonalWorkspace` runs straight after, no workspace was created
+  either. Affected **every build from versionCode 5 to 15**. The client fix
+  (`f1d2ae8`) was committed 2026-09-13 but first ships here.
+- `syncUserProfile` now reports failures to Crashlytics instead of returning a
+  silent `false`. The silence is why this was found by noticing an empty
+  collection rather than by an alert.
+- `ensurePersonalWorkspace` no longer writes its workspace pointer as a bare
+  two-field merge-set: on a missing user doc that is a CREATE, which the rules
+  reject, leaving an account with a workspace but no user doc. It seeds the
+  full template when the doc is missing and writes the pointer only when it
+  exists. **Do not "simplify" that branch** — resending `tier`/`aiUsageCount`/
+  `aiDailyLimit` on every login reads as *changing* protected fields and would
+  fail login for every paid user.
+- **Expired plans now downgrade on the server.** All three client downgrade
+  paths wrote protected fields, so all three were denied and all three
+  swallowed it; no plan had ever been downgraded. Replaced by
+  `downgradeExpiredPlans` (daily sweep) and `downgradeMyExpiredPlan`
+  (callable, own account, re-checks expiry server-side) in `functions/index.js`.
+
 **SMS auto-tracking improvements (shipped in 3.2.6, context for anyone reading)**
 - Future-dated SIP/EMI notices ("₹5,000 will be debited on the 5th") are
   classified `future_notice` and no longer create a transaction.
@@ -120,7 +143,7 @@ flutter build appbundle --release --no-tree-shake-icons
 
 | Version | Code | What it was |
 |---|---|---|
-| 3.2.7 | 16 | Crashlytics triage (riverpod crash, overflow reporting, route breadcrumbs, FCM icon) + amounts drop trailing `.00` |
+| 3.2.7 | 16 | New-signup fix (no user doc/workspace), server-side plan expiry, Crashlytics triage, amounts drop trailing `.00` |
 | 3.2.6 | 15 | SMS auto-detection, notification detail diff, battery exemption |
 | 3.1.9 | 11 | Biometric app lock, live workspace avatars |
 | 3.1.8 | 10 | Release size 155MB → 81MB |
@@ -139,6 +162,22 @@ flutter build appbundle --release --no-tree-shake-icons
   was added precisely so the *next* Crashlytics occurrence names the screen. If
   it still appears in 3.2.7, read `current_route` on the new report first.
 - Nothing in 3.2.7 has been verified on a physical device.
+
+**Blocking — must happen alongside this release**
+1. **Apply and deploy the rules patch.** `firestore-rules-user-create.patch` in
+   the repo root relaxes the `users/{uid}` create rule to accept an *absent*
+   `aiUsageCount`/`aiDailyLimit` (a wrong value is still rejected, so nobody can
+   mint quota). Without it, anyone still on an old build keeps failing signup —
+   the client fix only helps people who update.
+   `git apply firestore-rules-user-create.patch` then
+   `firebase deploy --only firestore:rules`.
+2. **Deploy the functions:** `firebase deploy --only functions:downgradeExpiredPlans,functions:downgradeMyExpiredPlan`.
+   Until then the client's downgrade call fails harmlessly and expired plans
+   stay un-downgraded, exactly as before.
+3. **Back-fill the accounts already broken.** Users with an Auth record and no
+   `users/{uid}` doc self-heal the next time they open a build carrying this
+   fix, because the local `profile_synced_<uid>` flag is only set on success.
+   Anyone who does not update stays broken until the rules patch is deployed.
 
 **Highest-leverage next SMS work (not yet authorised)**
 - **`debited by Rs 9400.00` word-order gap.** Roughly 57 messages sit in the
