@@ -34,6 +34,8 @@ export interface UserProfile {
     lastStreakUpdate?: number;
     subscription?: UserSubscription;
     tier?: string;
+    aiUsageCount?: number;
+    aiDailyLimit?: number;
     planExpiresAt?: number;
     smartAdvisor?: boolean;
 }

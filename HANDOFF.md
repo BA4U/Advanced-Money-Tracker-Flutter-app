@@ -121,11 +121,15 @@ flutter build appbundle --release --no-tree-shake-icons
 
 ### Environment gotchas (these have each cost a build)
 - **Flutter SDK is not on PATH.** It lives at `C:\tools\flutter\bin`. Prepend it.
-- **JDK must be 21.** Android Studio's bundled JBR auto-updated to JDK 25, which
-  Gradle 8.14 cannot parse (`IllegalArgumentException: 25.0.2`) — every release
-  build failed at plugin resolution. Fixed by installing Temurin 21 and running
-  `flutter config --jdk-dir="C:\Program Files\Eclipse Adoptium\jdk-21.0.12.8-hotspot"`.
-  If builds start failing this way again, check whether the JDK moved.
+- **JDK comes from Android Studio's JBR, currently 25.0.3.** There is no
+  standalone JDK on this machine — `C:\Program Files\Java` holds only a JRE 8,
+  and an earlier note in this file claiming a Temurin 21 at
+  `C:\Program Files\Eclipse Adoptium\...` was wrong: that path does not exist.
+  Builds work because the project is on **Gradle 9.0**, which reads JDK 25
+  version strings fine. (Gradle 8.14 could not — that was the old
+  `IllegalArgumentException: 25.0.2` failure.) Anything else needing Java, such
+  as the Firestore emulator, wants Java 21+, so point it at the JBR:
+  `$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"`.
 - **`--no-tree-shake-icons` is mandatory.** The vendored
   `packages/phosphor_flutter_local` builds `IconData` non-constantly, and
   Flutter refuses to tree-shake icon fonts when it sees that
@@ -136,6 +140,22 @@ flutter build appbundle --release --no-tree-shake-icons
   `packages/phosphor_flutter_local/example/` — not app code. Always analyze
   `lib` specifically.
 - Gradle occasionally fails on a file lock. Retrying usually works.
+
+### Testing firestore.rules before deploying
+
+`firestore-tests/` runs the rules against the Firestore emulator. A denied
+write is invisible to the app — it is swallowed and the user just ends up with
+missing data — so rule changes get proved, not eyeballed.
+
+```bash
+cd "E:/Advanced Money Tracker app Android and IOS/firestore-tests"
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+npx firebase emulators:exec --only firestore --project demo-amt "node rules.test.js"
+```
+
+It runs the same cases against both the committed rules and the working copy,
+and fails if the working copy stops rejecting a tier escalation or a quota
+grant. Port 8089, so it does not collide with anything on 8080.
 
 ---
 
@@ -195,6 +215,19 @@ flutter build appbundle --release --no-tree-shake-icons
 - **First-login onboarding** for notification + SMS permissions.
 - **Worldwide SMS strategy** — parsing is India-centric (₹, UPI, NEFT, Indian
   bank sender codes). Awaiting a product decision.
+
+**Landmines in the repo**
+- **`frontend/firestore.rules` is an orphan.** 75 lines, stale, and it grants
+  `allow read, write: if isOwner(userId)` on `/users` — none of the protected
+  field logic. Nothing deploys it: `frontend/firebase.json` points firestore at
+  `../firestore.rules`. But anyone who edits it believing it is live will be
+  editing nothing, and anyone who wires it up will silently remove every
+  protection in the real file. Delete it or make it a symlink.
+- **The React app in `frontend/` is deployed** (it has a `vercel.json`), while
+  Firebase Hosting serves the Flutter web build from `flutter_app/build/web`.
+  Two web front ends against one Firestore. `createUserProfile` there had the
+  same signup bug in a worse form — it wrote no `tier` at all — now fixed, but
+  it needs a Vercel deploy to take effect.
 
 **Known risk, not a bug**
 - `RELEASE_DETAILS.md` holds the keystore passwords in plain text inside the
