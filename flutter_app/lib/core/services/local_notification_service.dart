@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../router/app_router.dart';
 import '../../features/sms_detection/services/sms_detection_repository.dart';
 import '../../features/transactions/models/transaction.dart' as app;
+import '../utils/formatters.dart';
 import 'firestore_service.dart';
 
 const _kRemoveSmsActionId = 'remove_sms';
@@ -272,7 +273,7 @@ class LocalNotificationService {
     await _flutterLocalNotificationsPlugin.zonedSchedule(
       loanId.hashCode,
       'Upcoming EMI: $loanName',
-      'Your payment of \$${amount.toStringAsFixed(2)} is due in 3 days. Pay on time to avoid late fees!',
+      'Your payment of \$${Formatters.amountInput(amount)} is due in 3 days. Pay on time to avoid late fees!',
       tz.TZDateTime.from(reminderDate, tz.local),
       const NotificationDetails(
         android: AndroidNotificationDetails(
@@ -300,7 +301,7 @@ class LocalNotificationService {
     await _flutterLocalNotificationsPlugin.zonedSchedule(
       goalId.hashCode,
       'Saving Goal: $goalName',
-      'It\'s a new month! To stay on track, remember to save \$${monthlyTarget.toStringAsFixed(2)} for your goal.',
+      'It\'s a new month! To stay on track, remember to save \$${Formatters.amountInput(monthlyTarget)} for your goal.',
       tz.TZDateTime.from(scheduledDate, tz.local),
       const NotificationDetails(
         android: AndroidNotificationDetails(

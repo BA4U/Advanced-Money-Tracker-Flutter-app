@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/widgets/option_picker_sheet.dart';
 import '../../transactions/models/category_type.dart';
@@ -43,7 +44,9 @@ class _TeachPatternSheetState extends ConsumerState<TeachPatternSheet> {
     super.initState();
     _originalMatch = detectAmountMatch(_body);
     final detected = _originalMatch?.group(1)?.replaceAll(',', '') ??
-        widget.source.parsedAmount?.toStringAsFixed(2) ??
+        (widget.source.parsedAmount != null
+            ? Formatters.amountInput(widget.source.parsedAmount!)
+            : null) ??
         '';
     _amountController = TextEditingController(text: detected);
   }

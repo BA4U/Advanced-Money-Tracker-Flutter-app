@@ -5,6 +5,7 @@ import '../../transactions/models/category_type.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../models/detected_sms_transaction.dart';
 import '../utils/category_matcher.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/option_picker_sheet.dart';
 
 /// Edits an auto-added SMS transaction's amount/type/category. Merchant name
@@ -43,7 +44,7 @@ class _ConfirmTransactionSheetState
 
     final initialAmount = widget.transaction.parsedAmount ?? 0.0;
     _amountController =
-        TextEditingController(text: initialAmount.toStringAsFixed(2));
+        TextEditingController(text: Formatters.amountInput(initialAmount));
 
     if (widget.transaction.matchedPattern?.contains('credit') == true) {
       _selectedType = 'income';

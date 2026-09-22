@@ -1,5 +1,6 @@
 const { onCall, HttpsError, onRequest } = require("firebase-functions/v2/https");
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const admin = require('firebase-admin');
@@ -1337,4 +1338,81 @@ exports.revenuecatWebhook = onRequest(
       return res.status(200).send("OK");
     }
   }
+);
+
+
+/**
+ * Downgrades paid plans that have passed their expiry date.
+ *
+ * This has to live on the server. `tier`, `aiDailyLimit`, `planExpiresAt` and
+ * `paymentStatus` are protected fields in firestore.rules — a client that
+ * tries to write them to its own user doc is denied, which is precisely what
+ * happened to the old client-side "expiry safety net": the write always
+ * failed, the error was swallowed, and no plan was ever actually downgraded.
+ * The Admin SDK bypasses rules, so the same logic works here.
+ *
+ * Runs daily as a sweep, and is also callable so a user who opens the app
+ * between sweeps is not left holding an expired plan.
+ */
+const EXPIRY_DOWNGRADE = {
+  tier: 'free',
+  aiDailyLimit: 5,
+  planExpiresAt: null,
+  paymentStatus: 'expired',
+};
+
+function isExpired(data) {
+  const tier = data?.tier ?? 'free';
+  const expiresAt = data?.planExpiresAt;
+  return tier !== 'free' &&
+    typeof expiresAt === 'number' &&
+    expiresAt < Date.now();
+}
+
+exports.downgradeExpiredPlans = onSchedule(
+  { schedule: "every 24 hours", region: "us-central1" },
+  async () => {
+    const snap = await db.collection('users')
+      .where('tier', '!=', 'free')
+      .get();
+
+    const expired = snap.docs.filter((doc) => isExpired(doc.data()));
+    if (expired.length === 0) {
+      console.log('[ExpirySweep] nothing to downgrade');
+      return;
+    }
+
+    // Firestore caps a batch at 500 writes.
+    for (let i = 0; i < expired.length; i += 450) {
+      const batch = db.batch();
+      for (const doc of expired.slice(i, i + 450)) {
+        batch.set(doc.ref, EXPIRY_DOWNGRADE, { merge: true });
+      }
+      await batch.commit();
+    }
+    console.log(`[ExpirySweep] downgraded ${expired.length} expired plan(s)`);
+  },
+);
+
+/**
+ * Same downgrade, for the caller's own account only. The client calls this
+ * when it notices its plan has lapsed; the expiry is re-checked here against
+ * the stored document, so a caller cannot use it to change anyone's tier —
+ * including their own while a plan is still valid.
+ */
+exports.downgradeMyExpiredPlan = onCall(
+  { region: "us-central1" },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+    const ref = db.collection('users').doc(request.auth.uid);
+    const snap = await ref.get();
+    if (!snap.exists) return { downgraded: false, reason: 'no-user-doc' };
+
+    if (!isExpired(snap.data())) return { downgraded: false, reason: 'not-expired' };
+
+    await ref.set(EXPIRY_DOWNGRADE, { merge: true });
+    console.log(`[ExpirySweep] downgraded ${request.auth.uid} on request`);
+    return { downgraded: true };
+  },
 );

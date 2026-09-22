@@ -1,0 +1,33 @@
+diff --git a/firestore.rules b/firestore.rules
+index 221a277..1863a99 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -83,10 +83,26 @@ service cloud.firestore {
+ 
+       allow read: if isSignedIn();
+ 
++      // A quota field the client leaves out is treated as "not granted yet",
++      // which is exactly as safe as an explicit 0/5 — the AI paths already
++      // read a missing counter as zero usage and a missing limit as the free
++      // default. A WRONG value is still rejected, so no client can mint
++      // itself a paid tier or extra quota; only the demand that the key be
++      // PRESENT is relaxed.
++      //
++      // That demand silently broke every new signup from 2026-07-05, when
++      // this rule landed: no shipped client wrote aiUsageCount, so the
++      // users/{uid} create was denied, and because the personal workspace is
++      // created straight after, the account ended up in Firebase Auth with
++      // neither a user doc nor a workspace. Builds already on users' phones
++      // cannot be fixed by a client change, so the rule has to be the one
++      // that gives.
+       allow create: if isOwner(userId)
+         && request.resource.data.tier == 'free'
+-        && request.resource.data.aiUsageCount == 0
+-        && request.resource.data.aiDailyLimit == 5;
++        && (!('aiUsageCount' in request.resource.data)
++            || request.resource.data.aiUsageCount == 0)
++        && (!('aiDailyLimit' in request.resource.data)
++            || request.resource.data.aiDailyLimit == 5);
+ 
+       allow update: if isOwner(userId) && touchedExistingProtectedFields().size() == 0;
+ 

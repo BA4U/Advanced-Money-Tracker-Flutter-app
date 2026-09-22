@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_scaffold.dart'
     show unsavedChangesGuardProvider;
 import '../../../core/services/auth_service.dart';
@@ -3621,7 +3622,7 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
     String selectedIcon = category?.icon ?? 'tag';
     final budgetController = TextEditingController(
         text: (category?.budgetLimit ?? 0) > 0
-            ? category!.budgetLimit.toStringAsFixed(2)
+            ? Formatters.amountInput(category!.budgetLimit)
             : '');
 
     final List<Map<String, dynamic>> iconOptions = [

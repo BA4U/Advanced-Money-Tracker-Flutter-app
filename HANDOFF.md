@@ -1,0 +1,299 @@
+# Handoff — Advanced Money Tracker
+
+**One-page state of the project.** Read this first, then `CLAUDE.md` (which lists
+the "do not touch without asking" areas). Update this file whenever you ship a
+release or finish a significant piece of work — it is the only place that says
+what is live, what is next, and what is deliberately unfinished.
+
+> **Last updated:** 2026-09-22 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
+
+---
+
+## 1. Where the project stands
+
+| | |
+|---|---|
+| **Live on Play Store** | **3.2.6 (versionCode 15)** — submitted, in Google review |
+| **Next release (this build)** | **3.2.7 (versionCode 16)** — built and signed, ready to upload |
+| **Platforms** | Android (Play Store) · Web · iOS not shipped |
+| **Repo root** | `E:\Advanced Money Tracker app Android and IOS` |
+| **App code** | `flutter_app/` · Branch `fix/new-user-onboarding-userdoc` |
+| **Package ID** | `com.advancedmoneytracker.advanced_money_tracker` |
+
+---
+
+## 2. What's in 3.2.7 (versionCode 16)
+
+Crashlytics triage on top of the SMS auto-tracking feature that shipped in
+3.2.6, plus an app-wide amount-formatting change.
+
+**Crash / stability**
+- **Riverpod self-dependency (real crash, fixed).** `_autoAddTransaction` in
+  `sms_detection_providers.dart` read its own provider
+  (`smsDetectionServiceProvider`) from inside that provider's own callback,
+  tripping riverpod's `'A provider cannot depend on itself'` assert. Asserts are
+  stripped in release, so this only crashed debug/profile builds — but it
+  crashed them every time a high-confidence SMS auto-added. Now goes straight to
+  `smsDetectionRepositoryProvider.markConfirmed(...)`.
+- **RenderFlex overflows are no longer reported as fatal.** `main.dart`'s global
+  `FlutterError.onError` routes anything containing `overflowed` to
+  `recordFlutterError(details, fatal: false)`. A 6px layout clip was counting 54
+  "crashes" against crash-free-users in Play Console and burying real crashes.
+- **Route breadcrumbs added.** `_CrashlyticsRouteObserver` in `app_router.dart`
+  sets the `current_route` custom key and logs a breadcrumb on every push/pop/
+  replace. Overflows are caught globally, so the only stack frame Crashlytics
+  ever saw was `main.dart` — now the report names the screen.
+- **Reports calendar cell** (`reports_screen.dart`): day tags wrapped in
+  `Flexible` / `FittedBox(scaleDown)` so a day carrying both an income and an
+  expense tag shrinks instead of overflowing the fixed `childAspectRatio: 0.75`
+  cell. **This is the leading candidate for the 6.3px overflow, not a confirmed
+  fix** — see §5.
+- **FCM notification icon.** Added `default_notification_icon` →
+  `@drawable/ic_stat_notify` to `AndroidManifest.xml`. Background/terminated
+  pushes were falling back to the full-colour launcher icon, which Android
+  silhouettes into a white blob. (The separate `invalid_icon @mipmap/ic_launcher`
+  Crashlytics issue was **already fixed** before 3.2.6 — the only remaining
+  reference is in the unused `AndroidManifest_backup.xml`.)
+
+**Display**
+- **Amounts drop a meaningless `.00` everywhere.** `₹50` instead of `₹50.00`,
+  while `₹50.25` keeps its paise. The rule lives in
+  `Formatters.number` / `Formatters.amountInput` (`lib/core/utils/formatters.dart`)
+  and every display path routes through it — transaction lists, dashboard,
+  reports, compact `1K`/`1.5L` labels, the PDF export, local notifications, and
+  the prefilled amount text fields. Covered by `test/formatters_amount_test.dart`.
+  **Use `Formatters.number` for anything shown on screen and
+  `Formatters.amountInput` for anything that goes into a `TextField`** — the
+  latter omits grouping commas, which `double.parse` cannot read back.
+
+**Account creation / billing**
+- **New signups produced an Auth account and nothing else.** `firestore.rules`
+  has required `aiUsageCount == 0` on `users/{uid}` create since 2026-07-05,
+  and no shipped client ever wrote that field, so the create was denied — and
+  since `ensurePersonalWorkspace` runs straight after, no workspace was created
+  either. Affected **every build from versionCode 5 to 15**. The client fix
+  (`f1d2ae8`) was committed 2026-09-13 but first ships here.
+- `syncUserProfile` now reports failures to Crashlytics instead of returning a
+  silent `false`. The silence is why this was found by noticing an empty
+  collection rather than by an alert.
+- `ensurePersonalWorkspace` no longer writes its workspace pointer as a bare
+  two-field merge-set: on a missing user doc that is a CREATE, which the rules
+  reject, leaving an account with a workspace but no user doc. It seeds the
+  full template when the doc is missing and writes the pointer only when it
+  exists. **Do not "simplify" that branch** — resending `tier`/`aiUsageCount`/
+  `aiDailyLimit` on every login reads as *changing* protected fields and would
+  fail login for every paid user.
+- **Expired plans now downgrade on the server.** All three client downgrade
+  paths wrote protected fields, so all three were denied and all three
+  swallowed it; no plan had ever been downgraded. Replaced by
+  `downgradeExpiredPlans` (daily sweep) and `downgradeMyExpiredPlan`
+  (callable, own account, re-checks expiry server-side) in `functions/index.js`.
+
+**SMS auto-tracking improvements (shipped in 3.2.6, context for anyone reading)**
+- Future-dated SIP/EMI notices ("₹5,000 will be debited on the 5th") are
+  classified `future_notice` and no longer create a transaction.
+- Notifications say "Money received" / "Spend detected" with the amount, instead
+  of "Transaction added".
+- Counterparty extraction (`counterparty_extractor.dart`) names the merchant or
+  person instead of the bank where possible.
+- "BETA" chip next to the Settings toggle and in the detection screen app bar.
+- Ignored items can be restored to Review (`restoreToPending`).
+- Detections at ≥85% confidence display as **100%**.
+
+---
+
+## 3. How to cut a release
+
+```bash
+cd "E:\Advanced Money Tracker app Android and IOS\flutter_app"
+flutter analyze lib          # must report 0 errors (warnings are pre-existing debt)
+flutter build appbundle --release --no-tree-shake-icons
+```
+
+- Output: `flutter_app/build/app/outputs/bundle/release/app-release.aab`
+- **Play Store takes the `.aab`, not an APK.** Build an APK
+  (`flutter build apk --release`) only for sideload testing.
+- **Bump `version:` in `flutter_app/pubspec.yaml` first** — Play rejects a
+  duplicate versionCode. Format `<name>+<code>`; the code must always increase.
+- Signing is automatic via `android/key.properties` + `android/app/upload-keystore.jks`.
+  Credentials are in `RELEASE_DETAILS.md`. **Losing that keystore means never
+  being able to update the app again** — keep it backed up off this machine.
+
+### Environment gotchas (these have each cost a build)
+- **Flutter SDK is not on PATH.** It lives at `C:\tools\flutter\bin`. Prepend it.
+- **JDK comes from Android Studio's JBR, currently 25.0.3.** There is no
+  standalone JDK on this machine — `C:\Program Files\Java` holds only a JRE 8,
+  and an earlier note in this file claiming a Temurin 21 at
+  `C:\Program Files\Eclipse Adoptium\...` was wrong: that path does not exist.
+  Builds work because the project is on **Gradle 9.0**, which reads JDK 25
+  version strings fine. (Gradle 8.14 could not — that was the old
+  `IllegalArgumentException: 25.0.2` failure.) Anything else needing Java, such
+  as the Firestore emulator, wants Java 21+, so point it at the JBR:
+  `$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"`.
+- **`--no-tree-shake-icons` is mandatory.** The vendored
+  `packages/phosphor_flutter_local` builds `IconData` non-constantly, and
+  Flutter refuses to tree-shake icon fonts when it sees that
+  (`Target aot_android_asset_bundle failed`). Cost is ~3MB of Phosphor font
+  files shipped whole. Making `phosphor_icon_data.dart` const would remove the
+  need for the flag.
+- **`flutter analyze` with no path reports ~9,500 issues** from the vendored
+  `packages/phosphor_flutter_local/example/` — not app code. Always analyze
+  `lib` specifically.
+- Gradle occasionally fails on a file lock. Retrying usually works.
+
+### Testing firestore.rules before deploying
+
+`firestore-tests/` runs the rules against the Firestore emulator. A denied
+write is invisible to the app — it is swallowed and the user just ends up with
+missing data — so rule changes get proved, not eyeballed.
+
+```bash
+cd "E:/Advanced Money Tracker app Android and IOS/firestore-tests"
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+npx firebase emulators:exec --only firestore --project demo-amt "node rules.test.js"
+```
+
+It runs the same cases against both the committed rules and the working copy,
+and fails if the working copy stops rejecting a tier escalation or a quota
+grant. Port 8089, so it does not collide with anything on 8080.
+
+---
+
+## 4. Version ledger
+
+| Version | Code | What it was |
+|---|---|---|
+| 3.2.7 | 16 | New-signup fix (no user doc/workspace), server-side plan expiry, Crashlytics triage, amounts drop trailing `.00` |
+| 3.2.6 | 15 | SMS auto-detection, notification detail diff, battery exemption |
+| 3.1.9 | 11 | Biometric app lock, live workspace avatars |
+| 3.1.8 | 10 | Release size 155MB → 81MB |
+| 3.1.8 | 8–9 | Workspace invitation UX |
+| 3.1.6 | 6–7 | Welcome screen, adaptive icon, splash timing |
+| 3.1.4 | 4–5 | Premium bypass / AI quota security fixes; `.env` unbundled |
+| 3.0.x | 1–3 | Crash audit, offline sync, AI Coach streaming |
+
+---
+
+## 5. Open work — read before picking something up
+
+**Unverified in this release**
+- **The 6.3px overflow fix is a candidate, not a confirmation.** The test device
+  dropped off wireless ADB before it could be reproduced. The route breadcrumb
+  was added precisely so the *next* Crashlytics occurrence names the screen. If
+  it still appears in 3.2.7, read `current_route` on the new report first.
+- Nothing in 3.2.7 has been verified on a physical device.
+
+**Blocking — must happen alongside this release**
+1. **Apply and deploy the rules patch.** `firestore-rules-user-create.patch` in
+   the repo root relaxes the `users/{uid}` create rule to accept an *absent*
+   `aiUsageCount`/`aiDailyLimit` (a wrong value is still rejected, so nobody can
+   mint quota). Without it, anyone still on an old build keeps failing signup —
+   the client fix only helps people who update.
+   `git apply firestore-rules-user-create.patch` then
+   `firebase deploy --only firestore:rules`.
+2. **Deploy the functions:** `firebase deploy --only functions:downgradeExpiredPlans,functions:downgradeMyExpiredPlan`.
+   Until then the client's downgrade call fails harmlessly and expired plans
+   stay un-downgraded, exactly as before.
+3. **Back-fill the accounts already broken.** Users with an Auth record and no
+   `users/{uid}` doc self-heal the next time they open a build carrying this
+   fix, because the local `profile_synced_<uid>` flag is only set on success.
+   Anyone who does not update stays broken until the rules patch is deployed.
+
+**Highest-leverage next SMS work (not yet authorised)**
+- **`debited by Rs 9400.00` word-order gap.** Roughly 57 messages sit in the
+  Review tab at 40–59% confidence because this word order matches no bank
+  pattern and falls through to the generic heuristic, which is hard-capped at
+  0.59. Adding the reversed-order patterns would move most of them above the
+  0.6 auto-add threshold. This is the single biggest accuracy win available.
+
+**Deliberately deferred**
+- **AGP 9.0 upgrade** (currently AGP 8.11.1 / Gradle 8.14). This is the
+  remaining half of Play Console's R8 recommendation; the two `gradle.properties`
+  flags (`enableR8.fullMode`, `preciseShrinking`) are already in. Held back
+  while the app is in Play review — a toolchain change now risks a build
+  regression on a pending submission.
+- **First-login onboarding** for notification + SMS permissions.
+- **Worldwide SMS strategy** — parsing is India-centric (₹, UPI, NEFT, Indian
+  bank sender codes). Awaiting a product decision.
+
+**Landmines in the repo**
+- **`frontend/firestore.rules` is an orphan.** 75 lines, stale, and it grants
+  `allow read, write: if isOwner(userId)` on `/users` — none of the protected
+  field logic. Nothing deploys it: `frontend/firebase.json` points firestore at
+  `../firestore.rules`. But anyone who edits it believing it is live will be
+  editing nothing, and anyone who wires it up will silently remove every
+  protection in the real file. Delete it or make it a symlink.
+- **Three web properties, only one of which is this repo's app.**
+
+  | URL | Serves | Host |
+  | --- | --- | --- |
+  | `advancedmoneytracker.com` | Next.js marketing site — **source is not in this repo** | — |
+  | `app.advancedmoneytracker.com` | **the Flutter web build** — this is the live web app | **Vercel** |
+  | `advanced-money-tracker.web.app` | the old Vite/React build from 2026-07-03 | Firebase Hosting |
+
+  Verified by asset fingerprints (`flutter_bootstrap.js` vs `_next/` vs
+  `assets/index-*.js`) and the `server: Vercel` response header.
+
+- **`frontend/` (Vite + React) is legacy.** It is not what users reach. Do not
+  spend effort on it, and do not assume a fix there affects production. Its
+  `vercel.json` is a leftover; no Vercel project in the account on this machine
+  corresponds to it.
+
+- **The live web app shares the Flutter codebase**, so a Dart fix reaches web
+  as well as mobile — but only after a separate web build and deploy:
+
+  ```bash
+  flutter build web --release --no-tree-shake-icons   # from flutter_app/
+  # then deploy flutter_app/build/web to the Vercel project behind
+  # app.advancedmoneytracker.com — a DIFFERENT Vercel account from the one
+  # the CLI on this machine is logged into.
+  ```
+
+- **Never deploy hosting from the repo root.** Root `firebase.json` points
+  hosting at `flutter_app/build/web` while `advanced-money-tracker.web.app`
+  currently serves the React build — a root deploy would swap one app for the
+  other on that domain.
+
+**Known risk, not a bug**
+- `RELEASE_DETAILS.md` holds the keystore passwords in plain text inside the
+  repo. Fine while the repo is private; must be dealt with before it is ever
+  made public or shared.
+
+---
+
+## 6. Map of the SMS feature (the newest, least-documented area)
+
+```
+flutter_app/lib/features/sms_detection/
+├── services/
+│   ├── sms_transaction_parser.dart    parse() → type: income|expense|otp|
+│   │                                  balance_inquiry|future_notice
+│   ├── sms_detection_service.dart     capture routes, dedup, _isTransactional()
+│   └── sms_detection_repository.dart  Hive; keys pending_/confirmed_/ignored_/
+│                                      unmatched_; restoreToPending()
+├── utils/counterparty_extractor.dart  who money went to / came from
+├── providers/sms_detection_providers.dart   auto-add + notification wording
+├── screens/sms_detection_screen.dart  Review / Added / Removed tabs
+└── widgets/detected_transaction_tile.dart
+```
+
+**Confidence thresholds** — `_autoAddThreshold = 0.6` (auto-adds),
+`_reviewThreshold = 0.35` (shows in Review), heuristic fallback hard-capped at
+**0.59** so it can never auto-add, display shows **100%** at ≥`_certainAt = 0.85`.
+
+Full feature reference with every keyword list and worked examples:
+`D:\ANUJ (Personal)\Obsidian Vault\02-Projects\AMT Company\App Documentation\12 - SMS Auto-Tracking.md`
+
+---
+
+## 7. Conventions worth knowing
+
+- Commit a verified checkpoint after each fix. `CLAUDE.md` explains why: a
+  15-file uncommitted migration is how "an AI broke something and nobody could
+  tell what changed" kept happening here.
+- Notification `type` strings (`sms_transaction_added`,
+  `sms_transaction_detected`) are **load-bearing** —
+  `notification_panel.dart` keys its SMS-specific UI off those exact strings.
+  Renaming them silently breaks the Remove action.
+- Analyzer warnings in `lib` (~485, mostly `withOpacity` deprecations and unused
+  imports) are pre-existing debt, not a regression. Errors must stay at zero.
