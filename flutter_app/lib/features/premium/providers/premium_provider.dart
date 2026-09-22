@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -194,18 +195,16 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         final planExpiresAt = userData['planExpiresAt'] as int?;
 
         // ── Expiry safety net ─────────────────────────────────────────────
-        // If the user has a paid plan but it has expired, downgrade them to
-        // free immediately. This catches cases where the RevenueCat webhook
-        // was missed or the Razorpay (web) plan expired.
+        // A paid plan past its expiry date shows as free from this moment,
+        // whether or not the server write below lands. The old code wrote
+        // the downgrade straight to the user doc, which firestore.rules
+        // denies for protected fields — and because that write was awaited
+        // inside the same try, the exception skipped the rest of this method
+        // and the subscription state never loaded at all.
         if (tierId != 'free' && planExpiresAt != null &&
             planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
-          await ref.read(firestoreServiceProvider).userDoc(uid).set({
-            'tier': 'free',
-            'aiDailyLimit': 5,
-            'planExpiresAt': null,
-            'paymentStatus': 'expired',
-          }, SetOptions(merge: true));
           tierId = 'free';
+          unawaited(_requestServerDowngrade());
         }
 
         final tier = state.tiers.firstWhere((t) => t.id == tierId,
@@ -266,17 +265,26 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
     }
   }
 
+  /// Asks the server to persist an expiry downgrade. Protected fields cannot
+  /// be written from the client, so this is the only path that sticks. Fire
+  /// and forget: the UI has already dropped to free locally, and the daily
+  /// sweep catches anything this call misses.
+  Future<void> _requestServerDowngrade() async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('downgradeMyExpiredPlan')
+          .call();
+    } catch (e) {
+      debugPrint('Error requesting plan downgrade: $e');
+    }
+  }
+
   Future<void> downgradeToFree() async {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
     try {
-      await ref.read(firestoreServiceProvider).userDoc(user.uid).set({
-        'tier': 'free',
-        'aiDailyLimit': 5,
-        'planExpiresAt': null,
-        'paymentStatus': 'expired',
-      }, SetOptions(merge: true));
+      await _requestServerDowngrade();
 
       final freeTier = state.tiers.firstWhere(
         (t) => t.id == 'free',
