@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' as cf;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import '../constants/firebase_constants.dart';
 import '../../features/transactions/models/transaction.dart' as app;
 
@@ -101,6 +102,7 @@ class FirestoreService {
         'email': user.email,
         'displayName': user.displayName ?? user.email?.split('@').first ?? 'User',
         'tier': 'free',            // free, premium, pro
+        'aiUsageCount': 0,         // Quota counter — firestore.rules requires 0 on user-doc create
         'aiDailyLimit': 5,        // Default for free
         'smartAdvisor': false,     // Default for free
         'currency': 'INR',
@@ -186,8 +188,20 @@ class FirestoreService {
         }
       }
       return true;
-    } catch (e) {
+    } catch (e, stack) {
+      // Onboarding failing silently is how new accounts ended up in Firebase
+      // Auth with no users/{uid} doc and no workspace: the error was caught,
+      // false was returned, and nothing anywhere recorded why. Report it so
+      // the next occurrence names itself in Crashlytics instead of being
+      // found by noticing an empty collection weeks later.
       debugPrint('Sync Error: $e');
+      FirebaseCrashlytics.instance.setCustomKey('sync_uid', user.uid);
+      FirebaseCrashlytics.instance.recordError(
+        e,
+        stack,
+        reason: 'syncUserProfile failed — user doc or workspace may be missing',
+        fatal: false,
+      );
       return false;
     }
   }
@@ -228,8 +242,16 @@ class FirestoreService {
   /// Ensures a personal workspace exists for the user.
   /// Called eagerly during signup/login so the user always has a workspace.
   Future<void> ensurePersonalWorkspace(String userId, String email, String? displayName) async {
-    final wsDoc = await workspaces.doc(userId).get();
-    if (wsDoc.exists) return;
+    try {
+      final wsDoc = await workspaces.doc(userId).get();
+      if (wsDoc.exists) return;
+    } catch (e) {
+      // A workspace doc that doesn't exist yet fails the membership read
+      // rule, which surfaces as permission-denied — treat exactly that as
+      // "needs creating". Anything else (e.g. network) is rethrown so we
+      // never blindly overwrite a doc we couldn't read.
+      if (!e.toString().contains('permission-denied')) rethrow;
+    }
 
     String effectiveName = (displayName == null || displayName == 'User')
         ? email.split('@')[0]
@@ -254,10 +276,44 @@ class FirestoreService {
       'createdAt': DateTime.now().millisecondsSinceEpoch,
       'totalBalance': 0.0,
     });
-    await userDoc(userId).set({
+    // A merge-set on a user doc that does not exist yet is a CREATE, and the
+    // create rule demands tier/aiUsageCount/aiDailyLimit. A two-field pointer
+    // write fails that check, which left accounts with a workspace but no
+    // user doc. So branch: seed the full template when the doc is missing,
+    // and write only the pointer when it is already there.
+    //
+    // The pointer-only branch matters as much as the other one. This method
+    // runs on EVERY login, and tier/aiUsageCount/aiDailyLimit are protected
+    // fields — resending them would count as changing them for anyone on a
+    // paid plan, and the update rule would deny the write and fail login.
+    final userRef = userDoc(userId);
+    final userSnap = await userRef.get();
+    final pointer = <String, dynamic>{
       'workspaces': cf.FieldValue.arrayUnion([userId]),
       'lastActiveWorkspace': userId,
-    }, cf.SetOptions(merge: true));
+    };
+
+    if (userSnap.exists) {
+      await userRef.set(pointer, cf.SetOptions(merge: true));
+    } else {
+      await userRef.set({
+        'uid': userId,
+        'email': email,
+        'displayName': effectiveName,
+        'tier': 'free',
+        'aiUsageCount': 0,
+        'aiDailyLimit': 5,
+        'smartAdvisor': false,
+        'currency': 'INR',
+        'language': 'en',
+        'totalBalance': 0.0,
+        'monthlyCycleStart': 1,
+        'showProjections': false,
+        'createdAt': cf.FieldValue.serverTimestamp(),
+        'lastSyncAt': DateTime.now().millisecondsSinceEpoch,
+        ...pointer,
+      });
+    }
   }
 
   Future<void> deleteUserAccount(String uid) async {

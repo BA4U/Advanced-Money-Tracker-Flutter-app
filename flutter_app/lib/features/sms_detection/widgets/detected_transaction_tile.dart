@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/utils/formatters.dart';
 import '../models/detected_sms_transaction.dart';
 import '../utils/bank_name_helper.dart';
 
@@ -299,7 +300,7 @@ class DetectedTransactionTile extends StatelessWidget {
     if (amount == null) return 'Unknown';
     const symbols = {'USD': '\$', 'GBP': '£', 'EUR': '€'};
     final symbol = symbols[transaction.currency] ?? '₹';
-    return '${_isIncome ? '+' : '-'}$symbol${amount.toStringAsFixed(2)}';
+    return '${_isIncome ? '+' : '-'}$symbol${Formatters.number(amount)}';
   }
 
   String _formatTimestamp(int ms) {

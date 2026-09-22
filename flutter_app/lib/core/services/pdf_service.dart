@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:intl/intl.dart';
+import '../utils/formatters.dart';
 import '../../features/transactions/models/transaction.dart';
 import '../../features/transactions/models/category_type.dart';
 import '../../features/goals/models/goal.dart';
@@ -165,7 +166,7 @@ class ExportService {
                       children: [
                         pw.Text('AMOUNT', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: textMuted)),
                         pw.Text(
-                          '${transaction.type == 'income' ? '+' : '-'}${transaction.amount.toStringAsFixed(2)}',
+                          '${transaction.type == 'income' ? '+' : '-'}${Formatters.number(transaction.amount)}',
                           style: pw.TextStyle(
                             fontSize: 28, 
                             fontWeight: pw.FontWeight.bold, 
@@ -263,7 +264,7 @@ class ExportService {
                         children: [
                           pw.Text(e.key, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
                           pw.Spacer(),
-                          pw.Text(e.value.toStringAsFixed(2), style: pw.TextStyle(fontSize: 9, color: expenseColor)),
+                          pw.Text(Formatters.number(e.value), style: pw.TextStyle(fontSize: 9, color: expenseColor)),
                         ],
                       ),
                     )),
@@ -296,8 +297,8 @@ class ExportService {
                 final date = DateFormat('MMM dd, yyyy').format(DateTime.fromMillisecondsSinceEpoch(g.targetDate));
                 return [
                   g.name,
-                  g.targetAmount.toStringAsFixed(2),
-                  g.currentSaved.toStringAsFixed(2),
+                  Formatters.number(g.targetAmount),
+                  Formatters.number(g.currentSaved),
                   '${(g.progress * 100).toStringAsFixed(0)}%',
                   date,
                 ];
@@ -321,9 +322,9 @@ class ExportService {
                 final date = DateFormat('MMM dd, yyyy').format(DateTime.fromMillisecondsSinceEpoch(l.endDate));
                 return [
                   l.name,
-                  l.totalAmount.toStringAsFixed(2),
-                  l.remainingAmount.toStringAsFixed(2),
-                  l.emiAmount.toStringAsFixed(2),
+                  Formatters.number(l.totalAmount),
+                  Formatters.number(l.remainingAmount),
+                  Formatters.number(l.emiAmount),
                   '${l.interestRate.toStringAsFixed(1)}%',
                   date,
                 ];
@@ -348,7 +349,7 @@ class ExportService {
                 date, 
                 t.category, 
                 t.type.toUpperCase(), 
-                '${t.type == 'income' ? '+' : '-'}${t.amount.toStringAsFixed(2)}', 
+                '${t.type == 'income' ? '+' : '-'}${Formatters.number(t.amount)}', 
                 t.note
               ];
             }).toList(),
@@ -453,7 +454,7 @@ class ExportService {
         children: [
           pw.Text(label, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: textMuted)),
           pw.SizedBox(height: 6),
-          pw.Text(value.toStringAsFixed(2), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: color)),
+          pw.Text(Formatters.number(value), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: color)),
         ],
       ),
     );

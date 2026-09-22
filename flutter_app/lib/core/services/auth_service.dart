@@ -7,6 +7,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'firestore_service.dart';
 import '../providers/common_providers.dart';
 
@@ -66,6 +67,14 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
 /// Checks if the user's paid plan has expired and downgrades to free if so.
 /// This runs on every login as a safety net — catches cases where the
 /// RevenueCat webhook was missed or a manually-granted plan expired.
+///
+/// The downgrade itself is done by the `downgradeMyExpiredPlan` function,
+/// not written from here. `tier`, `aiDailyLimit`, `planExpiresAt` and
+/// `paymentStatus` are protected in firestore.rules, so the client write
+/// this used to do was always denied — and the denial was swallowed, so the
+/// "safety net" had never downgraded a single plan. The function re-checks
+/// the expiry against the stored document, so this call cannot be used to
+/// change a tier that is still valid.
 Future<void> _checkAndDowngradeExpiredPlan(
     FirestoreService firestore, String uid) async {
   try {
@@ -79,12 +88,9 @@ Future<void> _checkAndDowngradeExpiredPlan(
     if (tier != 'free' &&
         planExpiresAt != null &&
         planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
-      await firestore.userDoc(uid).set({
-        'tier': 'free',
-        'aiDailyLimit': 5,
-        'planExpiresAt': null,
-        'paymentStatus': 'expired',
-      }, SetOptions(merge: true));
+      await FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('downgradeMyExpiredPlan')
+          .call();
       debugPrint('[Auth] Plan expired for user $uid — downgraded to free');
     }
   } catch (e) {
