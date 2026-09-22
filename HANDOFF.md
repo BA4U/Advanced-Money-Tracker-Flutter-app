@@ -223,11 +223,16 @@ grant. Port 8089, so it does not collide with anything on 8080.
   `../firestore.rules`. But anyone who edits it believing it is live will be
   editing nothing, and anyone who wires it up will silently remove every
   protection in the real file. Delete it or make it a symlink.
-- **The React app in `frontend/` is deployed** (it has a `vercel.json`), while
-  Firebase Hosting serves the Flutter web build from `flutter_app/build/web`.
-  Two web front ends against one Firestore. `createUserProfile` there had the
-  same signup bug in a worse form — it wrote no `tier` at all — now fixed, but
-  it needs a Vercel deploy to take effect.
+- **`advanced-money-tracker.web.app` serves the React app in `frontend/`, not
+  the Flutter web build.** Confirmed by the asset names (a Vite bundle). The
+  `vercel.json` in that directory is a leftover — there is no Vercel project
+  for this app. Deploy it with `firebase deploy --only hosting:app` **from
+  inside `frontend/`**, never from the repo root: root `firebase.json` points
+  hosting at `flutter_app/build/web`, so a root deploy would replace the live
+  React site with the Flutter app.
+- **The live web build is from 2026-07-03** and the repo has carried web
+  changes since (`1730880`, `c576ed5`, …). Rebuilding to ship the signup fix
+  also ships all of those at once.
 
 **Known risk, not a bug**
 - `RELEASE_DETAILS.md` holds the keystore passwords in plain text inside the
