@@ -223,16 +223,36 @@ grant. Port 8089, so it does not collide with anything on 8080.
   `../firestore.rules`. But anyone who edits it believing it is live will be
   editing nothing, and anyone who wires it up will silently remove every
   protection in the real file. Delete it or make it a symlink.
-- **`advanced-money-tracker.web.app` serves the React app in `frontend/`, not
-  the Flutter web build.** Confirmed by the asset names (a Vite bundle). The
-  `vercel.json` in that directory is a leftover — there is no Vercel project
-  for this app. Deploy it with `firebase deploy --only hosting:app` **from
-  inside `frontend/`**, never from the repo root: root `firebase.json` points
-  hosting at `flutter_app/build/web`, so a root deploy would replace the live
-  React site with the Flutter app.
-- **The live web build is from 2026-07-03** and the repo has carried web
-  changes since (`1730880`, `c576ed5`, …). Rebuilding to ship the signup fix
-  also ships all of those at once.
+- **Three web properties, only one of which is this repo's app.**
+
+  | URL | Serves | Host |
+  | --- | --- | --- |
+  | `advancedmoneytracker.com` | Next.js marketing site — **source is not in this repo** | — |
+  | `app.advancedmoneytracker.com` | **the Flutter web build** — this is the live web app | **Vercel** |
+  | `advanced-money-tracker.web.app` | the old Vite/React build from 2026-07-03 | Firebase Hosting |
+
+  Verified by asset fingerprints (`flutter_bootstrap.js` vs `_next/` vs
+  `assets/index-*.js`) and the `server: Vercel` response header.
+
+- **`frontend/` (Vite + React) is legacy.** It is not what users reach. Do not
+  spend effort on it, and do not assume a fix there affects production. Its
+  `vercel.json` is a leftover; no Vercel project in the account on this machine
+  corresponds to it.
+
+- **The live web app shares the Flutter codebase**, so a Dart fix reaches web
+  as well as mobile — but only after a separate web build and deploy:
+
+  ```bash
+  flutter build web --release --no-tree-shake-icons   # from flutter_app/
+  # then deploy flutter_app/build/web to the Vercel project behind
+  # app.advancedmoneytracker.com — a DIFFERENT Vercel account from the one
+  # the CLI on this machine is logged into.
+  ```
+
+- **Never deploy hosting from the repo root.** Root `firebase.json` points
+  hosting at `flutter_app/build/web` while `advanced-money-tracker.web.app`
+  currently serves the React build — a root deploy would swap one app for the
+  other on that domain.
 
 **Known risk, not a bug**
 - `RELEASE_DETAILS.md` holds the keystore passwords in plain text inside the
