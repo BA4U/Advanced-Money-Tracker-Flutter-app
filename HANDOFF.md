@@ -89,6 +89,40 @@ Crashlytics triage on top of the SMS auto-tracking feature that shipped in
   `downgradeExpiredPlans` (daily sweep) and `downgradeMyExpiredPlan`
   (callable, own account, re-checks expiry server-side) in `functions/index.js`.
 
+**Cloud Functions runtime upgrade (deployed 2026-09-26)**
+- Runtime moved **Node 20 → Node 24**. Node 20 is decommissioned on
+  **2026-10-30**; after that date functions on it stop being deployable and
+  then stop running. Node 24 is Google's recommended runtime (deprecates
+  2028-04-30, decommissions 2028-10-31). Node 22 was the other option but buys
+  only one extra year. Node 26 exists but is Preview — do not use it.
+- `firebase-functions` 6.6.0 → **7.4.0**, `firebase-admin` 12.7.0 → **14.5.0**.
+  firebase-admin 14 requires Node 22+, so the runtime bump was not optional.
+- **firebase-admin 14 removed the legacy dot-namespace.** `admin.firestore()`,
+  `admin.messaging()` and `admin.firestore.FieldValue` are all `undefined` now
+  — this fails at runtime, not at deploy, so nothing warns you. `index.js` now
+  imports `firebase-admin/app`, `firebase-admin/firestore` and
+  `firebase-admin/messaging` directly. Any new code must do the same.
+- firebase-functions 7 also removed `functions.config()`; this project already
+  used `defineSecret`, so nothing changed there.
+- Verified: all 23 functions load on Node 24 locally, deployed clean, and
+  `firebase functions:list` reports `nodejs24` for every one.
+
+**Gemini SDK migration (in the repo, NOT yet deployed)**
+- `@google/generative-ai` is deprecated — Google ended all support on
+  2025-11-30. Replaced with the unified `@google/genai` 2.24.0.
+- The swap is behind a `geminiModel(apiKey, modelName)` shim in `index.js` that
+  keeps the old `model.generateContent(prompt)` → `result.response.text()`
+  surface, so `getFinancialAdvice`, `parseTransaction` and `scanReceipt` are
+  byte-for-byte unchanged and the model names are untouched (see CLAUDE.md on
+  why those model choices must not drift).
+- **Not deployed.** It touches the AI paths CLAUDE.md marks verified-working,
+  and it has not been exercised against the live Gemini API. Deploy with
+  `firebase deploy --only functions` and then check one AI Coach reply, one
+  voice-parse and one receipt scan on a real account before calling it done.
+- Worth checking at the same time: `gemini-1.5-flash` is itself a retired model
+  family for new projects. It still answers for this project, but a move to a
+  2.5-family model is a separate, tested change — not a drive-by.
+
 **SMS auto-tracking improvements (shipped in 3.2.6, context for anyone reading)**
 - Future-dated SIP/EMI notices ("₹5,000 will be debited on the 5th") are
   classified `future_notice` and no longer create a transaction.
