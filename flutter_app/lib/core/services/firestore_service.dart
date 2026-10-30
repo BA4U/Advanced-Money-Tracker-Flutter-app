@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' as cf;
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -886,5 +887,153 @@ class FirestoreService {
     } catch (e) {
       debugPrint('[Notifications] Error: $e');
     }
+  }
+
+  // --- FRESH START & BALANCE RESET ---
+
+  /// Fetches transactions eligible for Fresh Start (clearing).
+  /// Strictly protects goals and loans (never returns transactions linked to goals/loans).
+  Future<List<app.Transaction>> getEligibleFreshStartTransactions(
+    String workspaceId, {
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    final snap = await transactions
+        .where('workspaceId', isEqualTo: workspaceId)
+        .get();
+
+    final startMs = startDate?.millisecondsSinceEpoch;
+    final endMs = endDate?.millisecondsSinceEpoch;
+
+    final results = <app.Transaction>[];
+    for (final doc in snap.docs) {
+      final data = doc.data() as Map<String, dynamic>;
+      final date = data['date'] as int? ?? 0;
+
+      if (startMs != null && date < startMs) continue;
+      if (endMs != null && date > endMs) continue;
+
+      // DO NOT delete goals and loans!
+      final cat = (data['category'] as String? ?? '').toLowerCase();
+      final isGoal = data['goalId'] != null || cat.contains('goal');
+      final isLoan = data['loanId'] != null || cat.contains('loan') || cat.contains('debt');
+      if (isGoal || isLoan) continue;
+
+      results.add(app.Transaction.fromMap(data, doc.id));
+    }
+
+    results.sort((a, b) => b.date.compareTo(a.date));
+    return results;
+  }
+
+  /// Executes Fresh Start:
+  /// 1. Deletes eligible transactions in batches.
+  /// 2. Deletes linked receipt images in Firebase Storage if any.
+  /// 3. Updates Workspace totalBalance:
+  ///    - If [targetBalance] is provided: sets totalBalance to targetBalance (or creates adjustment).
+  ///    - Otherwise: recalculates by subtracting net difference of deleted transactions.
+  /// 4. Logs activity in activity_logs.
+  Future<void> executeFreshStart({
+    required String workspaceId,
+    required String userId,
+    required String userName,
+    required List<app.Transaction> transactionsToDelete,
+    double? targetBalance,
+    bool createAdjustmentTxn = false,
+    bool deleteReceiptImages = true,
+  }) async {
+    // 1. Storage receipts deletion
+    if (deleteReceiptImages && transactionsToDelete.isNotEmpty) {
+      for (final tx in transactionsToDelete) {
+        if (tx.id == null) continue;
+        try {
+          final doc = await transactions.doc(tx.id).get();
+          final data = doc.data() as Map<String, dynamic>?;
+          final receiptUrl = data?['receiptUrl'] as String? ?? data?['imageUrl'] as String? ?? '';
+          if (receiptUrl.isNotEmpty && receiptUrl.contains('firebasestorage')) {
+            await FirebaseStorage.instance.refFromURL(receiptUrl).delete();
+          }
+        } catch (e) {
+          debugPrint('Receipt storage delete non-fatal error: $e');
+        }
+      }
+    }
+
+    // 2. Batch delete transactions
+    final txCollection = transactions;
+    for (var i = 0; i < transactionsToDelete.length; i += 400) {
+      final end = (i + 400 < transactionsToDelete.length) ? i + 400 : transactionsToDelete.length;
+      final chunk = transactionsToDelete.sublist(i, end);
+      final batch = _db.batch();
+      for (final tx in chunk) {
+        if (tx.id != null) {
+          batch.delete(txCollection.doc(tx.id));
+        }
+      }
+      await batch.commit();
+    }
+
+    // 3. Balance adjustment / reset
+    final wsRef = workspaces.doc(workspaceId);
+    if (targetBalance != null) {
+      if (createAdjustmentTxn) {
+        final wsSnap = await wsRef.get();
+        final currentBal = ((wsSnap.data() as Map<String, dynamic>?)?['totalBalance'] as num?)?.toDouble() ?? 0.0;
+        final diff = targetBalance - currentBal;
+        if (diff.abs() > 0.001) {
+          final adjTxn = app.Transaction(
+            amount: diff.abs(),
+            category: 'Adjustment',
+            categoryType: 'want',
+            date: DateTime.now().millisecondsSinceEpoch,
+            note: 'Balance Adjustment (Fresh Start)',
+            type: diff > 0 ? 'income' : 'expense',
+            userId: userId,
+            workspaceId: workspaceId,
+            createdBy: userId,
+            createdByName: userName,
+          );
+          await addTransaction(adjTxn);
+        }
+      } else {
+        await wsRef.update({
+          'totalBalance': targetBalance,
+          'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+    } else if (transactionsToDelete.isNotEmpty) {
+      // Recalculate net impact of deleted transactions
+      double netIncome = 0;
+      double netExpense = 0;
+      for (final tx in transactionsToDelete) {
+        if (tx.type == 'income') {
+          netIncome += tx.amount;
+        } else {
+          netExpense += tx.amount;
+        }
+      }
+      final delta = netExpense - netIncome; // Deleting expense restores funds, deleting income removes
+      if (delta != 0) {
+        await wsRef.update({
+          'totalBalance': cf.FieldValue.increment(delta),
+          'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+    }
+
+    // 4. Log activity
+    await recordLog(
+      workspaceId: workspaceId,
+      userId: userId,
+      userName: userName,
+      action: 'fresh_start',
+      entityType: 'workspace',
+      entityName: 'Transactions & Balance',
+      details: {
+        'deletedCount': transactionsToDelete.length,
+        'targetBalance': targetBalance,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      },
+    );
   }
 }

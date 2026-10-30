@@ -61,7 +61,7 @@ class LoansScreen extends ConsumerWidget {
       backgroundColor: AppColors.bgDeep,
       body: loans.isEmpty && !isLoading
           ? EmptyState(
-              message: 'No loans yet',
+              message: 'Track money you lend or borrow in one clean place.',
               actionLabel: 'Add Loan',
               onAction: RbacHelper.canCreateLoans(perms)
                   ? () => _showAddLoan(context)
