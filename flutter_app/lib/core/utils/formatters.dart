@@ -24,13 +24,18 @@ class Formatters {
   }
 
   static String currency(double amount, {String currencyCode = 'INR'}) {
-    final symbol = AppConstants.currencySymbols[currencyCode] ?? '₹';
+    final rawSymbol = AppConstants.currencySymbols[currencyCode] ?? '₹';
+    // Provide a subtle hair space (\u200A) for the Rupee symbol:
+    // the absolute minimum optical spacing to prevent glyph collision
+    // while keeping the symbol tightly integrated with the digits.
+    final symbol = (rawSymbol == '₹') ? '₹\u200A' : rawSymbol;
     final formatted = number(amount.abs());
     return amount < 0 ? '-$symbol$formatted' : '$symbol$formatted';
   }
 
   static String compactCurrency(double amount, {String currencyCode = 'INR'}) {
-    final symbol = AppConstants.currencySymbols[currencyCode] ?? '₹';
+    final rawSymbol = AppConstants.currencySymbols[currencyCode] ?? '₹';
+    final symbol = (rawSymbol == '₹') ? '₹\u200A' : rawSymbol;
     final isNegative = amount < 0;
     final absAmount = amount.abs();
     
@@ -97,5 +102,19 @@ class Formatters {
   static bool isIndexError(dynamic error) {
     final msg = error.toString().toLowerCase();
     return msg.contains('index') || msg.contains('composite');
+  }
+
+  static String titleCase(String text) {
+    if (text.trim().isEmpty) return text;
+    return text.trim().split(' ').map((word) {
+      if (word.isEmpty) return word;
+      return word[0].toUpperCase() + word.substring(1);
+    }).join(' ');
+  }
+
+  static String transactionTitle(String? note, String category) {
+    final cleanNote = (note ?? '').trim();
+    if (cleanNote.isEmpty) return category;
+    return titleCase(cleanNote);
   }
 }

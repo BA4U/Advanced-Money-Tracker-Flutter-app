@@ -5,6 +5,26 @@ import 'colors.dart';
 class AppTheme {
   AppTheme._();
 
+  /// Typography optimized specifically for currency symbols and numeric amounts.
+  /// Uses Outfit/Inter which provides distinct glyph separation for '₹' and numbers,
+  /// preventing collision between the currency symbol and leading digits.
+  static TextStyle amountStyle({
+    double? fontSize,
+    FontWeight? fontWeight,
+    Color? color,
+    double? letterSpacing,
+    double? height,
+  }) {
+    return GoogleFonts.outfit(
+      fontSize: fontSize,
+      fontWeight: fontWeight ?? FontWeight.w700,
+      color: color,
+      letterSpacing: letterSpacing ?? 0.0,
+      height: height,
+      fontFamilyFallback: const ['Inter', 'Roboto', 'Noto Sans Devanagari', 'sans-serif'],
+    );
+  }
+
   static ThemeData get darkTheme {
     return ThemeData(
       brightness: Brightness.dark,
@@ -21,6 +41,7 @@ class AppTheme {
       ).apply(
         bodyColor: AppColors.textMain,
         displayColor: AppColors.textMain,
+        fontFamilyFallback: const ['Outfit', 'Inter', 'Roboto', 'Noto Sans Devanagari', 'sans-serif'],
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.bgDeep,

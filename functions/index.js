@@ -489,11 +489,19 @@ async function checkAiQuota(userId) {
       `Daily AI limit reached (${dailyLimit}/${dailyLimit}). Upgrade to ${tier === 'free' ? 'Savvy or Pro' : 'Pro'} for higher limits.`);
   }
 
-  // Atomically increment usage counter
-  await userRef.set({
-    aiUsageCount: FieldValue.increment(1),
-    lastAiUsageDate: today,
-  }, { merge: true });
+  // If a new day has arrived, reset usage counter to 1 instead of incrementing
+  // on top of previous days' totals (which caused permanent quota lockout).
+  if (lastDate !== today) {
+    await userRef.set({
+      aiUsageCount: 1,
+      lastAiUsageDate: today,
+    }, { merge: true });
+  } else {
+    await userRef.set({
+      aiUsageCount: FieldValue.increment(1),
+      lastAiUsageDate: today,
+    }, { merge: true });
+  }
 }
 
 /**

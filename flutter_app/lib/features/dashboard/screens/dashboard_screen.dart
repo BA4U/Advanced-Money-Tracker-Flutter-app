@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/theme/app_theme.dart';
 import 'dart:async';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -24,6 +25,7 @@ import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../transactions/providers/category_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
+import '../../../core/utils/category_types.dart';
 
 // Time range state
 enum TimeRange { week, month, all, custom }
@@ -881,7 +883,13 @@ class _TotalBalanceCard extends ConsumerWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(Formatters.compactCurrency(balance, currencyCode: currency),
-              style: TextStyle(color: Colors.white, fontSize: isWeb ? 52 : 36, fontWeight: FontWeight.w900, letterSpacing: -1.5, height: 1.05)),
+              style: AppTheme.amountStyle(
+                color: Colors.white,
+                fontSize: isWeb ? 52 : 36,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.2,
+                height: 1.05,
+              )),
         ),
 
         if (showProjections && diff.abs() > 0.01) ...[
@@ -1105,7 +1113,11 @@ class _MiniStat extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(Formatters.compactCurrency(amount, currencyCode: currency),
-                    style: TextStyle(color: color, fontSize: large ? 24 : 16, fontWeight: FontWeight.w900)),
+                    style: AppTheme.amountStyle(
+                      color: color, 
+                      fontSize: large ? 24 : 16, 
+                      fontWeight: FontWeight.w900,
+                    )),
               ),
             ],
           ),
@@ -1177,23 +1189,49 @@ class _TransactionItem extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(tx.note.isNotEmpty ? tx.note : tx.category,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.textMain),
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 4),
+                      Text(
+                        Formatters.transactionTitle(tx.note, tx.category),
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: AppColors.textMain, letterSpacing: -0.2),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 5),
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.bgDeep,
+                              color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))).withOpacity(0.12),
                               borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))).withOpacity(0.3),
+                                width: 0.8,
+                              ),
                             ),
-                            child: Text(tx.category,
-                                style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.w700)),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 4.5),
+                                Text(
+                                  tx.category,
+                                  style: TextStyle(
+                                    color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           Text(Formatters.dateShort(tx.date),
                               style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
@@ -1207,7 +1245,7 @@ class _TransactionItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text('${isIncome ? '+' : '-'}${Formatters.currency(tx.amount, currencyCode: currency)}',
-                      style: TextStyle(
+                      style: AppTheme.amountStyle(
                         color: color,
                         fontWeight: FontWeight.w800,
                         fontSize: 15,
