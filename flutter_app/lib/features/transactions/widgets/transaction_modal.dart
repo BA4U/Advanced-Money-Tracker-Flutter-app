@@ -22,6 +22,8 @@ import '../providers/category_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/utils/currency_icon.dart';
 import '../../../core/widgets/option_picker_sheet.dart';
+import '../../../core/utils/smart_category_classifier.dart';
+import '../../../core/utils/category_types.dart';
 
 class TransactionModal extends ConsumerStatefulWidget {
   final Transaction? transaction;
@@ -40,6 +42,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
   late String _type;
   late DateTime _selectedDate;
   bool _loading = false;
+  bool _userManuallySelectedCategory = false;
+  String _detectedCategoryType = 'need';
+  ClassificationResult? _lastClassification;
 
   @override
   void initState() {
@@ -51,13 +56,46 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
     _category = widget.transaction?.category ?? 'General';
     _categoryId = widget.transaction?.categoryId;
     _type = widget.transaction?.type ?? 'expense';
+    _detectedCategoryType = widget.transaction?.categoryType ??
+        (_type == 'income' ? 'salary' : 'need');
+    if (widget.transaction != null) {
+      _userManuallySelectedCategory = true;
+    }
     _selectedDate = widget.transaction != null
         ? DateTime.fromMillisecondsSinceEpoch(widget.transaction!.date)
         : DateTime.now();
+
+    _noteController.addListener(_onNoteChanged);
+  }
+
+  void _onNoteChanged() {
+    final note = _noteController.text.trim();
+    if (note.isEmpty) {
+      setState(() => _lastClassification = null);
+      return;
+    }
+
+    final categories = ref.read(categoryTypesProvider).valueOrNull ?? [];
+    final result = SmartCategoryClassifier.classify(
+      text: note,
+      transactionType: _type,
+      availableCategories: categories,
+    );
+
+    setState(() {
+      _lastClassification = result;
+      _detectedCategoryType = result.categoryType;
+
+      if (!_userManuallySelectedCategory && result.matchedCategory != null) {
+        _category = result.matchedCategory!.name;
+        _categoryId = result.matchedCategory!.id;
+      }
+    });
   }
 
   @override
   void dispose() {
+    _noteController.removeListener(_onNoteChanged);
     _amountController.dispose();
     _noteController.dispose();
     super.dispose();
@@ -89,7 +127,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       amount: double.parse(_amountController.text),
       category: _category,
       categoryId: selectedCat.id.isNotEmpty ? selectedCat.id : _categoryId,
-      categoryType: _type == 'income' ? 'salary' : 'need',
+      categoryType: _detectedCategoryType.isNotEmpty
+          ? _detectedCategoryType
+          : (_type == 'income' ? 'salary' : 'need'),
       date: _selectedDate.millisecondsSinceEpoch,
       note: _noteController.text,
       type: _type,
@@ -302,14 +342,30 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                         _TypeButton(
                           label: 'Expense',
                           isSelected: _type == 'expense',
-                          onTap: () => setState(() => _type = 'expense'),
+                          onTap: () {
+                            if (_type != 'expense') {
+                              setState(() {
+                                _type = 'expense';
+                                _userManuallySelectedCategory = false;
+                              });
+                              _onNoteChanged();
+                            }
+                          },
                           color: AppColors.expense,
                         ),
                         const SizedBox(width: 12),
                         _TypeButton(
                           label: 'Income',
                           isSelected: _type == 'income',
-                          onTap: () => setState(() => _type = 'income'),
+                          onTap: () {
+                            if (_type != 'income') {
+                              setState(() {
+                                _type = 'income';
+                                _userManuallySelectedCategory = false;
+                              });
+                              _onNoteChanged();
+                            }
+                          },
                           color: AppColors.income,
                         ),
                       ],
@@ -378,6 +434,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                             if (picked != null) {
                               setState(() {
                                 _category = picked;
+                                _userManuallySelectedCategory = true;
                                 final catList =
                                     ref.read(categoryTypesProvider).valueOrNull ??
                                         [];
@@ -385,6 +442,18 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                                     .where((c) => c.name == _category)
                                     .firstOrNull;
                                 _categoryId = matched?.id;
+                                if (_type == 'expense') {
+                                  final lower = picked.toLowerCase();
+                                  if (lower.contains('invest') || lower.contains('stock') || lower.contains('sip') || lower.contains('fund')) {
+                                    _detectedCategoryType = 'investment';
+                                  } else if (lower.contains('want') || lower.contains('fun') || lower.contains('leisure') || lower.contains('entertainment') || lower.contains('dining') || lower.contains('shopping')) {
+                                    _detectedCategoryType = 'want';
+                                  } else if (lower.contains('save') || lower.contains('saving')) {
+                                    _detectedCategoryType = 'savings';
+                                  } else {
+                                    _detectedCategoryType = 'need';
+                                  }
+                                }
                               });
                             }
                           },
@@ -435,6 +504,9 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                         ),
                       ),
                     ),
+                    if (_lastClassification != null &&
+                        _noteController.text.trim().isNotEmpty)
+                      _buildSmartCategorySuggestion(),
                     const SizedBox(height: 16),
                     InkWell(
                       onTap: () async {
@@ -608,6 +680,86 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         if (mounted) setState(() => _loading = false);
       }
     }
+  }
+
+  Widget _buildSmartCategorySuggestion() {
+    final result = _lastClassification!;
+    final typeLabel = CategoryTypes.getLabel(result.categoryType);
+    final colorHex = CategoryTypes.getColor(result.categoryType);
+    final typeColor = Color(int.parse(colorHex.replaceAll('#', '0xFF')));
+
+    final isMatchingCurrent = result.matchedCategory != null &&
+        result.matchedCategory!.name == _category;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: typeColor.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: typeColor.withOpacity(0.25), width: 1),
+      ),
+      child: Row(
+        children: [
+          Icon(PhosphorIcons.sparkle(PhosphorIconsStyle.fill),
+              color: typeColor, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: RichText(
+              text: TextSpan(
+                style: const TextStyle(fontSize: 12, color: AppColors.textMain),
+                children: [
+                  const TextSpan(
+                    text: 'Smart Match: ',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600, color: AppColors.textMuted),
+                  ),
+                  TextSpan(
+                    text: typeLabel,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900, color: typeColor),
+                  ),
+                  if (result.matchedCategory != null) ...[
+                    const TextSpan(text: ' • '),
+                    TextSpan(
+                      text: result.matchedCategory!.name,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (!isMatchingCurrent && result.matchedCategory != null)
+            GestureDetector(
+              onTap: () {
+                setState(() {
+                  _category = result.matchedCategory!.name;
+                  _categoryId = result.matchedCategory!.id;
+                  _detectedCategoryType = result.categoryType;
+                  _userManuallySelectedCategory = false;
+                });
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: typeColor,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Apply',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

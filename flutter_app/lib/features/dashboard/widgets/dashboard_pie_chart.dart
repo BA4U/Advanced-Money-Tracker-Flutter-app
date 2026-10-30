@@ -1,5 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../transactions/models/category_type.dart';
@@ -47,74 +48,92 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: AppColors.border.withOpacity(0.3)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            flex: 4,
+            flex: 5,
             child: AspectRatio(
               aspectRatio: 1,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  PieChart(
-                    PieChartData(
-                      pieTouchData: PieTouchData(
-                        touchCallback: (FlTouchEvent event, pieTouchResponse) {
-                          setState(() {
-                            if (!event.isInterestedForInteractions ||
-                                pieTouchResponse == null ||
-                                pieTouchResponse.touchedSection == null) {
-                              touchedIndex = -1;
-                              return;
-                            }
-                            touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
-                          });
-                        },
-                      ),
-                      sectionsSpace: 4,
-                      centerSpaceRadius: 35,
-                      sections: _buildSections(sortedEntries),
-                    ),
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      constraints: const BoxConstraints(maxWidth: 80),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text('SPENT', 
-                            style: TextStyle(color: AppColors.textMuted, fontSize: 7, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-                          const SizedBox(height: 2),
-                          Text(
-                            Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
-                            maxLines: 1,
-                            style: const TextStyle(
-                              color: AppColors.textMain, 
-                              fontSize: 14, 
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -0.5
-                            ),
-                            textAlign: TextAlign.center,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final chartSize = constraints.maxWidth;
+                  // Ring outer radius consumes ~76% of width (outer diameter ≈ 76% of chartSize)
+                  final outerRadius = (chartSize * 0.38).clamp(52.0, 95.0);
+                  // Section thickness: substantial, modern ring
+                  final normalSliceRadius = (outerRadius * 0.35).clamp(24.0, 36.0);
+                  final centerRadius = (outerRadius - normalSliceRadius).clamp(30.0, 62.0);
+
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      PieChart(
+                        PieChartData(
+                          pieTouchData: PieTouchData(
+                            touchCallback: (FlTouchEvent event, pieTouchResponse) {
+                              setState(() {
+                                if (!event.isInterestedForInteractions ||
+                                    pieTouchResponse == null ||
+                                    pieTouchResponse.touchedSection == null) {
+                                  touchedIndex = -1;
+                                  return;
+                                }
+                                touchedIndex = pieTouchResponse.touchedSection!.touchedSectionIndex;
+                              });
+                            },
                           ),
-                        ],
+                          sectionsSpace: 3,
+                          centerSpaceRadius: centerRadius,
+                          sections: _buildSections(sortedEntries, normalSliceRadius),
+                        ),
                       ),
-                    ),
-                  ),
-                ],
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                          constraints: BoxConstraints(maxWidth: centerRadius * 1.85),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'SPENT',
+                                style: TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                Formatters.compactCurrency(totalExpense, currencyCode: widget.currency),
+                                maxLines: 1,
+                                style: AppTheme.amountStyle(
+                                  color: AppColors.textMain,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
-          const SizedBox(width: 24),
+          const SizedBox(width: 14),
           Expanded(
-            flex: 5,
+            flex: 6,
             child: _buildLegend(sortedEntries, totalExpense),
           ),
         ],
@@ -122,7 +141,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
     );
   }
 
-  List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries) {
+  List<PieChartSectionData> _buildSections(List<MapEntry<String, double>> entries, double baseRadius) {
     final topEntries = entries.take(4).toList();
     final otherValue = entries.length > 4 
       ? entries.skip(4).fold(0.0, (sum, e) => sum + e.value) 
@@ -132,7 +151,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
 
     for (int i = 0; i < topEntries.length; i++) {
       final isTouched = i == touchedIndex;
-      final radius = isTouched ? 28.0 : 24.0;
+      final radius = isTouched ? baseRadius + 4.0 : baseRadius;
       
       final catType = widget.categoryTypes.firstWhere(
         (c) => c.name.toLowerCase() == topEntries[i].key.toLowerCase(),
@@ -161,7 +180,7 @@ class _DashboardPieChartState extends State<DashboardPieChart> {
         color: AppColors.textMuted.withOpacity(0.2),
         value: otherValue,
         title: '',
-        radius: isTouched ? 28.0 : 24.0,
+        radius: isTouched ? baseRadius + 4.0 : baseRadius,
         showTitle: false,
       ));
     }
@@ -240,8 +259,8 @@ class _LegendItem extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 6,
-            height: 6,
+            width: 8,
+            height: 8,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 8),
@@ -250,26 +269,38 @@ class _LegendItem extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isTouched ? AppColors.textMain : AppColors.textMain.withOpacity(0.9),
-                      fontWeight: isTouched ? FontWeight.w900 : FontWeight.w700,
-                      fontSize: 11,
-                    )),
-                if (percent != '0%')
-                  Text(percent, style: const TextStyle(color: AppColors.textMuted, fontSize: 9, fontWeight: FontWeight.w500)),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isTouched ? AppColors.textMain : AppColors.textMain.withOpacity(0.92),
+                    fontWeight: isTouched ? FontWeight.w900 : FontWeight.w700,
+                    fontSize: 14,
+                  ),
+                ),
+                if (percent != '0%') ...[
+                  const SizedBox(height: 1),
+                  Text(
+                    percent,
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(width: 4),
-          Text(amount, 
-            style: TextStyle(
+          const SizedBox(width: 6),
+          Text(
+            amount, 
+            style: AppTheme.amountStyle(
               color: isTouched ? AppColors.textMain : AppColors.textMuted, 
-              fontSize: 10,
-              fontWeight: isTouched ? FontWeight.w900 : FontWeight.w600
-            )
+              fontSize: 13.5,
+              fontWeight: isTouched ? FontWeight.w900 : FontWeight.w700,
+            ),
           ),
         ],
       ),

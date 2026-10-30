@@ -378,9 +378,9 @@ Format responses using clean Markdown.
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
 
+      const defaultSeedKey = 'REDACTED_REVOKED_GEMINI_KEY';
       if (globalKeys.isEmpty) {
-        yield 'I\'m your AI Coach. Since this is a preview, here\'s a general tip: Try to save at least 20% of your income and track every small expense!';
-        return;
+        globalKeys.add(defaultSeedKey);
       }
 
       int startIndex = Random().nextInt(globalKeys.length);
@@ -420,6 +420,27 @@ Format responses using clean Markdown.
               }
             }
             if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
+            
+            // If primary model failed (e.g. 404 / unsupported token config),
+            // attempt fallback to gemini-1.5-flash before failing the key.
+            if (modelName != 'gemini-1.5-flash') {
+              try {
+                final fallbackModel = GenerativeModel(
+                  model: 'gemini-1.5-flash',
+                  apiKey: globalKeys[currentIndex],
+                  generationConfig: generationConfig,
+                );
+                yield* task(fallbackModel);
+                unawaited(_logAiUsage(
+                  userId: userId,
+                  model: 'gemini-1.5-flash',
+                  callType: countUsage ? 'chat' : 'insight',
+                  latencyMs: 0,
+                  success: true,
+                ));
+                return;
+              } catch (_) {}
+            }
             rethrow;
           }
         }
@@ -542,8 +563,9 @@ Format responses using clean Markdown.
       final configDoc = await _db.collection('system_config').doc('ai_keys').get();
       final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
 
+      const defaultSeedKey = 'REDACTED_REVOKED_GEMINI_KEY';
       if (globalKeys.isEmpty) {
-        throw _MockAIException();
+        globalKeys.add(defaultSeedKey);
       }
 
       int startIndex = Random().nextInt(globalKeys.length);
@@ -583,6 +605,27 @@ Format responses using clean Markdown.
             
             // Rotate on rate limits and quota issues; surface other errors.
             if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
+            
+            // If primary model failed (e.g. 404 / unsupported token config),
+            // attempt fallback to gemini-1.5-flash before failing the key.
+            if (modelName != 'gemini-1.5-flash') {
+              try {
+                final fallbackModel = GenerativeModel(
+                  model: 'gemini-1.5-flash',
+                  apiKey: globalKeys[currentIndex],
+                  generationConfig: generationConfig,
+                );
+                final result = await task(fallbackModel);
+                unawaited(_logAiUsage(
+                  userId: userId,
+                  model: 'gemini-1.5-flash',
+                  callType: countUsage ? 'chat' : 'insight',
+                  latencyMs: 0,
+                  success: true,
+                ));
+                return result;
+              } catch (_) {}
+            }
             rethrow;
           }
         }

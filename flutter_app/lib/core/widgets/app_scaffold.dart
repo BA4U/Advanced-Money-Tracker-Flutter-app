@@ -509,6 +509,15 @@ class _TopBar extends ConsumerWidget {
           const _NotificationBell(),
           const SizedBox(width: 8),
           const _SmsDetectionBadge(),
+          const SizedBox(width: 8),
+          _TopBarAction(
+            icon: PhosphorIcons.gear(),
+            tooltip: context.l10n.settings,
+            onTap: () async {
+              if (!await canNavigateAwayFromCurrentScreen(ref)) return;
+              if (context.mounted) context.go('/settings');
+            },
+          ),
         ],
       ),
     );
@@ -954,11 +963,12 @@ class _SmsDetectionBadge extends ConsumerWidget {
 class _TopBarAction extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
-  const _TopBarAction({required this.icon, required this.onTap});
+  final String? tooltip;
+  const _TopBarAction({required this.icon, required this.onTap, this.tooltip});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    Widget button = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
@@ -971,6 +981,10 @@ class _TopBarAction extends StatelessWidget {
         child: Icon(icon, color: AppColors.textMuted, size: 22),
       ),
     );
+    if (tooltip != null) {
+      button = Tooltip(message: tooltip!, child: button);
+    }
+    return button;
   }
 }
 

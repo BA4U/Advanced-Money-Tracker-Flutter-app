@@ -1273,10 +1273,18 @@ class _CalendarReport extends StatelessWidget {
 
     final startingWeekday = firstDay.weekday % 7;
     final List<DateTime> calendarDays = [];
-    for (int i = startingWeekday - 1; i >= 0; i--) calendarDays.add(DateTime(prevMonthLastDay.year, prevMonthLastDay.month, prevMonthLastDay.day - i));
-    for (int i = 1; i <= lastDay.day; i++) calendarDays.add(DateTime(initialDate.year, initialDate.month, i));
-    final remaining = 42 - calendarDays.length;
-    for (int i = 1; i <= remaining; i++) calendarDays.add(DateTime(initialDate.year, initialDate.month + 1, i));
+    for (int i = startingWeekday - 1; i >= 0; i--) {
+      calendarDays.add(DateTime(prevMonthLastDay.year, prevMonthLastDay.month, prevMonthLastDay.day - i));
+    }
+    for (int i = 1; i <= lastDay.day; i++) {
+      calendarDays.add(DateTime(initialDate.year, initialDate.month, i));
+    }
+    // Optimize grid rows: use 35 cells (5 weeks) if the month fits, otherwise 42 cells (6 weeks)
+    final totalCells = calendarDays.length <= 35 ? 35 : 42;
+    final remaining = totalCells - calendarDays.length;
+    for (int i = 1; i <= remaining; i++) {
+      calendarDays.add(DateTime(initialDate.year, initialDate.month + 1, i));
+    }
 
     final today = DateTime.now();
 
@@ -1285,16 +1293,17 @@ class _CalendarReport extends StatelessWidget {
         _buildCalendarHeader(),
         _buildWeekdayHeader(isWeb),
         _buildCalendarSummary(),
+        const SizedBox(height: 6),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              childAspectRatio: isWeb ? 1.45 : 0.88,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
+              childAspectRatio: isWeb ? 1.45 : (totalCells == 35 ? 0.95 : 0.84),
+              mainAxisSpacing: 5,
+              crossAxisSpacing: 5,
             ),
-            itemCount: 42,
+            itemCount: totalCells,
             itemBuilder: (context, index) {
               final day = calendarDays[index];
               final isCurrentMonth = day.month == initialDate.month;
@@ -1304,65 +1313,72 @@ class _CalendarReport extends StatelessWidget {
               final hasActivity = dayTxns.isNotEmpty;
 
               double dInc = 0, dExp = 0;
-              for (final tx in dayTxns) { if (tx.type == 'income') dInc += tx.amount; else dExp += tx.amount; }
+              for (final tx in dayTxns) {
+                if (tx.type == 'income') {
+                  dInc += tx.amount;
+                } else {
+                  dExp += tx.amount;
+                }
+              }
 
               return InkWell(
                 onTap: dayTxns.isEmpty ? null : () => _showDayBreakdown(context, day, dayTxns),
                 borderRadius: BorderRadius.circular(10),
-                hoverColor: AppColors.primaryColor.withOpacity(0.05),
+                hoverColor: AppColors.primaryColor.withOpacity(0.08),
                 child: Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: isCurrentMonth
-                        ? (hasActivity ? AppColors.bgElevated.withOpacity(0.55) : AppColors.surface)
+                        ? (hasActivity ? AppColors.bgElevated.withOpacity(0.7) : AppColors.surface)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isToday
-                          ? AppColors.primaryColor.withOpacity(0.7)
-                          : AppColors.border.withOpacity(isCurrentMonth ? 0.15 : 0.06),
-                      width: isToday ? 1.5 : 1,
+                          ? AppColors.primaryColor
+                          : AppColors.border.withOpacity(isCurrentMonth ? 0.2 : 0.05),
+                      width: isToday ? 2.0 : 1.0,
                     ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        width: isWeb ? 22 : 16,
-                        height: isWeb ? 22 : 16,
+                        width: isWeb ? 26 : 22,
+                        height: isWeb ? 26 : 22,
                         alignment: Alignment.center,
                         decoration: isToday
                             ? const BoxDecoration(color: AppColors.primaryColor, shape: BoxShape.circle)
                             : null,
-                        child: Text('${day.day}',
-                            style: TextStyle(
-                              fontSize: isWeb ? 12 : 10,
-                              fontWeight: FontWeight.w700,
-                              color: isToday
-                                  ? Colors.white
-                                  : isCurrentMonth ? AppColors.textMain : AppColors.textMuted.withOpacity(0.4),
-                            )),
+                        child: Text(
+                          '${day.day}',
+                          style: TextStyle(
+                            fontSize: isWeb ? 13 : 12,
+                            fontWeight: FontWeight.w800,
+                            color: isToday
+                                ? Colors.white
+                                : (isCurrentMonth ? AppColors.textMain : AppColors.textMuted.withOpacity(0.35)),
+                          ),
+                        ),
                       ),
                       const Spacer(),
-
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (dInc > 0)
                             _MiniTag(
-                                label:
-                                    '+${Formatters.compactCurrency(dInc)}',
-                                color: AppColors.income,
-                                large: isWeb),
+                              label: '+${Formatters.compactCurrency(dInc)}',
+                              color: AppColors.income,
+                              large: isWeb,
+                            ),
                           if (dInc > 0 && dExp > 0)
                             const SizedBox(height: 2),
                           if (dExp > 0)
                             _MiniTag(
-                                label:
-                                    '-${Formatters.compactCurrency(dExp)}',
-                                color: AppColors.expense,
-                                large: isWeb),
+                              label: '-${Formatters.compactCurrency(dExp)}',
+                              color: AppColors.expense,
+                              large: isWeb,
+                            ),
                         ],
                       ),
                     ],
@@ -1382,9 +1398,20 @@ class _CalendarReport extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          IconButton(icon: Icon(PhosphorIcons.caretLeft(), size: 20, color: AppColors.textMuted), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month - 1))),
-          Builder(builder: (context) => Text(DateFormat('MMMM yyyy', Localizations.localeOf(context).toString()).format(initialDate), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.3))),
-          IconButton(icon: Icon(PhosphorIcons.caretRight(), size: 20, color: AppColors.textMuted), onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month + 1))),
+          IconButton(
+            icon: Icon(PhosphorIcons.caretLeft(PhosphorIconsStyle.bold), size: 22, color: AppColors.textMain),
+            onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month - 1)),
+          ),
+          Builder(
+            builder: (context) => Text(
+              DateFormat('MMMM yyyy', Localizations.localeOf(context).toString()).format(initialDate),
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: AppColors.textMain, letterSpacing: -0.3),
+            ),
+          ),
+          IconButton(
+            icon: Icon(PhosphorIcons.caretRight(PhosphorIconsStyle.bold), size: 22, color: AppColors.textMain),
+            onPressed: () => onDateChanged(DateTime(initialDate.year, initialDate.month + 1)),
+          ),
         ],
       ),
     );
@@ -1392,14 +1419,32 @@ class _CalendarReport extends StatelessWidget {
 
   Widget _buildWeekdayHeader(bool isWeb) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => Expanded(child: Center(child: Text(d.toUpperCase(), style: TextStyle(fontSize: isWeb ? 11 : 10, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: AppColors.textMuted))))).toList()),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+            .map(
+              (d) => Expanded(
+                child: Center(
+                  child: Text(
+                    d.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: isWeb ? 13 : 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      ),
     );
   }
 
   Widget _buildCalendarSummary() {
-    final now = DateTime.now();
-    final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}-';
+    // Correctly calculate for the month currently displayed on the calendar
+    final monthKey = '${initialDate.year}-${initialDate.month.toString().padLeft(2, '0')}-';
     double incThisMonth = 0, expThisMonth = 0;
     data.dailyData.forEach((key, val) {
       if (key.startsWith(monthKey)) expThisMonth += val;
@@ -1409,19 +1454,19 @@ class _CalendarReport extends StatelessWidget {
     });
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
           Expanded(
             child: _MiniSummary(label: 'Income', value: incThisMonth, color: AppColors.income),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
             child: _MiniSummary(label: 'Expense', value: expThisMonth, color: AppColors.expense),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
-            child: _MiniSummary(label: 'Savings', value: incThisMonth - expThisMonth, color: AppColors.success),
+            child: _MiniSummary(label: 'Net Savings', value: incThisMonth - expThisMonth, color: (incThisMonth - expThisMonth) >= 0 ? AppColors.success : AppColors.expense),
           ),
         ],
       ),
@@ -1459,14 +1504,20 @@ class _MiniTag extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: large ? 6 : 3, vertical: large ? 2 : 1),
+      padding: EdgeInsets.symmetric(horizontal: large ? 6 : 4, vertical: large ? 2.5 : 1.5),
       decoration: BoxDecoration(
         color: color.withOpacity(0.18),
-        borderRadius: BorderRadius.circular(large ? 6 : 3),
+        borderRadius: BorderRadius.circular(large ? 6 : 4),
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: large ? 11 : 10, color: color, fontWeight: FontWeight.w800),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: large ? 12 : 10.5,
+          color: color,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.2,
+        ),
         overflow: TextOverflow.ellipsis,
         maxLines: 1,
       ),
@@ -1483,22 +1534,50 @@ class _MiniSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border.withOpacity(0.1)),
+        border: Border.all(color: AppColors.border.withOpacity(0.15)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label.toUpperCase(), style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w900, color: AppColors.textMuted, letterSpacing: 0.5)),
+          Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textMuted,
+                    letterSpacing: 0.5,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(Formatters.compactCurrency(value), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
+            child: Text(
+              Formatters.compactCurrency(value),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
+                color: color,
+              ),
+            ),
           ),
         ],
       ),
