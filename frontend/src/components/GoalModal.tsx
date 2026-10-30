@@ -81,12 +81,17 @@ export function GoalModal({
         targetDate: toYYYYMMDD(initialGoal.targetDate),
       });
     } else {
+      const defaultDate = new Date();
+      defaultDate.setDate(defaultDate.getDate() + 30);
+      const yyyy = defaultDate.getFullYear();
+      const mm = String(defaultDate.getMonth() + 1).padStart(2, '0');
+      const dd = String(defaultDate.getDate()).padStart(2, '0');
       setForm({
         name: '',
         targetAmount: '',
         currentSaved: '0',
         category: 'general',
-        targetDate: '',
+        targetDate: `${yyyy}-${mm}-${dd}`,
       });
     }
 
@@ -228,7 +233,7 @@ export function GoalModal({
                   id="target-amount"
                   className="goal-input-inner"
                   inputMode="decimal"
-                  placeholder="0.00"
+                  placeholder="1000"
                   value={form.targetAmount}
                   onChange={setField('targetAmount')}
                   required

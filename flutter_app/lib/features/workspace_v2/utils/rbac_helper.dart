@@ -128,6 +128,10 @@ class RbacHelper {
   static bool canExportData(WorkspacePermissionsV2 p) => p.exportData;
   static bool canInviteMembers(WorkspacePermissionsV2 p) => p.inviteMembers;
   static bool canManageMembers(WorkspacePermissionsV2 p) => p.manageMembers;
+  static bool canResetWorkspace(WorkspacePermissionsV2 p, Workspace? ws, String? userId) {
+    if (ws != null && ws.ownerId == userId) return true;
+    return p.manageMembers;
+  }
 
   // ---------------------------------------------------------------------------
   // Composite helpers

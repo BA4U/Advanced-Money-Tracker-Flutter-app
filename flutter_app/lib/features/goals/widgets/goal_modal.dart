@@ -41,9 +41,16 @@ class _GoalModalState extends ConsumerState<GoalModal> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.goal?.name ?? '');
-    _targetAmountController = TextEditingController(text: widget.goal?.targetAmount.toString() ?? '');
-    _currentSavedController = TextEditingController(text: widget.goal?.currentSaved.toString() ?? '0');
-    _targetDate = DateTime.fromMillisecondsSinceEpoch(widget.goal?.targetDate ?? DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch);
+    _targetAmountController = TextEditingController(
+      text: widget.goal != null ? (widget.goal!.targetAmount % 1 == 0 ? widget.goal!.targetAmount.toInt().toString() : widget.goal!.targetAmount.toString()) : '',
+    );
+    _currentSavedController = TextEditingController(
+      text: widget.goal != null ? (widget.goal!.currentSaved % 1 == 0 ? widget.goal!.currentSaved.toInt().toString() : widget.goal!.currentSaved.toString()) : '0',
+    );
+    final now = DateTime.now();
+    _targetDate = widget.goal != null
+        ? DateTime.fromMillisecondsSinceEpoch(widget.goal!.targetDate)
+        : DateTime(now.year, now.month + 1, now.day);
     _category = widget.goal?.category ?? 'general';
   }
 
@@ -268,7 +275,7 @@ class _GoalModalState extends ConsumerState<GoalModal> {
                           maxLength: 12,
                           decoration: InputDecoration(
                             labelText: 'Target Amount',
-                            hintText: '0.00',
+                            hintText: '1000',
                             counterText: "",
                             isDense: true,
                             prefixIcon: ref.watch(userCurrencyProvider).when(

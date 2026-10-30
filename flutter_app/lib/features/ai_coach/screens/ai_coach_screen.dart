@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,7 +7,11 @@ import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/financial_snapshot_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/pdf_service.dart';
+import '../../../core/utils/formatters.dart';
 import '../../workspace/providers/workspace_provider.dart';
+import '../../workspace_v2/providers/permissions_provider.dart';
+import '../../workspace_v2/utils/rbac_helper.dart';
 import '../../premium/open_paywall.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -1056,6 +1061,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       return _buildTypingIndicator();
     }
 
+    Map<String, dynamic>? action;
+    String displayMarkdown = msg.text;
+    if (!isUser) {
+      action = _extractFreshStartAction(msg.text);
+      if (action != null) {
+        displayMarkdown = _cleanMessageText(msg.text);
+      }
+    }
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Column(
@@ -1081,14 +1095,20 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
               children: [
                 isUser
                     ? Text(msg.text, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500))
-                    : MarkdownBody(
-                        data: msg.text,
-                        styleSheet: MarkdownStyleSheet(
-                          p: const TextStyle(color: AppColors.textMain, fontSize: 15, height: 1.6),
-                          strong: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold),
-                          listBullet: const TextStyle(color: AppColors.primaryColor),
-                          h3: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 18),
-                        ),
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          MarkdownBody(
+                            data: displayMarkdown,
+                            styleSheet: MarkdownStyleSheet(
+                              p: const TextStyle(color: AppColors.textMain, fontSize: 15, height: 1.6),
+                              strong: const TextStyle(color: AppColors.primaryColor, fontWeight: FontWeight.bold),
+                              listBullet: const TextStyle(color: AppColors.primaryColor),
+                              h3: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 18),
+                            ),
+                          ),
+                          if (action != null) _buildFreshStartActionCard(msg, action),
+                        ],
                       ),
                 const SizedBox(height: 6),
                 Row(
@@ -1253,6 +1273,279 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       ),
     );
   }
+
+  // --- FRESH START ACTION HANDLERS ---
+
+  Map<String, dynamic>? _extractFreshStartAction(String text) {
+    if (text.isEmpty) return null;
+    final reg = RegExp(r'```(?:action:fresh_start|json)\s*(\{[\s\S]*?\})\s*```');
+    final match = reg.firstMatch(text);
+    if (match != null) {
+      try {
+        final jsonStr = match.group(1);
+        if (jsonStr != null) {
+          final map = jsonDecode(jsonStr);
+          if (map is Map<String, dynamic>) return map;
+        }
+      } catch (_) {}
+    }
+    // Also check for informal patterns if the model mentioned fresh start
+    final lower = text.toLowerCase();
+    if ((lower.contains('fresh start') || lower.contains('reset') || lower.contains('clear')) &&
+        (lower.contains('action card') || lower.contains('confirm') || lower.contains('delete'))) {
+      if (lower.contains('month')) {
+        return {'timeframe': 'last_month', 'targetBalance': 0};
+      } else if (lower.contains('13') || lower.contains('14')) {
+        return {'timeframe': 'past_14_days', 'days': 13, 'targetBalance': 0};
+      } else if (lower.contains('30')) {
+        return {'timeframe': 'past_30_days', 'days': 30, 'targetBalance': 0};
+      }
+    }
+    return null;
+  }
+
+  String _cleanMessageText(String text) {
+    final reg = RegExp(r'```(?:action:fresh_start|json)\s*\{[\s\S]*?\}\s*```');
+    return text.replaceAll(reg, '').trim();
+  }
+
+  Widget _buildFreshStartActionCard(_ChatMessage msg, Map<String, dynamic> action) {
+    final days = (action['days'] as num?)?.toInt();
+    final timeframeStr = action['timeframe'] == 'last_month'
+        ? 'Last Month'
+        : (days != null && days > 0
+            ? 'Past $days Days'
+            : (action['timeframe'] == 'past_14_days' ? 'Past 14 Days' : 'Selected Timeframe'));
+    final targetBal = action['targetBalance'] != null ? (action['targetBalance'] as num).toDouble() : null;
+
+    final user = ref.watch(currentUserProvider);
+    final perms = ref.watch(workspacePermissionsProvider);
+    final wsAsync = ref.watch(workspaceProvider);
+    final canReset = RbacHelper.canResetWorkspace(perms, wsAsync.workspace, user?.uid);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.bgDeep,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primaryColor.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryColor.withOpacity(0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(PhosphorIcons.sparkle(), color: AppColors.primaryColor, size: 16),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Action Proposal: Fresh Start',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textMain,
+                  ),
+                ),
+              ),
+              if (msg.executedAction)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle, color: Colors.green, size: 14),
+                      SizedBox(width: 4),
+                      Text('Completed', style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '• Timeframe: $timeframeStr\n' +
+                (targetBal != null ? '• Reset Total Balance to: ${Formatters.number(targetBal)}\n' : '') +
+                '• Protection: Loans & Savings Goals will NOT be deleted.',
+            style: const TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.4),
+          ),
+          const SizedBox(height: 10),
+          if (!msg.executedAction)
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _downloadBackupForAction(action),
+                    icon: Icon(PhosphorIcons.downloadSimple(), size: 14),
+                    label: const Text('Backup CSV', style: TextStyle(fontSize: 11)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primaryColor,
+                      side: BorderSide(color: AppColors.primaryColor.withOpacity(0.4)),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: canReset ? () => _executeActionProposal(msg, action) : null,
+                    icon: Icon(canReset ? PhosphorIcons.lightning() : PhosphorIcons.lock(), size: 14),
+                    label: Text(canReset ? 'Confirm & Execute' : 'Admin Only', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: AppColors.surface,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      elevation: 0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _executeActionProposal(_ChatMessage msg, Map<String, dynamic> action) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
+    final timeframe = action['timeframe'] as String?;
+    final days = (action['days'] as num?)?.toInt();
+    final targetBalance = (action['targetBalance'] as num?)?.toDouble();
+
+    DateTime? start;
+    DateTime? end;
+    final now = DateTime.now();
+
+    if (timeframe == 'last_month') {
+      final firstOfThisMonth = DateTime(now.year, now.month, 1);
+      end = firstOfThisMonth.subtract(const Duration(milliseconds: 1));
+      start = DateTime(end.year, end.month, 1);
+    } else if (days != null && days > 0) {
+      start = now.subtract(Duration(days: days));
+      end = now;
+    } else if (timeframe == 'past_14_days') {
+      start = now.subtract(const Duration(days: 14));
+      end = now;
+    } else if (timeframe == 'past_30_days') {
+      start = now.subtract(const Duration(days: 30));
+      end = now;
+    }
+
+    try {
+      final txs = await ref.read(firestoreServiceProvider).getEligibleFreshStartTransactions(
+            workspaceId,
+            startDate: start,
+            endDate: end,
+          );
+
+      await ref.read(firestoreServiceProvider).executeFreshStart(
+            workspaceId: workspaceId,
+            userId: user.uid,
+            userName: user.displayName ?? user.email?.split('@').first ?? 'User',
+            transactionsToDelete: txs,
+            targetBalance: targetBalance,
+            deleteReceiptImages: true,
+          );
+
+      if (mounted) {
+        setState(() {
+          msg.executedAction = true;
+          _messages.insert(
+            0,
+            _ChatMessage(
+              role: 'assistant',
+              text: '✅ **Fresh start complete!**\n\nI have safely removed ${txs.length} transactions from the requested timeframe' +
+                  (targetBalance != null ? ' and set your balance to **${Formatters.number(targetBalance)}**.' : '.') +
+                  '\n\nYour loans, debts, and savings goals remain completely intact.',
+              timestamp: DateTime.now(),
+            ),
+          );
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Action failed: $e'), backgroundColor: AppColors.danger),
+        );
+      }
+    }
+  }
+
+  Future<void> _downloadBackupForAction(Map<String, dynamic> action) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+
+    final timeframe = action['timeframe'] as String?;
+    final days = (action['days'] as num?)?.toInt();
+
+    DateTime? start;
+    DateTime? end;
+    final now = DateTime.now();
+
+    if (timeframe == 'last_month') {
+      final firstOfThisMonth = DateTime(now.year, now.month, 1);
+      end = firstOfThisMonth.subtract(const Duration(milliseconds: 1));
+      start = DateTime(end.year, end.month, 1);
+    } else if (days != null && days > 0) {
+      start = now.subtract(Duration(days: days));
+      end = now;
+    } else if (timeframe == 'past_14_days') {
+      start = now.subtract(const Duration(days: 14));
+      end = now;
+    } else if (timeframe == 'past_30_days') {
+      start = now.subtract(const Duration(days: 30));
+      end = now;
+    }
+
+    try {
+      final txs = await ref.read(firestoreServiceProvider).getEligibleFreshStartTransactions(
+            workspaceId,
+            startDate: start,
+            endDate: end,
+          );
+      if (txs.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No transactions found in this timeframe.')),
+          );
+        }
+        return;
+      }
+      await ref.read(exportServiceProvider).exportToCsv(txs);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Backup exported (${txs.length} transactions)'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Backup failed: $e'), backgroundColor: AppColors.danger),
+        );
+      }
+    }
+  }
 }
 
 class _CircleActionButton extends StatelessWidget {
@@ -1321,5 +1614,14 @@ class _ChatMessage {
   final String? id;
   final bool? feedback;
   final DateTime? timestamp;
-  _ChatMessage({required this.role, required this.text, this.id, this.feedback, this.timestamp});
+  bool executedAction;
+
+  _ChatMessage({
+    required this.role,
+    required this.text,
+    this.id,
+    this.feedback,
+    this.timestamp,
+    this.executedAction = false,
+  });
 }

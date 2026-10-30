@@ -44,6 +44,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter_tts/flutter_tts.dart' hide ErrorHandler;
+import '../widgets/fresh_start_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -793,6 +794,40 @@ class _ProfileTab extends ConsumerWidget {
                               fontWeight: FontWeight.w600,
                               fontSize: 14)),
                       subtitle: const Text('Suggestions or issues? Let us know',
+                          style: TextStyle(
+                              color: AppColors.textMuted, fontSize: 11)),
+                      trailing: Icon(PhosphorIcons.caretRight(),
+                          size: 16, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text('DATA & WORKSPACE RESET',
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.textMuted,
+                      letterSpacing: 1.5)),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border.withOpacity(0.1)),
+                ),
+                child: Column(
+                  children: [
+                    ListTile(
+                      onTap: () => FreshStartDialog.show(context),
+                      leading: Icon(PhosphorIcons.arrowsCounterClockwise(),
+                          color: AppColors.primaryColor),
+                      title: const Text('Fresh Start & Reset Balance',
+                          style: TextStyle(
+                              color: AppColors.textMain,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14)),
+                      subtitle: const Text('Clear past transactions & reset your total balance',
                           style: TextStyle(
                               color: AppColors.textMuted, fontSize: 11)),
                       trailing: Icon(PhosphorIcons.caretRight(),
