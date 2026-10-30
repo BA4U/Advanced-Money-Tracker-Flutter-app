@@ -294,6 +294,11 @@ class _Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final location = GoRouterState.of(context).uri.toString();
     final navItems = ref.watch(filteredNavItemsProvider);
+    // On mobile drawer, Settings is already accessible via the bottom navigation bar.
+    // We only show it in the full desktop/web sidebar.
+    final displayedNavItems = isDrawer
+        ? navItems.where((item) => item.route != '/settings').toList()
+        : navItems;
     final user = ref.watch(currentUserProvider);
 
     return Container(
@@ -329,7 +334,7 @@ class _Sidebar extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
-                ...navItems.map((item) {
+                ...displayedNavItems.map((item) {
                   final route = item.route;
                   final isActive = location == route ||
                       (route != '/' && location.startsWith(route));
@@ -509,15 +514,17 @@ class _TopBar extends ConsumerWidget {
           const _NotificationBell(),
           const SizedBox(width: 8),
           const _SmsDetectionBadge(),
-          const SizedBox(width: 8),
-          _TopBarAction(
-            icon: PhosphorIcons.gear(),
-            tooltip: context.l10n.settings,
-            onTap: () async {
-              if (!await canNavigateAwayFromCurrentScreen(ref)) return;
-              if (context.mounted) context.go('/settings');
-            },
-          ),
+          if (!isMobile) ...[
+            const SizedBox(width: 8),
+            _TopBarAction(
+              icon: PhosphorIcons.gear(),
+              tooltip: context.l10n.settings,
+              onTap: () async {
+                if (!await canNavigateAwayFromCurrentScreen(ref)) return;
+                if (context.mounted) context.go('/settings');
+              },
+            ),
+          ],
         ],
       ),
     );
