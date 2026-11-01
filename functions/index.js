@@ -2,8 +2,19 @@ const { onCall, HttpsError, onRequest } = require("firebase-functions/v2/https")
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
-const { GoogleGenerativeAI } = require("@google/generative-ai");
-const admin = require('firebase-admin');
+const { setGlobalOptions } = require("firebase-functions/v2");
+
+// Global options: cap maxInstances at 5, minInstances at 0 (stay in free tier, prevent cost spikes)
+setGlobalOptions({ maxInstances: 5 });
+
+const { GoogleGenAI } = require("@google/genai");
+// firebase-admin v14 removed the legacy dot-namespace on the default export
+// (the old admin.firestore() / admin.messaging() / admin.firestore.FieldValue
+// forms are simply undefined now). These modular entry points are the only
+// way in, so importing them directly is required, not a style choice.
+const { initializeApp } = require('firebase-admin/app');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getMessaging } = require('firebase-admin/messaging');
 const crypto = require('crypto');
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advancedmoneytracker.advanced_money_tracker';
@@ -24,9 +35,8 @@ const revenueCatSecret = defineSecret("REVENUECAT_SECRET");
 // (Copy from RevenueCat dashboard → Integrations → Webhooks → HMAC signing)
 const revenueCatSigningSecret = defineSecret("REVENUECAT_SIGNING_SECRET");
 
-admin.initializeApp();
-const db = admin.firestore();
-const FieldValue = admin.firestore.FieldValue;
+initializeApp();
+const db = getFirestore();
 
 /**
  * syncRevenueCatEntitlement — Called by Flutter after a RevenueCat purchase.
@@ -569,6 +579,32 @@ exports.ensureAppVersionConfig = onCall({ region: "us-central1" }, async (reques
 });
 
 /**
+ * Adapter over the unified @google/genai SDK.
+ *
+ * The old @google/generative-ai package this used to call is deprecated —
+ * Google stopped supporting it on 2025-11-30 — so the SDK had to change. The
+ * call sites did not: every AI function here is written against
+ * `model.generateContent(prompt)` returning `{ response: { text() } }`, and
+ * the model names in use (gemini-1.5-flash for the JSON/parser paths) are
+ * deliberate and have broken silently before when changed. This shim keeps
+ * that exact surface so the swap is a dependency change, not a behaviour one.
+ */
+function geminiModel(apiKey, modelName) {
+  const ai = new GoogleGenAI({ apiKey });
+  return {
+    async generateContent(contents) {
+      const result = await ai.models.generateContent({
+        model: modelName,
+        contents,
+      });
+      // `result.text` is a getter in the new SDK; the old one exposed
+      // `result.response.text()`. Callers use the latter.
+      return { response: { text: () => result.text } };
+    },
+  };
+}
+
+/**
  * Intelligent Key Rotation + Auto-Initialization
  */
 async function callGeminiWithRotation(executeTask) {
@@ -582,7 +618,7 @@ async function callGeminiWithRotation(executeTask) {
     const seedKey = 'AIzaSyCJ1cnlysYEkISXYdphsKMX4ekYbrR23tc';
     await configRef.set({
       keys: [seedKey],
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
       initializedBy: 'system-auto-setup'
     });
     keys = [seedKey];
@@ -596,9 +632,7 @@ async function callGeminiWithRotation(executeTask) {
     const apiKey = keys[currentIndex];
 
     try {
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-      return await executeTask(model);
+      return await executeTask(geminiModel(apiKey, "gemini-1.5-flash"));
     } catch (error) {
       lastError = error;
       if (error.message?.includes('429') || error.message?.includes('503')) {
@@ -682,7 +716,7 @@ async function sendFCMNotification(userId, notification) {
   };
 
   try {
-    const response = await admin.messaging().sendEachForMulticast(message);
+    const response = await getMessaging().sendEachForMulticast(message);
     console.log(`[FCM] Successfully sent ${response.successCount} messages; ${response.failureCount} errors.`);
 
     // Prune tokens FCM reports as dead — without this, every send() call
@@ -729,7 +763,7 @@ async function sendToAllUsers(title, body, data) {
     fcmReached++;
 
     try {
-      const response = await admin.messaging().sendEachForMulticast({
+      const response = await getMessaging().sendEachForMulticast({
         notification: { title, body },
         data: data || {},
         tokens,
@@ -753,7 +787,7 @@ async function sendToAllUsers(title, body, data) {
 
       if (invalidTokens.length > 0) {
         await userDoc.ref.update({
-          fcmTokens: admin.firestore.FieldValue.arrayRemove(...invalidTokens)
+          fcmTokens: FieldValue.arrayRemove(...invalidTokens)
         });
         console.log(`[Broadcast] Cleaned ${invalidTokens.length} stale FCM tokens for user ${userId}`);
       }
@@ -850,7 +884,7 @@ exports.subscribeToTopic = onCall({ region: "us-central1" }, async (request) => 
   }
 
   try {
-    const response = await admin.messaging().subscribeToTopic(tokens, topic);
+    const response = await getMessaging().subscribeToTopic(tokens, topic);
     console.log(`[Topic] Subscribed ${response.successCount} tokens to "${topic}"; ${response.failureCount} failed.`);
     return { success: true, successCount: response.successCount, failureCount: response.failureCount };
   } catch (err) {
@@ -871,7 +905,7 @@ exports.unsubscribeFromTopic = onCall({ region: "us-central1" }, async (request)
   }
 
   try {
-    const response = await admin.messaging().unsubscribeFromTopic(tokens, topic);
+    const response = await getMessaging().unsubscribeFromTopic(tokens, topic);
     console.log(`[Topic] Unsubscribed ${response.successCount} tokens from "${topic}"; ${response.failureCount} failed.`);
     return { success: true, successCount: response.successCount, failureCount: response.failureCount };
   } catch (err) {
@@ -899,7 +933,7 @@ exports.sendToTopic = onCall({ region: "us-central1" }, async (request) => {
   };
 
   try {
-    const response = await admin.messaging().send(message);
+    const response = await getMessaging().send(message);
     console.log(`[Topic] Sent to topic "${topic}": ${response}`);
     return { success: true, messageId: response };
   } catch (err) {
@@ -1282,7 +1316,7 @@ exports.revenuecatWebhook = onRequest(
             billingCycle,
             aiDailyLimit,
             smartAdvisor: true,
-            lastUpgradeAt: admin.firestore.FieldValue.serverTimestamp(),
+            lastUpgradeAt: FieldValue.serverTimestamp(),
             paymentStatus: "active",
             planExpiresAt: expiresAtMs || null,
           }, { merge: true });

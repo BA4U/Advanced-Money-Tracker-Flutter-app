@@ -1361,25 +1361,43 @@ class _CalendarReport extends StatelessWidget {
                         ),
                       ),
                       const Spacer(),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (dInc > 0)
-                            _MiniTag(
-                              label: '+${Formatters.compactCurrency(dInc)}',
-                              color: AppColors.income,
-                              large: isWeb,
+                      // The grid pins every cell to a fixed aspect ratio, so a
+                      // cell has a hard height budget. A day with BOTH an
+                      // income and an expense tag stacks two of them under the
+                      // day number, and on a narrow phone that is already a
+                      // few pixels more than the budget — more again at a
+                      // large system font scale. Unconstrained, that is a
+                      // RenderFlex overflow on a screen people use every day.
+                      // Scaling down keeps both tags readable and visible
+                      // instead of clipping them.
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 200),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (dInc > 0)
+                                  _MiniTag(
+                                    label: '+${Formatters.compactCurrency(dInc)}',
+                                    color: AppColors.income,
+                                    large: isWeb,
+                                  ),
+                                if (dInc > 0 && dExp > 0)
+                                  const SizedBox(height: 2),
+                                if (dExp > 0)
+                                  _MiniTag(
+                                    label: '-${Formatters.compactCurrency(dExp)}',
+                                    color: AppColors.expense,
+                                    large: isWeb,
+                                  ),
+                              ],
                             ),
-                          if (dInc > 0 && dExp > 0)
-                            const SizedBox(height: 2),
-                          if (dExp > 0)
-                            _MiniTag(
-                              label: '-${Formatters.compactCurrency(dExp)}',
-                              color: AppColors.expense,
-                              large: isWeb,
-                            ),
-                        ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
