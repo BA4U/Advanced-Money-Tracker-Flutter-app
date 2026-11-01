@@ -133,28 +133,35 @@ class AuthService {
 
   Future<void> signOut() async {
     // Must run before _auth.signOut() — currentUser (and the FCM token
-    // registered under their uid) needs to still be known. Without this,
-    // a signed-out device's token stayed in fcmTokens indefinitely, only
-    // ever pruned reactively if a future send happened to fail against it.
-    // Each cleanup step is isolated so a failure/hang in one (e.g. RevenueCat
-    // or Google Sign-In) can't prevent _auth.signOut() from actually running.
-    await _removeFcmToken();
+    // registered under their uid) needs to still be known.
+    // Each cleanup step is strictly isolated in its own try/catch block so a
+    // failure/hang in any peripheral service (FCM, RevenueCat, Google Sign-In)
+    // can NEVER prevent _auth.signOut() from executing.
     try {
-      await Purchases.logOut();
+      await _removeFcmToken().timeout(const Duration(seconds: 3));
+    } catch (e) {
+      debugPrint('[FCM] Token removal on sign-out failed: $e');
+    }
+    try {
+      await Purchases.logOut().timeout(const Duration(seconds: 3));
     } catch (e) {
       debugPrint('[RevenueCat] logOut on sign-out failed: $e');
     }
     if (!kIsWeb) {
       try {
-        await _googleSignIn.signOut();
+        await _googleSignIn.signOut().timeout(const Duration(seconds: 3));
       } catch (e) {
         debugPrint('[GoogleSignIn] signOut failed: $e');
       }
     }
-    await _auth.signOut();
+    try {
+      await _auth.signOut();
+    } catch (e) {
+      debugPrint('[FirebaseAuth] signOut failed: $e');
+      rethrow;
+    }
     // So the next visitor to this device (or this same user next time) sees
-    // the Welcome screen again instead of skipping straight to Login forever
-    // — this flag previously was only ever set to true, never cleared.
+    // the Welcome screen again instead of skipping straight to Login forever.
     try {
       await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
     } catch (e) {
@@ -174,9 +181,12 @@ class AuthService {
         onTimeout: () => null,
       );
       if (token == null) return;
+      // A Firestore write only completes once the server acknowledges it, so
+      // offline (or a slow backend) it never completes — cap it so sign-out
+      // can't be held hostage by a token cleanup.
       await FirestoreService().userDoc(uid).set({
         'fcmTokens': FieldValue.arrayRemove([token]),
-      }, SetOptions(merge: true));
+      }, SetOptions(merge: true)).timeout(const Duration(seconds: 4));
     } catch (e) {
       debugPrint('[FCM] Token removal on sign-out failed: $e');
     }

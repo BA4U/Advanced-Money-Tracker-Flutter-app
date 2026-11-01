@@ -486,16 +486,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   smartAdvisor: _smartAdvisor,
                   apiKeyController: _apiKeyController,
                   onCurrencyChanged: (v) {
-                    setState(() => _currency = v!);
+                    if (v == null) return;
+                    setState(() => _currency = v);
                     _savePreferenceField({'currency': v});
                   },
                   onLanguageChanged: (v) {
-                    setState(() => _language = v!);
+                    if (v == null) return;
+                    setState(() => _language = v);
                     _savePreferenceField({'language': v});
-                    ref.read(localeProvider.notifier).setLocale(v!);
+                    ref.read(localeProvider.notifier).setLocale(v);
                   },
                   onMonthlyCycleStartChanged: (v) {
-                    setState(() => _monthlyCycleStart = v!);
+                    if (v == null) return;
+                    setState(() => _monthlyCycleStart = v);
                     _savePreferenceField({'monthlyCycleStart': v});
                   },
                   onShowProjectionsChanged: (v) {
@@ -2017,7 +2020,8 @@ class _SmsWorkspacePickerDialogState extends State<_SmsWorkspacePickerDialog> {
                   onChanged: (checked) {
                     setState(() {
                       if (checked == true) {
-                        _selected.add(ws.id!);
+                        final id = ws.id;
+                        if (id != null) _selected.add(id);
                       } else {
                         _selected.remove(ws.id);
                       }

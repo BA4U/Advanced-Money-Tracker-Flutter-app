@@ -2,6 +2,7 @@ const { onCall, HttpsError, onRequest } = require("firebase-functions/v2/https")
 const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
+const { setGlobalOptions } = require("firebase-functions/v2");
 const { GoogleGenAI } = require("@google/genai");
 // firebase-admin v14 removed the legacy dot-namespace on the default export
 // (the old admin.firestore() / admin.messaging() / admin.firestore.FieldValue
@@ -29,6 +30,11 @@ const revenueCatSecret = defineSecret("REVENUECAT_SECRET");
 //   firebase functions:secrets:set REVENUECAT_SIGNING_SECRET
 // (Copy from RevenueCat dashboard → Integrations → Webhooks → HMAC signing)
 const revenueCatSigningSecret = defineSecret("REVENUECAT_SIGNING_SECRET");
+
+// Cost guard: cap how many instances any function can scale to, so a traffic
+// spike or abuse cannot run up the bill. Zero minInstances (the default) means
+// nothing is billed while idle.
+setGlobalOptions({ maxInstances: 5 });
 
 initializeApp();
 const db = getFirestore();

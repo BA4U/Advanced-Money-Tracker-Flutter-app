@@ -4,7 +4,12 @@
       "mcp__Desktop_Commander__read_file",
       "Bash(npx tsc --noEmit)",
       "Bash(npm run build)",
-      "Bash(npx firebase deploy --only hosting)"
+      "Bash(npx firebase deploy --only hosting)",
+      "Bash(firebase projects:list*)",
+      "Bash(firebase functions:secrets:prune*)",
+      "Bash(firebase functions:artifacts:setpolicy*)",
+      "Bash(firebase deploy --only functions*)",
+      "Bash(firebase deploy --only firestore:rules*)"
     ]
   }
 }

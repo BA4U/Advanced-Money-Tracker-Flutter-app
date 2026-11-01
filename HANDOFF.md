@@ -5,7 +5,14 @@ the "do not touch without asking" areas). Update this file whenever you ship a
 release or finish a significant piece of work — it is the only place that says
 what is live, what is next, and what is deliberately unfinished.
 
-> **Last updated:** 2026-09-22 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
+> **Last updated:** 2026-10-07 · by Assistant · app version **3.2.7+16**
+
+---
+
+## 0. Firebase Plan Architecture & Spark Fallback Reference
+Detailed breakdown of Spark (Free) vs Blaze Plan compatibility, Cloud Function dependencies, and resilience architecture is documented in **[`FIREBASE-PLAN-COMPATIBILITY-LOG.md`](file:///E:/Advanced%20Money%20Tracker%20app%20Android%20and%20IOS/FIREBASE-PLAN-COMPATIBILITY-LOG.md)**.
+- **Spark Plan Compatible (100% Client-Side):** Transactions, Categories, Budgets, Goals, Loans, Recurring Bills, Reports, Local Notifications, PDF Export, Sign-Up/Sign-In, and Logout.
+- **Blaze Plan Required:** Resend Email Invites, RevenueCat Purchase Sync, Server-Verified AI Quotas, and FCM Activity Log Push Notifications.
 
 ---
 
@@ -331,3 +338,28 @@ Full feature reference with every keyword list and worked examples:
   Renaming them silently breaks the Remove action.
 - Analyzer warnings in `lib` (~485, mostly `withOpacity` deprecations and unused
   imports) are pre-existing debt, not a regression. Errors must stay at zero.
+
+## 8. Keeping the Firebase bill at (near) zero
+
+The project is on the Blaze plan to run Cloud Functions, but is meant to stay
+inside the free tiers. In Oct 2026 a ~Rs 5.7 charge appeared from Secret
+Manager ("Secret version replica storage"): the free tier is 6 active secret
+versions per month, and old versions stay active until destroyed.
+
+Rules to keep it free:
+- **Secrets**: only 3 exist (`RESEND_API_KEY`, `REVENUECAT_SECRET`,
+  `REVENUECAT_SIGNING_SECRET`). Keep one active version each. After any
+  deploy that changes a secret, run
+  `firebase functions:secrets:prune --project advanced-money-tracker`.
+- **Container images**: each functions deploy stores an image in Artifact
+  Registry (free up to 0.5 GB). Set a cleanup policy once with
+  `firebase functions:artifacts:setpolicy --project advanced-money-tracker`
+  (keep ~1 day of images).
+- **Scaling cap**: `setGlobalOptions({ maxInstances: 5 })` at the top of
+  `functions/index.js`. Never set `minInstances` above 0 (it bills while idle).
+- **Budget alert**: keep a Rs 10-50 budget in Cloud Billing so any charge
+  emails the owner. Alerts warn only; Google has no hard spending cap.
+- **Gemini**: keep the API key on the free tier; paid keys bill per call.
+- **Deploy sparingly**: every deploy creates new secret versions and images.
+- **Plan**: if billing is ever closed, the project drops to Spark and ALL
+  Cloud Functions stop (payments sync, invites, AI, push, plan expiry).
