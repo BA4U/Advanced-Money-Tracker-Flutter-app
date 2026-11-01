@@ -1,6 +1,0 @@
-# The encrypted blobs are binary. Never let git touch their bytes.
-*.enc binary
-
-# Shell scripts must keep LF endings or they will not run on macOS / Linux.
-*.sh text eol=lf
-*.ps1 text eol=crlf
