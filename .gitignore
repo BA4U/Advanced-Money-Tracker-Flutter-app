@@ -65,3 +65,9 @@ google-services.json
 GoogleService-Info.plist
 functions/.env
 *-firebase-adminsdk-*.json
+
+# Release signing material is intentionally committed so any device with repo
+# access can build a signed release AAB without extra setup.
+# This repository must stay PRIVATE. See flutter_app/android/SIGNING.md
+!flutter_app/android/app/upload-keystore.jks
+!flutter_app/android/key.properties
