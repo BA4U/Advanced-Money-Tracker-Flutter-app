@@ -133,7 +133,7 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
             onTap: _tip!.actionRoute != null 
-                ? () => context.push(_tip!.actionRoute!)
+                ? () => context.push(_tip!.actionRoute!, extra: _tip!.actionExtra)
                 : () => context.push('/ai-coach'),
             borderRadius: BorderRadius.circular(16),
             hoverColor: color.withOpacity(0.04),

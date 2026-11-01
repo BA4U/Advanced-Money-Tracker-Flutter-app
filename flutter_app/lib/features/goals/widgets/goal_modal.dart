@@ -112,9 +112,12 @@ class _GoalModalState extends ConsumerState<GoalModal> {
         final saveFuture = firestore.goals.add(goal.toMap());
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await saveFuture;
+          try {
+            await saveFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Goal save: server ack pending, local write committed.');
+          }
         }
         
         // Schedule Notification (non-blocking)
@@ -124,8 +127,8 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           monthlyTarget: goal.monthlyRequired,
         );
 
-        // Log activity
-        await firestore.recordLog(
+        // Log activity non-blocking
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -133,14 +136,17 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           entityType: 'goal',
           entityName: goal.name,
           details: {'targetAmount': goal.targetAmount, 'currentSaved': goal.currentSaved},
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       } else {
         final updateFuture = firestore.goals.doc(goal.id).update(goal.toMap());
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await updateFuture;
+          try {
+            await updateFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Goal update: server ack pending, local write committed.');
+          }
         }
         
         // Re-schedule Notification
@@ -150,8 +156,8 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           monthlyTarget: goal.monthlyRequired,
         );
 
-        // Log activity
-        await firestore.recordLog(
+        // Log activity non-blocking
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -159,10 +165,21 @@ class _GoalModalState extends ConsumerState<GoalModal> {
           entityType: 'goal',
           entityName: goal.name,
           details: {'targetAmount': goal.targetAmount, 'currentSaved': goal.currentSaved},
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       }
 
-      if (mounted && !isOffline) Navigator.pop(context);
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isOffline
+                ? 'Goal saved locally. Will sync when online.'
+                : (widget.goal == null ? '🎉 Goal created!' : '✅ Goal updated!')),
+            backgroundColor: isOffline ? AppColors.warning : AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -91,9 +91,12 @@ class _LoanModalState extends ConsumerState<LoanModal> {
         final saveFuture = firestore.loans.add(loan.toMap());
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await saveFuture;
+          try {
+            await saveFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Loan save: server ack pending, local write committed.');
+          }
         }
         
         // Schedule Notification (non-blocking)
@@ -104,7 +107,8 @@ class _LoanModalState extends ConsumerState<LoanModal> {
           dayOfMonth: loan.nextPaymentDay,
         );
 
-        await firestore.recordLog(
+        // Log activity non-blocking
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -112,14 +116,17 @@ class _LoanModalState extends ConsumerState<LoanModal> {
           entityType: 'loan',
           entityName: loan.name,
           details: {'totalAmount': loan.totalAmount, 'emiAmount': loan.emiAmount},
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       } else {
         final updateFuture = firestore.loans.doc(loan.id).update(loan.toMap());
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await updateFuture;
+          try {
+            await updateFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Loan update: server ack pending, local write committed.');
+          }
         }
         
         // Re-schedule Notification
@@ -130,7 +137,8 @@ class _LoanModalState extends ConsumerState<LoanModal> {
           dayOfMonth: loan.nextPaymentDay,
         );
 
-        await firestore.recordLog(
+        // Log activity non-blocking
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -138,10 +146,21 @@ class _LoanModalState extends ConsumerState<LoanModal> {
           entityType: 'loan',
           entityName: loan.name,
           details: {'remainingAmount': loan.remainingAmount},
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       }
       
-      if (mounted && !isOffline) Navigator.pop(context);
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isOffline
+                ? 'Loan details saved locally. Will sync when online.'
+                : (widget.loan == null ? '🎉 Loan created!' : '✅ Loan updated!')),
+            backgroundColor: isOffline ? AppColors.warning : AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

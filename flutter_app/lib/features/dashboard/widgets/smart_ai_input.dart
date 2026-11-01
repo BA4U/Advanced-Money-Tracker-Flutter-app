@@ -329,7 +329,11 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       if (isOffline) {
         unawaited(ref.read(offlineSyncServiceProvider).markPending());
       } else {
-        await saveFuture;
+        try {
+          await saveFuture.timeout(const Duration(milliseconds: 1000));
+        } on TimeoutException {
+          debugPrint('SmartInput save: server ack pending, local write committed.');
+        }
       }
 
       ref.read(firestoreServiceProvider).recordLog(

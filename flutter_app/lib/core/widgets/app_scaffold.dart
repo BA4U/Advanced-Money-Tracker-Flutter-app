@@ -22,6 +22,7 @@ import '../../features/premium/widgets/glowing_premium_button.dart';
 import '../../features/workspace/providers/workspace_provider.dart';
 import '../../features/workspace/providers/member_profile_provider.dart';
 import '../../features/sms_detection/providers/sms_detection_providers.dart';
+import '../providers/tutorial_keys_provider.dart';
 import '../utils/l10n_ext.dart';
 
 /// Lets the currently-visible shell screen register a guard that runs
@@ -153,7 +154,11 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
         ),
       ),
       bottomNavigationBar: isMobile
-          ? _BottomNav(location: location, addButtonKey: _addButtonKey)
+          ? _BottomNav(
+              location: location,
+              addButtonKey: ref.watch(tutorialKeysProvider).addButtonKey,
+              goalsKey: ref.watch(tutorialKeysProvider).goalsTabKey,
+            )
           : null,
     );
   }
@@ -183,7 +188,12 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
 class _BottomNav extends ConsumerWidget {
   final String location;
   final GlobalKey addButtonKey;
-  const _BottomNav({required this.location, required this.addButtonKey});
+  final GlobalKey goalsKey;
+  const _BottomNav({
+    required this.location,
+    required this.addButtonKey,
+    required this.goalsKey,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -233,6 +243,7 @@ class _BottomNav extends ConsumerWidget {
             const TextStyle(fontWeight: FontWeight.w500, fontSize: 10),
         items: navItems.map((item) {
           final isAdd = item.label == 'Add';
+          final isGoals = item.label == 'Goals';
           final displayLabel = switch (item.label) {
             'Home' => context.l10n.home,
             'Txns' => context.l10n.navTransactions,
@@ -267,7 +278,12 @@ class _BottomNav extends ConsumerWidget {
                         size: canAdd ? 24 : 18,
                         color: canAdd ? Colors.white : AppColors.textMuted),
                   )
-                : Icon(item.icon, size: 24),
+                : isGoals
+                    ? Container(
+                        key: goalsKey,
+                        child: Icon(item.icon, size: 24),
+                      )
+                    : Icon(item.icon, size: 24),
             label: isAdd ? '' : displayLabel,
           );
         }).toList(),

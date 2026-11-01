@@ -20,6 +20,9 @@ import 'package:go_router/go_router.dart';
 import '../widgets/smart_ai_input.dart';
 import '../widgets/dashboard_pie_chart.dart';
 import '../widgets/ai_insight_card.dart';
+import '../widgets/floating_ai_coach_button.dart';
+import '../../../core/providers/tutorial_keys_provider.dart';
+import '../../../core/widgets/guided_spotlight_overlay.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -327,19 +330,53 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  final _smartInputKey = GlobalKey();
+  bool _showWalkthrough = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final completed = await GuidedSpotlightOverlay.hasCompleted();
+      if (!completed && mounted) {
+        setState(() {
+          _showWalkthrough = true;
+        });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const SizedBox.shrink();
 
+    final tutorialKeys = ref.watch(tutorialKeysProvider);
     final dataAsync = ref.watch(dashboardDataStreamProvider(user.uid));
 
-    return dataAsync.when(
-      data: (data) => _DashboardView(data: data, smartInputKey: _smartInputKey),
-      loading: () => _DashboardSkeleton(),
-      error: (_, __) => _DashboardSkeleton(),
+    return Stack(
+      children: [
+        dataAsync.when(
+          data: (data) => _DashboardView(
+            data: data,
+            smartInputKey: tutorialKeys.micKey,
+          ),
+          loading: () => _DashboardSkeleton(),
+          error: (_, __) => _DashboardSkeleton(),
+        ),
+        const Positioned(
+          right: 20,
+          bottom: 16,
+          child: FloatingAiCoachButton(),
+        ),
+        if (_showWalkthrough)
+          GuidedSpotlightOverlay(
+            onCompleted: () {
+              if (mounted) {
+                setState(() => _showWalkthrough = false);
+              }
+            },
+          ),
+      ],
     );
   }
 }

@@ -152,9 +152,14 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         if (isOffline) {
           unawaited(saveFuture);
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await saveFuture;
+          // Allow up to 1 second for immediate server ack.
+          // Firestore commits to local cache within milliseconds, so we never hang the UI.
+          try {
+            await saveFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Transaction save: server ack pending, local write committed.');
+          }
         }
 
         // Evaluate backend-driven notification rules (non-blocking)
@@ -176,7 +181,8 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
               txData: txn.toMap(),
             );
 
-        await firestore.recordLog(
+        // Log activity non-blocking so it never delays modal dismissal
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -188,21 +194,21 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
             'type': _type,
             'note': _noteController.text
           },
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       } else {
         final updateFuture =
             firestore.updateTransaction(widget.transaction!, txn);
         if (isOffline) {
           unawaited(updateFuture);
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await updateFuture;
+          try {
+            await updateFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Transaction update: server ack pending, local write committed.');
+          }
         }
 
-        // Per-field before/after diff (only fields that actually changed)
-        // so a workspace member reviewing history can see exactly what was
-        // edited, not just the transaction's new state.
         final old = widget.transaction!;
         final changes = <String, dynamic>{};
         void diff(String field, Object? before, Object? after) {
@@ -218,7 +224,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         diff('date', old.date, txn.date);
 
         if (changes.isNotEmpty) {
-          await firestore.recordLog(
+          unawaited(firestore.recordLog(
             workspaceId: workspaceId,
             userId: user.uid,
             userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -226,17 +232,22 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
             entityType: 'transaction',
             entityName: _category,
             details: changes,
-          );
+          ).catchError((e) => debugPrint('Log error: $e')));
         }
       }
 
-      if (mounted && !isOffline) {
+      if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-                '🎉 Transaction of ${Formatters.currency(txn.amount)} added!'),
-            backgroundColor: AppColors.success,
+              isOffline
+                  ? 'Saved locally. Will sync when online.'
+                  : (widget.transaction == null
+                      ? '🎉 Transaction of ${Formatters.currency(txn.amount)} added!'
+                      : '✅ Transaction updated!'),
+            ),
+            backgroundColor: isOffline ? AppColors.warning : AppColors.success,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -638,15 +649,20 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         final firestore = ref.read(firestoreServiceProvider);
         final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
+        final delFuture = firestore.deleteTransaction(widget.transaction!);
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          unawaited(firestore.deleteTransaction(widget.transaction!));
+          unawaited(delFuture);
         } else {
-          await firestore.deleteTransaction(widget.transaction!);
+          try {
+            await delFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Delete transaction: local deleted, server sync pending.');
+          }
         }
 
         if (workspaceId != null && user != null) {
-          await firestore.recordLog(
+          unawaited(firestore.recordLog(
             workspaceId: workspaceId,
             userId: user.uid,
             userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -654,19 +670,20 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
             entityType: 'transaction',
             entityName: widget.transaction!.category,
             details: {'amount': widget.transaction!.amount},
-          );
+          ).catchError((e) => debugPrint('Log error: $e')));
         }
 
         if (mounted) {
-          if (isOffline) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                  content: Text('Delete saved locally. Will sync when online.'),
-                  backgroundColor: AppColors.warning,
-                  behavior: SnackBarBehavior.floating),
-            );
-          }
           Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(isOffline
+                  ? 'Delete saved locally. Will sync when online.'
+                  : 'Transaction deleted'),
+              backgroundColor: isOffline ? AppColors.warning : AppColors.success,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
         }
       } catch (e) {
         if (mounted) {
