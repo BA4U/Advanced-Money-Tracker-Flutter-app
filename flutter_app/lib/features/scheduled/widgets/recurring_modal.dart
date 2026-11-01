@@ -92,12 +92,15 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
         final saveFuture = firestore.recurring.add(recurring.toMap());
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await saveFuture;
+          try {
+            await saveFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Recurring save: server ack pending, local write committed.');
+          }
         }
         
-        await firestore.recordLog(
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -105,17 +108,20 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
           entityType: 'scheduled',
           entityName: _descController.text.isNotEmpty ? _descController.text : _category,
           details: {'amount': recurring.amount, 'frequency': _frequency, 'type': _type},
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       } else {
         final updateFuture = firestore.recurring.doc(recurring.id).update(recurring.toMap());
         if (isOffline) {
           unawaited(ref.read(offlineSyncServiceProvider).markPending());
-          _handleOfflineSave(context);
         } else {
-          await updateFuture;
+          try {
+            await updateFuture.timeout(const Duration(milliseconds: 1000));
+          } on TimeoutException {
+            debugPrint('Recurring update: server ack pending, local write committed.');
+          }
         }
         
-        await firestore.recordLog(
+        unawaited(firestore.recordLog(
           workspaceId: workspaceId,
           userId: user.uid,
           userName: user.displayName ?? user.email?.split('@')[0] ?? 'User',
@@ -123,10 +129,21 @@ class _RecurringModalState extends ConsumerState<RecurringModal> {
           entityType: 'scheduled',
           entityName: _descController.text.isNotEmpty ? _descController.text : _category,
           details: {'amount': recurring.amount, 'frequency': _frequency},
-        );
+        ).catchError((e) => debugPrint('Log error: $e')));
       }
       
-      if (mounted && !isOffline) Navigator.pop(context);
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isOffline
+                ? 'Scheduled transaction saved locally. Will sync when online.'
+                : (widget.item == null ? '🎉 Scheduled transaction added!' : '✅ Scheduled transaction updated!')),
+            backgroundColor: isOffline ? AppColors.warning : AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
