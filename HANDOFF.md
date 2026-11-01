@@ -5,7 +5,7 @@ the "do not touch without asking" areas). Update this file whenever you ship a
 release or finish a significant piece of work — it is the only place that says
 what is live, what is next, and what is deliberately unfinished.
 
-> **Last updated:** 2026-09-22 · by Claude (Opus 5) · app version **3.2.7+16** (built, not yet uploaded)
+> **Last updated:** 2026-11-01 · app version **3.3.0+17** (built and signed, ready to upload)
 
 ---
 
@@ -13,16 +13,48 @@ what is live, what is next, and what is deliberately unfinished.
 
 | | |
 |---|---|
-| **Live on Play Store** | **3.2.6 (versionCode 15)** — submitted, in Google review |
-| **Next release (this build)** | **3.2.7 (versionCode 16)** — built and signed, ready to upload |
+| **Live on Play Store** | **3.2.7 (versionCode 16)** |
+| **Next release (this build)** | **3.3.0 (versionCode 17)** — built and signed, ready to upload |
 | **Platforms** | Android (Play Store) · Web · iOS not shipped |
-| **Repo root** | `E:\Advanced Money Tracker app Android and IOS` |
-| **App code** | `flutter_app/` · Branch `fix/new-user-onboarding-userdoc` |
+| **Repo root** | `Advanced-Money-Tracker-Flutter-app` |
+| **App code** | `flutter_app/` · Branch `main` |
 | **Package ID** | `com.advancedmoneytracker.advanced_money_tracker` |
 
 ---
 
-## 2. What's in 3.2.7 (versionCode 16)
+## 2. What's in 3.3.0 (versionCode 17)
+
+Major feature and platform maintenance release merging Cloud Functions Node 24 runtime, sign-out hardening, fresh start capabilities, and report calendar stability.
+
+**Features**
+- **Fresh Start & Total Balance Reset**:
+  - Settings UI under "Data & Workspace Reset" to clear past transactions by timeframe (last month, past 14/30 days, custom date range) with a total balance reset to 0 or target amount.
+  - Strict preservation: Loans, debts, and savings goals are completely protected.
+  - One-tap CSV backup export before permanent deletion.
+  - AI Coach interactive Action Proposal card for conversational reset requests with confirmation.
+- **Goal Modal Polish**:
+  - Replaced `0.00` placeholder with `1000`.
+  - Default target date set to ~30 days in the future (next month).
+- **Loan Empty State Polish**:
+  - Meaningful, short copy: "Track money you lend or borrow in one clean place."
+- **Smart Auto-Categorization**:
+  - Local heuristic categorization for fast matching and suggestions.
+
+**Crash & Stability Fixes**
+- **Reports calendar cell overflow**: Tag column in day cell wrapped with `Flexible` + `FittedBox(scaleDown)` + `ConstrainedBox` so days with both income and expense tags never overflow fixed aspect-ratio grid cells on compact screens.
+- **Sign-out hardening**: Added 3s timeouts on FCM token removal, RevenueCat logout, and Google Sign-In with rethrow on Firebase Auth signOut failure to prevent hangs on device network issues.
+- **Settings dropdown null-safety**: Graceful fallback in `_buildDropdown` and bounds verification for currency, language, and monthly cycle start day.
+
+**Cloud Functions (functions/)**
+- Upgraded runtime to **Node 24** (`firebase-functions` 7.4.0, `firebase-admin` 14.5.0).
+- Modular imports: `firebase-admin/app`, `firebase-admin/firestore`, `firebase-admin/messaging`.
+- Google GenAI SDK migration to `@google/genai` (2.24.0) with unified `geminiModel` compatibility shim.
+- Global option `setGlobalOptions({ maxInstances: 5 })` applied to protect free tier and prevent runaway instances.
+- Daily AI usage quota reset preservation on date change.
+
+---
+
+## 3. What was in 3.2.7 (versionCode 16)
 
 Crashlytics triage on top of the SMS auto-tracking feature that shipped in
 3.2.6, plus an app-wide amount-formatting change.

@@ -159,9 +159,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             data['displayName'] as String? ?? user.displayName ?? '';
         _aboutMeController.text = data['aboutMe'] as String? ?? '';
         _apiKeyController.text = apiKey;
-        _currency = data['currency'] as String? ?? 'INR';
-        _language = data['language'] as String? ?? 'en';
-        _monthlyCycleStart = data['monthlyCycleStart'] as int? ?? 1;
+        final rawCurrency = data['currency'] as String? ?? 'INR';
+        _currency = AppConstants.currencies.contains(rawCurrency) ? rawCurrency : 'INR';
+        final rawLanguage = data['language'] as String? ?? 'en';
+        _language = AppConstants.languages.contains(rawLanguage) ? rawLanguage : 'en';
+        final rawCycle = (data['monthlyCycleStart'] as num?)?.toInt() ?? 1;
+        _monthlyCycleStart = (rawCycle >= 1 && rawCycle <= 28) ? rawCycle : 1;
         _showProjections = data['showProjections'] as bool? ?? false;
         _budgetAlerts = data['budgetAlerts'] as bool? ?? true;
         _smartAdvisor = data['smartAdvisor'] as bool? ?? false;
@@ -1629,6 +1632,10 @@ class _PreferencesTab extends ConsumerWidget {
     required List<DropdownMenuItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
+    final effectiveValue = items.any((i) => i.value == value)
+        ? value
+        : (items.isNotEmpty ? items.first.value : null);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1647,7 +1654,7 @@ class _PreferencesTab extends ConsumerWidget {
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<T>(
-              value: value,
+              value: effectiveValue,
               isExpanded: true,
               items: items,
               onChanged: onChanged,

@@ -136,22 +136,31 @@ class AuthService {
     // registered under their uid) needs to still be known. Without this,
     // a signed-out device's token stayed in fcmTokens indefinitely, only
     // ever pruned reactively if a future send happened to fail against it.
-    // Each cleanup step is isolated so a failure/hang in one (e.g. RevenueCat
-    // or Google Sign-In) can't prevent _auth.signOut() from actually running.
-    await _removeFcmToken();
+    // Each cleanup step is isolated with a 3s timeout so a failure/hang in one
+    // (e.g. FCM, RevenueCat or Google Sign-In) cannot prevent sign-out.
     try {
-      await Purchases.logOut();
+      await _removeFcmToken().timeout(const Duration(seconds: 3));
+    } catch (e) {
+      debugPrint('[FCM] Token cleanup failed/timed out on sign-out: $e');
+    }
+    try {
+      await Purchases.logOut().timeout(const Duration(seconds: 3));
     } catch (e) {
       debugPrint('[RevenueCat] logOut on sign-out failed: $e');
     }
     if (!kIsWeb) {
       try {
-        await _googleSignIn.signOut();
+        await _googleSignIn.signOut().timeout(const Duration(seconds: 3));
       } catch (e) {
         debugPrint('[GoogleSignIn] signOut failed: $e');
       }
     }
-    await _auth.signOut();
+    try {
+      await _auth.signOut();
+    } catch (e) {
+      debugPrint('[Auth] Firebase auth signOut failed: $e');
+      rethrow;
+    }
     // So the next visitor to this device (or this same user next time) sees
     // the Welcome screen again instead of skipping straight to Login forever
     // — this flag previously was only ever set to true, never cleared.
@@ -170,7 +179,7 @@ class AuthService {
       // devices with denied notification permissions or missing Google Play
       // services — without a timeout that hang blocks sign-out forever.
       final token = await FirebaseMessaging.instance.getToken().timeout(
-        const Duration(seconds: 5),
+        const Duration(seconds: 3),
         onTimeout: () => null,
       );
       if (token == null) return;
