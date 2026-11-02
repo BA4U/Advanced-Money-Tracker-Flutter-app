@@ -220,6 +220,20 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             _messages.addAll(newMessages);
           }
         });
+
+        // Sync local quota with user messages sent today so historical activity is never wiped to zero
+        final now = DateTime.now();
+        final todayMsgs = _messages
+            .where((m) =>
+                m.role == 'user' &&
+                m.timestamp != null &&
+                m.timestamp!.year == now.year &&
+                m.timestamp!.month == now.month &&
+                m.timestamp!.day == now.day)
+            .length;
+        if (todayMsgs > 0) {
+          ref.read(aiLocalUsageProvider.notifier).forceCount(todayMsgs);
+        }
       } else {
         setState(() => _hasMore = false);
       }
@@ -508,18 +522,26 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     if (user == null) return;
 
     // Check client-side daily limit enforcement
+    final nowCheck = DateTime.now();
     final localUsage = ref.read(aiLocalUsageProvider);
+    final activeUserMsgsToday = _messages
+        .where((m) =>
+            m.role == 'user' &&
+            m.timestamp != null &&
+            m.timestamp!.year == nowCheck.year &&
+            m.timestamp!.month == nowCheck.month &&
+            m.timestamp!.day == nowCheck.day)
+        .length;
     final userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
     final userData = userDoc.data() ?? {};
     final tier = userData['tier'] ?? 'free';
     final limit = (userData['aiDailyLimit'] as num?)?.toInt() ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
     final serverCount = (userData['aiUsageCount'] as num?)?.toInt() ?? 0;
     final date = userData['lastAiUsageDate'] as String? ?? '';
-    final nowCheck = DateTime.now();
     final todayCheck = nowCheck.toIso8601String().split('T')[0];
     final utcTodayCheck = nowCheck.toUtc().toIso8601String().split('T')[0];
     final validServerCount = (date == todayCheck || date == utcTodayCheck) ? serverCount : 0;
-    final currentUsage = max(localUsage, validServerCount);
+    final currentUsage = max(activeUserMsgsToday, max(localUsage, validServerCount));
 
     if (tier != 'pro' && currentUsage >= limit) {
       _showQuotaExhaustedDialog();
@@ -587,7 +609,20 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
             !chunk.contains('Daily AI limit reached') &&
             !chunk.contains('having trouble')) {
           recordedUsage = true;
-          unawaited(ref.read(aiLocalUsageProvider.notifier).recordUsage());
+          unawaited(ref.read(aiLocalUsageProvider.notifier).recordUsage(user.uid));
+          final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+          final todayStr = DateTime.now().toIso8601String().split('T')[0];
+          unawaited(FirebaseFirestore.instance
+              .collection('workspaces')
+              .doc(workspaceId)
+              .collection('ai_chats')
+              .doc('daily_quota_$todayStr')
+              .set({
+                'count': FieldValue.increment(1),
+                'date': todayStr,
+                'userId': user.uid,
+                'updatedAt': FieldValue.serverTimestamp(),
+              }, SetOptions(merge: true)));
         }
         if (mounted) {
           setState(() {
@@ -606,7 +641,20 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                  !fullResponse.contains('having trouble connecting') &&
                  !fullResponse.contains('having trouble processing')) {
         // Record quota usage locally immediately for real-time indicator updates
-        await ref.read(aiLocalUsageProvider.notifier).recordUsage();
+        await ref.read(aiLocalUsageProvider.notifier).recordUsage(user.uid);
+        final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+        final todayStr = DateTime.now().toIso8601String().split('T')[0];
+        unawaited(FirebaseFirestore.instance
+            .collection('workspaces')
+            .doc(workspaceId)
+            .collection('ai_chats')
+            .doc('daily_quota_$todayStr')
+            .set({
+              'count': FieldValue.increment(1),
+              'date': todayStr,
+              'userId': user.uid,
+              'updatedAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true)));
       }
 
       if (mounted) {
@@ -969,6 +1017,17 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     if (user == null) return const SizedBox.shrink();
 
     final localCount = ref.watch(aiLocalUsageProvider);
+    final now = DateTime.now();
+
+    // Directly count today's user messages from active chat history so count can never be wiped to 0
+    final activeUserMsgsToday = _messages
+        .where((m) =>
+            m.role == 'user' &&
+            m.timestamp != null &&
+            m.timestamp!.year == now.year &&
+            m.timestamp!.month == now.month &&
+            m.timestamp!.day == now.day)
+        .length;
 
     return StreamBuilder<DocumentSnapshot>(
       stream: ref.read(firestoreServiceProvider).userDoc(user.uid).snapshots(),
@@ -978,12 +1037,11 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         final serverCount = (data['aiUsageCount'] as num?)?.toInt() ?? 0;
         final date = data['lastAiUsageDate'] as String? ?? '';
         
-        final now = DateTime.now();
         final today = now.toIso8601String().split('T')[0];
         final utcToday = now.toUtc().toIso8601String().split('T')[0];
         
         final validServerCount = (date == today || date == utcToday) ? serverCount : 0;
-        final displayCount = max(localCount, validServerCount);
+        final displayCount = max(activeUserMsgsToday, max(localCount, validServerCount));
         final limit = (data['aiDailyLimit'] as num?)?.toInt() ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
         final isPro = tier == 'pro';
         
