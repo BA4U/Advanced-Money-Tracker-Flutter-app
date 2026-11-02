@@ -540,7 +540,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final date = userData['lastAiUsageDate'] as String? ?? '';
     final todayCheck = nowCheck.toIso8601String().split('T')[0];
     final utcTodayCheck = nowCheck.toUtc().toIso8601String().split('T')[0];
-    final validServerCount = (date == todayCheck || date == utcTodayCheck) ? serverCount : 0;
+    final istTodayCheck = nowCheck.toUtc().add(const Duration(hours: 5, minutes: 30)).toIso8601String().split('T')[0];
+    final validServerCount = (date == todayCheck || date == utcTodayCheck || date == istTodayCheck) ? serverCount : 0;
     final currentUsage = max(activeUserMsgsToday, max(localUsage, validServerCount));
 
     if (tier != 'pro' && currentUsage >= limit) {
@@ -1039,8 +1040,9 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         
         final today = now.toIso8601String().split('T')[0];
         final utcToday = now.toUtc().toIso8601String().split('T')[0];
+        final istToday = now.toUtc().add(const Duration(hours: 5, minutes: 30)).toIso8601String().split('T')[0];
         
-        final validServerCount = (date == today || date == utcToday) ? serverCount : 0;
+        final validServerCount = (date == today || date == utcToday || date == istToday) ? serverCount : 0;
         final displayCount = max(activeUserMsgsToday, max(localCount, validServerCount));
         final limit = (data['aiDailyLimit'] as num?)?.toInt() ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
         final isPro = tier == 'pro';

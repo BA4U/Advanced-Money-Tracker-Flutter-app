@@ -488,11 +488,18 @@ async function checkAiQuota(userId) {
   const defaultLimit = tier === 'premium' ? (config.premiumDailyLimit ?? 50) : (config.freeDailyLimit ?? 5);
   const dailyLimit = data.aiDailyLimit ?? defaultLimit;
 
-  const today = new Date().toISOString().split('T')[0];
-  const lastDate = data.lastAiUsageDate || '';
-  let currentUsage = data.aiUsageCount || 0;
+  // Resolve today's date taking user timezone into account (INR = UTC+5:30)
+  const now = new Date();
+  const todayUtc = now.toISOString().split('T')[0];
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const todayIst = new Date(now.getTime() + istOffsetMs).toISOString().split('T')[0];
 
-  if (lastDate !== today) currentUsage = 0;
+  const isIndianUser = (data.currency === 'INR' || data.language === 'hi');
+  const effectiveToday = clientDate || (isIndianUser ? todayIst : todayUtc);
+
+  const lastDate = data.lastAiUsageDate || '';
+  const isSameDay = (lastDate === effectiveToday || lastDate === todayUtc || lastDate === todayIst || (clientDate && lastDate === clientDate));
+  let currentUsage = isSameDay ? (data.aiUsageCount || 0) : 0;
 
   if (currentUsage >= dailyLimit) {
     throw new HttpsError("resource-exhausted",
@@ -501,15 +508,15 @@ async function checkAiQuota(userId) {
 
   // If a new day has arrived, reset usage counter to 1 instead of incrementing
   // on top of previous days' totals (which caused permanent quota lockout).
-  if (lastDate !== today) {
+  if (!isSameDay) {
     await userRef.set({
       aiUsageCount: 1,
-      lastAiUsageDate: today,
+      lastAiUsageDate: effectiveToday,
     }, { merge: true });
   } else {
     await userRef.set({
       aiUsageCount: FieldValue.increment(1),
-      lastAiUsageDate: today,
+      lastAiUsageDate: effectiveToday,
     }, { merge: true });
   }
 }
@@ -523,7 +530,7 @@ async function checkAiQuota(userId) {
  */
 exports.checkAndIncrementAiQuota = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
-  await checkAiQuota(request.auth.uid);
+  await checkAiQuota(request.auth.uid, request.data?.clientDate);
   return { ok: true };
 });
 
@@ -536,13 +543,19 @@ exports.checkAndIncrementAiQuota = onCall({ region: "us-central1" }, async (requ
 exports.refundAiQuota = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   const userRef = db.collection('users').doc(request.auth.uid);
-  const today = new Date().toISOString().split('T')[0];
+  const clientDate = request.data?.clientDate;
+  const now = new Date();
+  const todayUtc = now.toISOString().split('T')[0];
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const todayIst = new Date(now.getTime() + istOffsetMs).toISOString().split('T')[0];
 
   await db.runTransaction(async (tx) => {
     const doc = await tx.get(userRef);
     if (!doc.exists) return;
     const data = doc.data() || {};
-    if (data.lastAiUsageDate !== today) return;
+    const lastDate = data.lastAiUsageDate || '';
+    const isToday = (lastDate === todayUtc || lastDate === todayIst || (clientDate && lastDate === clientDate));
+    if (!isToday) return;
     const currentUsage = data.aiUsageCount || 0;
     if (currentUsage <= 0) return;
     tx.update(userRef, { aiUsageCount: FieldValue.increment(-1) });
