@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,6 +7,7 @@ import '../../../core/theme/colors.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/financial_snapshot_service.dart';
+import '../../../core/services/ai_quota_manager.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
@@ -505,6 +507,25 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
+    // Check client-side daily limit enforcement
+    final localUsage = ref.read(aiLocalUsageProvider);
+    final userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+    final userData = userDoc.data() ?? {};
+    final tier = userData['tier'] ?? 'free';
+    final limit = (userData['aiDailyLimit'] as num?)?.toInt() ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
+    final serverCount = (userData['aiUsageCount'] as num?)?.toInt() ?? 0;
+    final date = userData['lastAiUsageDate'] as String? ?? '';
+    final nowCheck = DateTime.now();
+    final todayCheck = nowCheck.toIso8601String().split('T')[0];
+    final utcTodayCheck = nowCheck.toUtc().toIso8601String().split('T')[0];
+    final validServerCount = (date == todayCheck || date == utcTodayCheck) ? serverCount : 0;
+    final currentUsage = max(localUsage, validServerCount);
+
+    if (tier != 'pro' && currentUsage >= limit) {
+      _showQuotaExhaustedDialog();
+      return;
+    }
+
     final now = DateTime.now();
 
     setState(() {
@@ -558,9 +579,16 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         languageCode: lang,
       );
 
+      bool recordedUsage = false;
       final responseBuffer = StringBuffer();
       await for (final chunk in stream) {
         responseBuffer.write(chunk);
+        if (!recordedUsage &&
+            !chunk.contains('Daily AI limit reached') &&
+            !chunk.contains('having trouble')) {
+          recordedUsage = true;
+          unawaited(ref.read(aiLocalUsageProvider.notifier).recordUsage());
+        }
         if (mounted) {
           setState(() {
             _messages[0] = _ChatMessage(role: 'assistant', text: responseBuffer.toString(), timestamp: _messages[0].timestamp);
@@ -573,6 +601,12 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
       // Check for quota exhaustion message to show upgrade dialog
       if (fullResponse.contains('Daily AI limit reached')) {
         if (mounted) _showQuotaExhaustedDialog();
+      } else if (!recordedUsage &&
+                 fullResponse.trim().isNotEmpty &&
+                 !fullResponse.contains('having trouble connecting') &&
+                 !fullResponse.contains('having trouble processing')) {
+        // Record quota usage locally immediately for real-time indicator updates
+        await ref.read(aiLocalUsageProvider.notifier).recordUsage();
       }
 
       if (mounted) {
@@ -934,19 +968,23 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final user = ref.watch(currentUserProvider);
     if (user == null) return const SizedBox.shrink();
 
+    final localCount = ref.watch(aiLocalUsageProvider);
+
     return StreamBuilder<DocumentSnapshot>(
       stream: ref.read(firestoreServiceProvider).userDoc(user.uid).snapshots(),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) return const SizedBox.shrink();
-        
-        final data = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+        final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
         final tier = data['tier'] ?? 'free';
-        final count = data['aiUsageCount'] ?? 0;
-        final date = data['lastAiUsageDate'] ?? '';
-        final today = DateTime.now().toIso8601String().split('T')[0];
+        final serverCount = (data['aiUsageCount'] as num?)?.toInt() ?? 0;
+        final date = data['lastAiUsageDate'] as String? ?? '';
         
-        final displayCount = (date == today) ? count : 0;
-        final limit = data['aiDailyLimit'] ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
+        final now = DateTime.now();
+        final today = now.toIso8601String().split('T')[0];
+        final utcToday = now.toUtc().toIso8601String().split('T')[0];
+        
+        final validServerCount = (date == today || date == utcToday) ? serverCount : 0;
+        final displayCount = max(localCount, validServerCount);
+        final limit = (data['aiDailyLimit'] as num?)?.toInt() ?? (tier == 'pro' ? 999 : tier == 'premium' ? 50 : 5);
         final isPro = tier == 'pro';
         
         final progress = (displayCount / limit).clamp(0.0, 1.0);
@@ -1289,16 +1327,19 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
         }
       } catch (_) {}
     }
-    // Also check for informal patterns if the model mentioned fresh start
+    // Also check for informal patterns if the model mentioned fresh start, reset, or delete
     final lower = text.toLowerCase();
-    if ((lower.contains('fresh start') || lower.contains('reset') || lower.contains('clear')) &&
-        (lower.contains('action card') || lower.contains('confirm') || lower.contains('delete'))) {
-      if (lower.contains('month')) {
+    if (lower.contains('fresh start') || lower.contains('reset') || lower.contains('clear') || lower.contains('delete')) {
+      final matchDays = RegExp(r'(?:past|last)\s+(\d+)\s+days').firstMatch(lower);
+      if (matchDays != null) {
+        final d = int.tryParse(matchDays.group(1) ?? '') ?? 14;
+        return {'timeframe': 'custom', 'days': d, 'targetBalance': 0};
+      } else if (lower.contains('zero') || lower.contains(' 0') || lower.contains('all') || lower.contains('everything')) {
+        return {'timeframe': 'all_time', 'days': 0, 'targetBalance': 0};
+      } else if (lower.contains('month')) {
         return {'timeframe': 'last_month', 'targetBalance': 0};
-      } else if (lower.contains('13') || lower.contains('14')) {
-        return {'timeframe': 'past_14_days', 'days': 13, 'targetBalance': 0};
-      } else if (lower.contains('30')) {
-        return {'timeframe': 'past_30_days', 'days': 30, 'targetBalance': 0};
+      } else if (lower.contains('action card') || lower.contains('confirm') || lower.contains('execute')) {
+        return {'timeframe': 'all_time', 'days': 0, 'targetBalance': 0};
       }
     }
     return null;
@@ -1313,9 +1354,11 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final days = (action['days'] as num?)?.toInt();
     final timeframeStr = action['timeframe'] == 'last_month'
         ? 'Last Month'
-        : (days != null && days > 0
-            ? 'Past $days Days'
-            : (action['timeframe'] == 'past_14_days' ? 'Past 14 Days' : 'Selected Timeframe'));
+        : (action['timeframe'] == 'all_time'
+            ? 'All Transactions (Reset Balance to 0)'
+            : (days != null && days > 0
+                ? 'Past $days Days'
+                : (action['timeframe'] == 'past_14_days' ? 'Past 14 Days' : 'Selected Timeframe')));
     final targetBal = action['targetBalance'] != null ? (action['targetBalance'] as num).toDouble() : null;
 
     final user = ref.watch(currentUserProvider);
