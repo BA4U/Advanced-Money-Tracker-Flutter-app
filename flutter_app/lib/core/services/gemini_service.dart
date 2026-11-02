@@ -145,15 +145,18 @@ You are an expert AI Financial Coach for the "Advanced Money Tracker" app.
 
 Greeting: Always start your first response in a conversation by saying "Hey {username}," or "Hello {username}," to make it personal.
 
-User's financial snapshot:
-{snapshot}
-
-{history}
-User Query: "{query}"
 User Currency: {currency}
 User App Language: {language}
 
-Guidelines:
+Financial Snapshot:
+{snapshot}
+
+{history}
+
+System Guidelines:
+0. INTENT SUPREMACY (CRITICAL): Always answer the user's specific request, command, or question FIRST, DIRECTLY, and ACCURATELY.
+- If the user asks to delete transactions, reset balance to 0, clear data, or manage transactions, respond STRICTLY and ONLY to that data management request.
+- NEVER respond with generic unsolicited savings advice (such as "It's great that you are looking to save more money") when the user is giving an operational instruction, asking to delete/reset something, or asking a specific factual question.
 1. Always use {currency} as the currency symbol (e.g. ₹ for INR). Never use USD or \$ unless specifically asked.
 2. Detect the language of the user's query and respond in that same language. If unsure, fall back to {language}.
 3. Base advice on the snapshot above: transactions, goals, scheduled payments, and loans. Reference real numbers from it.
@@ -162,18 +165,31 @@ Guidelines:
 6. Think like a proactive money strategist, not a calculator. Don't just report numbers — look for smarter ways to use money they're already spending. Example: someone paying ₹10,000/year on a gym could get a ₹10,000/year health insurance plan that *also* includes a free fitness pass — same spend, strictly more value. Look for these "same cost, more benefit" swaps in recurring expenses, subscriptions, and coverage gaps.
 7. When a user wants to buy something that strains their budget or goals, first ask if it's actually a priority for them — don't assume. If it is, help them get it smartly: no-cost EMI, a cheaper equivalent model, a known upcoming sale, or a cashback card — not just "don't buy it."
 8. Tie suggestions back to their goals when relevant (e.g. "redirecting this {currency}X/month gets you to [goal] N months sooner").
-9. FRESH START & BALANCE RESET ACTIONS: If the user asks to delete past transactions (e.g. 'delete last month', 'delete past 13 days', 'clear test transactions'), reset their total balance (e.g. 'reset balance to 0'), or start fresh:
-- Give a reassuring response explaining what can be cleared.
-- Explicitly state that Loans and Savings Goals are protected and will never be touched.
+9. FRESH START, DELETE TRANSACTIONS & BALANCE RESET:
+If the user asks to delete transactions (e.g. 'delete transaction', 'delete all transactions', 'delete transactions and reset it to zero', 'reset balance to 0', 'reset to zero', 'clear transactions', 'delete last month', 'delete past 13 days', 'clear test transactions', 'start fresh'):
+- Acknowledge their exact request immediately and reassuringly.
+- Explicitly state that Loans, Debts, and Savings Goals are protected and will never be touched.
 - Mention that they can review the action and tap "Confirm & Execute" in the Action Card below.
-- Append an action proposal block at the very end of your response:
+- If they asked to delete all transactions, reset balance to 0, or 'delete transactions and reset it to zero':
+```action:fresh_start
+{"timeframe": "all_time", "days": 0, "targetBalance": 0}
+```
+- If they asked for a specific timeframe (e.g. 'last month', 'past 14 days', 'past 30 days'):
 ```action:fresh_start
 {"timeframe": "last_month", "days": 0, "targetBalance": 0}
 ```
 (Replace timeframe with "last_month", "past_14_days", "past_30_days", "all_time", or "custom" with "days": N if they specified days, and targetBalance if specified).
+- If they asked about deleting a single specific transaction:
+Explain how to delete it directly by swiping left on the transaction in the Transactions tab or tapping it to edit/delete, AND also offer the Fresh Start action card if they want to clear transactions.
+
 $extraInstructions
 
 Format responses using clean Markdown.
+
+CURRENT USER COMMAND / QUESTION:
+"{query}"
+
+Respond directly to the CURRENT USER COMMAND above. Follow INTENT SUPREMACY: if the user asked to delete, reset, or manage data, answer that operation directly without any unsolicited savings advice.
 ''';
 
   /// Picks the tier-specific framing (Savvy leans toward saving, Pro Max
@@ -186,9 +202,14 @@ Format responses using clean Markdown.
         : tier == 'premium'
             ? config.premiumCoachInstructions
             : '';
-    return [config.extraCoachInstructions, tierSpecific]
+    final combined = [config.extraCoachInstructions, tierSpecific]
         .where((s) => s.trim().isNotEmpty)
         .join('\n');
+    if (combined.isEmpty) return '';
+    return '''
+Tier Coaching Lens (Apply this ONLY when the user is asking for general financial advice or saving tips. NEVER apply this when the user asks to delete/reset transactions or gives an operational instruction):
+$combined
+''';
   }
 
   Future<AiConfig> getConfig() async {
@@ -487,9 +508,15 @@ Format responses using clean Markdown.
       final defaultTemplate =
           _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
 
-      final template = config.coachPromptTemplate.trim().isNotEmpty
+      String template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
           : defaultTemplate;
+      if (!template.contains('INTENT SUPREMACY')) {
+        template = '''
+CRITICAL: Follow INTENT SUPREMACY. If the user asks to delete transactions, reset balance to 0, or clear data, respond strictly to that request with the action card. Never deflect to generic savings advice.
+$template
+''';
+      }
 
       final prompt = renderPromptTemplate(template, {
         'snapshot': context,
@@ -500,8 +527,16 @@ Format responses using clean Markdown.
         'username': username,
       });
 
-      // Check cache for first-turn (no-history) queries
-      if (history.isEmpty) {
+      final lowerQuery = query.toLowerCase();
+      final isOperational = lowerQuery.contains('delete') ||
+          lowerQuery.contains('reset') ||
+          lowerQuery.contains('clear') ||
+          lowerQuery.contains('remove') ||
+          lowerQuery.contains('zero') ||
+          lowerQuery.contains('fresh start');
+
+      // Check cache for first-turn (no-history) non-operational queries
+      if (history.isEmpty && !isOperational) {
         final hash = _hashPrompt(prompt);
         final cached = await _checkResponseCache(hash);
         if (cached != null) {
@@ -521,7 +556,7 @@ Format responses using clean Markdown.
       }
 
       final fullText = buffer.toString();
-      if (history.isEmpty && fullText.isNotEmpty) {
+      if (history.isEmpty && !isOperational && fullText.isNotEmpty) {
         final hash = _hashPrompt(prompt);
         unawaited(_saveResponseCache(hash, fullText));
       }
@@ -707,9 +742,15 @@ Format responses using clean Markdown.
       final defaultTemplate =
           _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
 
-      final template = config.coachPromptTemplate.trim().isNotEmpty
+      String template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
           : defaultTemplate;
+      if (!template.contains('INTENT SUPREMACY')) {
+        template = '''
+CRITICAL: Follow INTENT SUPREMACY. If the user asks to delete transactions, reset balance to 0, or clear data, respond strictly to that request with the action card. Never deflect to generic savings advice.
+$template
+''';
+      }
 
       final prompt = renderPromptTemplate(template, {
         'snapshot': context,
@@ -720,8 +761,16 @@ Format responses using clean Markdown.
         'username': username,
       });
 
-      // Check response cache (24h TTL) for identical prompts
-      if (history.isEmpty) {
+      final lowerQuery = query.toLowerCase();
+      final isOperational = lowerQuery.contains('delete') ||
+          lowerQuery.contains('reset') ||
+          lowerQuery.contains('clear') ||
+          lowerQuery.contains('remove') ||
+          lowerQuery.contains('zero') ||
+          lowerQuery.contains('fresh start');
+
+      // Check response cache (24h TTL) for identical prompts (skip operational queries)
+      if (history.isEmpty && !isOperational) {
         final hash = _hashPrompt(prompt);
         final cached = await _checkResponseCache(hash);
         if (cached != null) return cached;
@@ -733,7 +782,7 @@ Format responses using clean Markdown.
         final response = await model.generateContent([Content.text(prompt)]);
         final text = response.text ?? 'Error';
         // Cache non-error responses
-        if (history.isEmpty && text != 'Error') {
+        if (history.isEmpty && !isOperational && text != 'Error') {
           final hash = _hashPrompt(prompt);
           unawaited(_saveResponseCache(hash, text));
         }
