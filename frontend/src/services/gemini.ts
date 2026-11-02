@@ -166,9 +166,18 @@ export async function getFinancialAdvice(
     }
 
     const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
-    const prompt = `You are a financial coach. User Data: ${context}. Question: ${userMessage}.
-    Detect the language of the user's question and respond in that same language. If unsure, fall back to ${language}.
-    Use Markdown (Analysis, Priorities, Do/Don't). Concise.`;
+    const prompt = `You are an elite, highly practical financial coach and wealth strategist.
+User Financial Snapshot:
+${context}
+
+User Question/Command: "${userMessage}"
+
+RULES:
+1. Answer directly and concisely (under 160 words).
+2. NO ROBOTIC PREAMBLES: Never say "Hello, I am your financial coach..." or recite the app name. Never mechanically read out their snapshot numbers ("Based on your snapshot of today's date...").
+3. BROAD QUESTIONS (e.g. "How can I earn more money?", "How to save more?"): Give 2-3 specific, high-leverage directions, and end with 1-2 thoughtful clarifying questions about their skills, time, or risk to help tailor the plan.
+4. Language: Respond in ${language === 'hi' ? 'Hindi' : 'English'}, or match the user's input language.
+Use clean Markdown with bullet points.`;
 
     // Check cache
     const hash = await hashPrompt(prompt);
@@ -205,9 +214,18 @@ export async function* getFinancialAdviceStream(
     }
 
     const context = buildFinancialContext(transactions, balance, goals, recurring, currencySymbol, loans);
-    const prompt = `You are a financial coach. User Data: ${context}. Question: ${userMessage}.
-    Detect the language of the user's question and respond in that same language. If unsure, fall back to ${language}.
-    Use Markdown (Analysis, Priorities, Do/Don't). Concise.`;
+    const prompt = `You are an elite, highly practical financial coach and wealth strategist.
+User Financial Snapshot:
+${context}
+
+User Question/Command: "${userMessage}"
+
+RULES:
+1. Answer directly and concisely (under 160 words).
+2. NO ROBOTIC PREAMBLES: Never say "Hello, I am your financial coach..." or recite the app name. Never mechanically read out their snapshot numbers ("Based on your snapshot of today's date...").
+3. BROAD QUESTIONS (e.g. "How can I earn more money?", "How to save more?"): Give 2-3 specific, high-leverage directions, and end with 1-2 thoughtful clarifying questions about their skills, time, or risk to help tailor the plan.
+4. Language: Respond in ${language === 'hi' ? 'Hindi' : 'English'}, or match the user's input language.
+Use clean Markdown with bullet points.`;
 
     // Check cache
     const hash = await hashPrompt(prompt);
