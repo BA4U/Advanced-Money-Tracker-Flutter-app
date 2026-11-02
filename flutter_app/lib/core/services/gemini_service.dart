@@ -140,7 +140,27 @@ class GeminiService {
   /// Built-in Coach prompt, used by both the streaming and non-streaming
   /// call paths unless system_config/ai_config.coachPromptTemplate
   /// overrides it remotely. Single source so the two paths can't drift.
-  static String _defaultCoachPromptTemplate(String extraInstructions) => '''
+  static String _defaultCoachPromptTemplate(String extraInstructions, {bool isOperational = false}) {
+    final operationalSection = isOperational
+        ? '''
+5. OPERATIONAL INSTRUCTION (ACTIVE):
+The user is asking to delete transactions, reset balance to 0, or clear data.
+- Acknowledge their exact request immediately and reassuringly.
+- Explicitly state that Loans, Debts, and Savings Goals are protected and will never be touched.
+- Mention that they can review the action and tap "Confirm & Execute" in the Action Card below.
+- Output the Action Card:
+```action:fresh_start
+{"timeframe": "all_time", "days": 0, "targetBalance": 0}
+```
+- NEVER deflect to unsolicited savings advice when they give an operational command.
+'''
+        : '''
+5. CONVERSATION FLOW & CURRENT FOCUS:
+- Answer the user's CURRENT question directly: "{query}".
+- Do NOT mention, execute, or carry over previous delete, reset, or balance clearing requests from earlier in the conversation history unless the user explicitly asks for it again in their current question.
+''';
+
+    return '''
 You are an elite, highly practical financial coach and wealth strategist for {username}.
 
 User Currency: {currency}
@@ -166,32 +186,15 @@ CORE GUIDELINES:
    - When a user wants to buy something that strains their budget or goals, first ask if it's actually a priority for them — don't assume. If it is, help them get it smartly: no-cost EMI, a cheaper equivalent model, a known upcoming sale, or a cashback card — not just "don't buy it."
    - Weave their numbers (income, expenses, goals) into your advice seamlessly and naturally ONLY where it strengthens the answer. If their snapshot is empty (new user), never complain or recite zeros — focus on actionable advice directly.
    - Keep answers short and punchy: under 160 words with clean Markdown bullet points.
-5. FRESH START, DELETE TRANSACTIONS & BALANCE RESET:
-If the user asks to delete transactions (e.g. 'delete transaction', 'delete all transactions', 'delete transactions and reset it to zero', 'reset balance to 0', 'reset to zero', 'clear transactions', 'delete last month', 'delete past 13 days', 'clear test transactions', 'start fresh'):
-- Acknowledge their exact request immediately and reassuringly.
-- Explicitly state that Loans, Debts, and Savings Goals are protected and will never be touched.
-- Mention that they can review the action and tap "Confirm & Execute" in the Action Card below.
-- If they asked to delete all transactions, reset balance to 0, or 'delete transactions and reset it to zero':
-```action:fresh_start
-{"timeframe": "all_time", "days": 0, "targetBalance": 0}
-```
-- If they asked for a specific timeframe (e.g. 'last month', 'past 14 days', 'past 30 days'):
-```action:fresh_start
-{"timeframe": "last_month", "days": 0, "targetBalance": 0}
-```
-(Replace timeframe with "last_month", "past_14_days", "past_30_days", "all_time", or "custom" with "days": N if they specified days, and targetBalance if specified).
-- If they asked about deleting a single specific transaction:
-Explain how to delete it directly by swiping left on the transaction in the Transactions tab or tapping it to edit/delete, AND also offer the Fresh Start action card if they want to clear transactions.
-
+$operationalSection
 $extraInstructions
 
 Format responses using clean Markdown.
 
 CURRENT USER COMMAND / QUESTION:
 "{query}"
-
-Respond directly to the CURRENT USER COMMAND above. Follow INTENT SUPREMACY: if the user asked to delete, reset, or manage data, answer that operation directly without any unsolicited savings advice.
 ''';
+  }
 
   /// Picks the tier-specific framing (Savvy leans toward saving, Pro Max
   /// leans toward goals) and appends it after the global extra instructions,
@@ -506,18 +509,22 @@ $combined
           ? ''
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
-      final defaultTemplate =
-          _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
+      final lowerQuery = query.toLowerCase();
+      final isOperational = lowerQuery.contains('delete') ||
+          lowerQuery.contains('reset') ||
+          lowerQuery.contains('clear') ||
+          lowerQuery.contains('remove') ||
+          lowerQuery.contains('zero') ||
+          lowerQuery.contains('fresh start');
 
-      String template = config.coachPromptTemplate.trim().isNotEmpty
+      final defaultTemplate = _defaultCoachPromptTemplate(
+        _tierCoachInstructions(config, tier),
+        isOperational: isOperational,
+      );
+
+      final template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
           : defaultTemplate;
-      if (!template.contains('INTENT SUPREMACY')) {
-        template = '''
-CRITICAL: Follow INTENT SUPREMACY. If the user asks to delete transactions, reset balance to 0, or clear data, respond strictly to that request with the action card. Never deflect to generic savings advice.
-$template
-''';
-      }
 
       final prompt = renderPromptTemplate(template, {
         'snapshot': context,
@@ -527,14 +534,6 @@ $template
         'language': languageCode,
         'username': username,
       });
-
-      final lowerQuery = query.toLowerCase();
-      final isOperational = lowerQuery.contains('delete') ||
-          lowerQuery.contains('reset') ||
-          lowerQuery.contains('clear') ||
-          lowerQuery.contains('remove') ||
-          lowerQuery.contains('zero') ||
-          lowerQuery.contains('fresh start');
 
       // Check cache for first-turn (no-history) non-operational queries
       if (history.isEmpty && !isOperational) {
@@ -739,19 +738,23 @@ $template
           ? ''
           : 'Conversation so far:\n${history.map((m) => '${m['role']}: ${m['text']}').join('\n')}\n';
 
-      // Built-in prompt, used unless a remote template overrides it.
-      final defaultTemplate =
-          _defaultCoachPromptTemplate(_tierCoachInstructions(config, tier));
+      final lowerQuery = query.toLowerCase();
+      final isOperational = lowerQuery.contains('delete') ||
+          lowerQuery.contains('reset') ||
+          lowerQuery.contains('clear') ||
+          lowerQuery.contains('remove') ||
+          lowerQuery.contains('zero') ||
+          lowerQuery.contains('fresh start');
 
-      String template = config.coachPromptTemplate.trim().isNotEmpty
+      // Built-in prompt, used unless a remote template overrides it.
+      final defaultTemplate = _defaultCoachPromptTemplate(
+        _tierCoachInstructions(config, tier),
+        isOperational: isOperational,
+      );
+
+      final template = config.coachPromptTemplate.trim().isNotEmpty
           ? config.coachPromptTemplate
           : defaultTemplate;
-      if (!template.contains('INTENT SUPREMACY')) {
-        template = '''
-CRITICAL: Follow INTENT SUPREMACY. If the user asks to delete transactions, reset balance to 0, or clear data, respond strictly to that request with the action card. Never deflect to generic savings advice.
-$template
-''';
-      }
 
       final prompt = renderPromptTemplate(template, {
         'snapshot': context,
@@ -761,14 +764,6 @@ $template
         'language': languageCode,
         'username': username,
       });
-
-      final lowerQuery = query.toLowerCase();
-      final isOperational = lowerQuery.contains('delete') ||
-          lowerQuery.contains('reset') ||
-          lowerQuery.contains('clear') ||
-          lowerQuery.contains('remove') ||
-          lowerQuery.contains('zero') ||
-          lowerQuery.contains('fresh start');
 
       // Check response cache (24h TTL) for identical prompts (skip operational queries)
       if (history.isEmpty && !isOperational) {
