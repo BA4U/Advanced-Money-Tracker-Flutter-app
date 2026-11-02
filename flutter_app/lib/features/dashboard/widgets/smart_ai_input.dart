@@ -29,56 +29,87 @@ class SmartAiInput extends ConsumerStatefulWidget {
 /// Works with user-created categories by matching individual words
 /// and keyword relationships.
 const _keywordCategoryMap = {
-  'food': ['food', 'restaurant', 'pizza', 'burger', 'lunch', 'dinner', 'breakfast', 'snack', 'meal', 'eat', 'dine', 'zomato', 'swiggy', 'groceries', 'grocery', 'vegetable', 'fruit', 'milk', 'bread', 'tea', 'coffee', 'cafe', 'bakery'],
-  'rent': ['rent', 'house', 'apartment', 'flat', 'lease', 'tenancy', 'accommodation'],
-  'salary': ['salary', 'wage', 'paycheck', 'pay', 'income', 'credited', 'received', 'monthly pay'],
-  'bills': ['bill', 'electricity', 'water', 'internet', 'phone', 'mobile', 'recharge', 'utility', 'gas', 'wifi', 'broadband', 'maintenance'],
-  'transport': ['uber', 'ola', 'taxi', 'cab', 'auto', 'bus', 'train', 'metro', 'fuel', 'petrol', 'diesel', 'transport', 'fare', 'toll', 'parking', 'commute', 'travel'],
-  'shopping': ['shopping', 'amazon', 'flipkart', 'myntra', 'clothes', 'apparel', 'wear', 'footwear', 'online', 'store', 'mall', 'clothing'],
-  'healthcare': ['medicine', 'doctor', 'hospital', 'clinic', 'health', 'pharmacy', 'medical', 'dentist', 'eye', 'checkup', 'lab', 'treatment'],
-  'entertainment': ['movie', 'netflix', 'prime', 'hotstar', 'entertainment', 'game', 'gaming', 'music', 'concert', 'ticket', 'cinema', 'theatre'],
-  'freelance': ['freelance', 'freelancing', 'business', 'project', 'contract', 'gig', 'client', 'consulting'],
-  'investment': ['investment', 'invest', 'mutual', 'fund', 'stock', 'share', 'fd', 'fixed deposit', 'sip', 'trading', 'dividend'],
-  'education': ['education', 'course', 'class', 'training', 'school', 'college', 'university', 'book', 'library', 'fee', 'tuition', 'coaching'],
-  'insurance': ['insurance', 'life', 'health', 'vehicle', 'bike', 'car insurance', 'premium'],
-  'gift': ['gift', 'donation', 'charity', 'donate', 'present', 'give', 'offering'],
+  'food': [
+    'food', 'restaurant', 'pizza', 'burger', 'lunch', 'dinner', 'breakfast',
+    'snack', 'meal', 'eat', 'dine', 'zomato', 'swiggy', 'groceries', 'grocery',
+    'vegetable', 'fruit', 'milk', 'bread', 'tea', 'coffee', 'cafe', 'bakery',
+    'khana', 'chai', 'nashta', 'doodh', 'sabzi', 'roti', 'biscuit', 'maggi'
+  ],
+  'rent': ['rent', 'house', 'apartment', 'flat', 'lease', 'tenancy', 'accommodation', 'kiraya'],
+  'salary': ['salary', 'wage', 'paycheck', 'monthly salary', 'stipend'],
+  'bills': [
+    'bill', 'electricity', 'water', 'internet', 'phone', 'mobile', 'recharge',
+    'utility', 'gas', 'wifi', 'broadband', 'maintenance', 'bijli', 'paani',
+    'cylinder', 'lpg', 'dth'
+  ],
+  'transport': [
+    'uber', 'ola', 'taxi', 'cab', 'auto', 'bus', 'train', 'metro', 'fuel',
+    'petrol', 'diesel', 'cng', 'transport', 'fare', 'toll', 'parking', 'commute',
+    'travel', 'bike', 'car', 'vehicle', 'activa', 'scooter', 'rapido', 'rickshaw'
+  ],
+  'shopping': [
+    'shopping', 'amazon', 'flipkart', 'myntra', 'clothes', 'apparel', 'wear',
+    'footwear', 'online', 'store', 'mall', 'clothing', 'shoes', 'dress', 'shirt',
+    'pants', 'kapde'
+  ],
+  'healthcare': [
+    'medicine', 'doctor', 'hospital', 'clinic', 'health', 'pharmacy', 'medical',
+    'dentist', 'eye', 'checkup', 'lab', 'treatment', 'dawai', 'tablet', 'syrup'
+  ],
+  'entertainment': [
+    'movie', 'netflix', 'prime', 'hotstar', 'entertainment', 'game', 'gaming',
+    'music', 'concert', 'ticket', 'cinema', 'theatre', 'film'
+  ],
+  'freelance': [
+    'freelance', 'freelancing', 'client project', 'contract work', 'gig work',
+    'consulting fee', 'design fee'
+  ],
+  'investment': [
+    'investment', 'invest', 'mutual fund', 'stock', 'share', 'fd',
+    'fixed deposit', 'sip', 'trading', 'crypto', 'gold'
+  ],
+  'education': [
+    'education', 'course', 'class', 'training', 'school', 'college',
+    'university', 'book', 'library', 'fee', 'tuition', 'coaching', 'fees'
+  ],
+  'insurance': [
+    'insurance', 'life insurance', 'health insurance', 'vehicle insurance',
+    'bike insurance', 'car insurance', 'policy premium'
+  ],
+  'gift': ['gift', 'donation', 'charity', 'donate', 'present', 'shagun', 'chanda'],
   'travel': ['travel', 'trip', 'vacation', 'holiday', 'hotel', 'flight', 'airline', 'booking', 'tour'],
-  'subscription': ['subscription', 'membership', 'premium', 'renew', 'renewal', 'monthly', 'weekly subscription'],
-  'groceries': ['supermarket', 'mart', 'store', 'market', 'provisions'],
+  'subscription': ['subscription', 'membership', 'premium', 'renew', 'renewal'],
+  'groceries': ['supermarket', 'mart', 'store', 'market', 'provisions', 'kirana', 'rashan', 'ration'],
 };
 
 /// Scores a user category against spoken text by checking:
 ///  1. Full category name mentioned in text (highest confidence)
 ///  2. Individual words from category name appearing in text
-///  3. Keyword group matches (e.g. "groceries" → food group)
-///  4. Income/expense type bonus
+///  3. Keyword group matches (e.g. "petrol" → transport group)
 int _scoreCategory(String catLower, String lowerText, List<String> catWords) {
   int score = 0;
 
-  // 1. Full category name appears in speech (e.g. "groceries" matches "Groceries & Household")
+  // 1. Full category name appears in speech (e.g. "transport" matches "Transport")
   if (lowerText.contains(catLower)) {
-    score += catLower.length * 3;
+    score += catLower.length * 4;
   }
 
   // 2. Any word from the category name appears in speech
-  //    (e.g. category "Eating Out" → speech mentions "eating" or "out")
   for (final word in catWords) {
     if (word.length >= 3 && lowerText.contains(word)) {
-      score += word.length * 2;
+      score += word.length * 3;
     }
   }
 
   // 3. Keyword group matching — find which keyword groups relate to this category
-  //    then check how many of those keywords appear in the speech
   final matchedGroups = <String>{};
   for (final entry in _keywordCategoryMap.entries) {
     final groupKey = entry.key;
     final groupKeywords = entry.value;
 
-    // Does this category relate to this keyword group?
     final relatesToGroup = catLower.contains(groupKey) ||
         groupKey.contains(catLower) ||
-        catWords.any((w) => groupKeywords.any((kw) => w.contains(kw) || kw.contains(w)));
+        catWords.any((w) => groupKeywords.any((kw) => w == kw || kw.contains(w) || w.contains(kw)));
 
     if (relatesToGroup) {
       matchedGroups.add(groupKey);
@@ -88,8 +119,8 @@ int _scoreCategory(String catLower, String lowerText, List<String> catWords) {
   // Score each matched group's keywords found in the text
   for (final group in matchedGroups) {
     for (final kw in _keywordCategoryMap[group]!) {
-      if (lowerText.contains(kw)) {
-        score += kw.length;
+      if (RegExp(r'\b' + RegExp.escape(kw) + r'\b').hasMatch(lowerText) || lowerText.contains(kw)) {
+        score += kw.length * 2;
       }
     }
   }
@@ -97,20 +128,52 @@ int _scoreCategory(String catLower, String lowerText, List<String> catWords) {
   return score;
 }
 
-String _matchCategoryByKeywords(String text, List<CategoryType> userCategories) {
+String _matchCategoryByKeywords(String text, List<CategoryType> userCategories, String type) {
   final lower = text.toLowerCase();
 
+  // STRICT RULE: Only consider categories that match the detected transaction type!
+  // An expense MUST NEVER be assigned to an income category, and vice versa.
+  final eligibleCategories = userCategories
+      .where((c) => c.transactionType.toLowerCase() == type.toLowerCase())
+      .toList();
+
+  if (eligibleCategories.isEmpty) {
+    return type == 'income' ? 'Salary' : 'General';
+  }
+
   final scores = <String, int>{};
-  for (final cat in userCategories) {
+  for (final cat in eligibleCategories) {
     final catLower = cat.name.toLowerCase();
     final catWords = catLower.split(RegExp(r'[\s/&,()\-+]+')).where((w) => w.length >= 2).toList();
 
     int score = _scoreCategory(catLower, lower, catWords);
 
-    // Income/expense type bonus
-    if (cat.transactionType == 'income') {
-      final incomeWords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus', 'freelance', 'business'];
-      if (incomeWords.any((w) => lower.contains(w))) score += 8;
+    // Direct high-confidence boost for common everyday transactions
+    if (type == 'expense') {
+      if ((catLower.contains('transport') || catLower.contains('fuel') || catLower.contains('travel') || catLower.contains('vehicle')) &&
+          (lower.contains('petrol') || lower.contains('diesel') || lower.contains('fuel') || lower.contains('cng') || lower.contains('auto') || lower.contains('cab') || lower.contains('uber') || lower.contains('ola'))) {
+        score += 30;
+      }
+      if ((catLower.contains('food') || catLower.contains('dine') || catLower.contains('restaurant')) &&
+          (lower.contains('tea') || lower.contains('chai') || lower.contains('coffee') || lower.contains('lunch') || lower.contains('dinner') || lower.contains('pizza') || lower.contains('burger') || lower.contains('swiggy') || lower.contains('zomato'))) {
+        score += 30;
+      }
+      if ((catLower.contains('bill') || catLower.contains('utility')) &&
+          (lower.contains('bill') || lower.contains('electricity') || lower.contains('recharge') || lower.contains('bijli') || lower.contains('wifi') || lower.contains('water'))) {
+        score += 30;
+      }
+      if ((catLower.contains('grocer') || catLower.contains('mart')) &&
+          (lower.contains('grocery') || lower.contains('groceries') || lower.contains('milk') || lower.contains('doodh') || lower.contains('sabzi') || lower.contains('vegetables'))) {
+        score += 30;
+      }
+    } else {
+      // Income boosts
+      if (catLower.contains('salary') && (lower.contains('salary') || lower.contains('paycheck') || lower.contains('credited'))) {
+        score += 30;
+      }
+      if (catLower.contains('freelance') && (lower.contains('freelance') || lower.contains('client') || lower.contains('project'))) {
+        score += 30;
+      }
     }
 
     if (score > 0) scores[cat.name] = score;
@@ -120,18 +183,48 @@ String _matchCategoryByKeywords(String text, List<CategoryType> userCategories) 
     return scores.entries.reduce((a, b) => a.value > b.value ? a : b).key;
   }
 
-  final type = _detectType(text);
-  final fallback = userCategories.where((c) => c.transactionType == type).toList()
-    ..sort((a, b) => a.name.length.compareTo(b.name.length));
-  if (fallback.isNotEmpty) return fallback.first.name;
+  // Fallback to logical default category within the same transaction type
+  if (type == 'expense') {
+    if (lower.contains('petrol') || lower.contains('diesel') || lower.contains('fuel') || lower.contains('auto') || lower.contains('cab')) {
+      final transportCat = eligibleCategories.firstWhere(
+        (c) => c.name.toLowerCase().contains('transport') || c.name.toLowerCase().contains('fuel') || c.name.toLowerCase().contains('travel'),
+        orElse: () => eligibleCategories.first,
+      );
+      return transportCat.name;
+    }
+    if (lower.contains('food') || lower.contains('tea') || lower.contains('chai') || lower.contains('coffee') || lower.contains('lunch') || lower.contains('dinner')) {
+      final foodCat = eligibleCategories.firstWhere(
+        (c) => c.name.toLowerCase().contains('food') || c.name.toLowerCase().contains('dining'),
+        orElse: () => eligibleCategories.first,
+      );
+      return foodCat.name;
+    }
+  }
 
-  return 'General';
+  eligibleCategories.sort((a, b) => a.name.length.compareTo(b.name.length));
+  return eligibleCategories.first.name;
 }
 
 String _detectType(String text) {
   final lower = text.toLowerCase();
-  final incomeWords = ['salary', 'received', 'got', 'credited', 'bonus', 'profit', 'dividend', 'refund', 'income', 'plus', 'freelance', 'business'];
-  final expenseWords = ['spent', 'paid', 'bought', 'gave', 'bill', 'purchase', 'debited', 'minus', 'gave', 'pay', 'buy'];
+
+  // Explicit income keywords: user specifically talking about earning, getting money, or receiving
+  final incomeWords = [
+    'salary', 'income', 'earned', 'earning', 'received', 'credited', 'bonus',
+    'dividend', 'refund', 'cashback', 'profit', 'got paid', 'client paid',
+    'he sent me', 'she sent me', 'sent me', 'received from', 'got from',
+    'paisa aaya', 'paise aaye', 'mila', 'mile', 'aaya', 'aaye'
+  ];
+
+  // Explicit expense keywords
+  final expenseWords = [
+    'spent', 'paid', 'bought', 'gave', 'bill', 'purchase', 'debited', 'minus',
+    'kharcha', 'kharch', 'petrol', 'diesel', 'fuel', 'cng', 'recharge', 'food',
+    'coffee', 'tea', 'chai', 'lunch', 'dinner', 'auto', 'cab', 'uber', 'ola',
+    'metro', 'bus', 'fare', 'toll', 'grocery', 'groceries', 'doodh', 'milk',
+    'vegetables', 'sabzi', 'medicine', 'dawai', 'rent', 'kiraya', 'electricity',
+    'bijli', 'water', 'paani', 'wifi', 'internet', 'movie', 'shopping'
+  ];
 
   for (final w in incomeWords) {
     if (lower.contains(w)) return 'income';
@@ -139,6 +232,7 @@ String _detectType(String text) {
   for (final w in expenseWords) {
     if (lower.contains(w)) return 'expense';
   }
+  // Default to expense because everyday voice logs ("100 rupees petrol", "50 coffee") are expenses
   return 'expense';
 }
 
@@ -149,6 +243,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   bool _isProcessing = false;
   int _placeholderIndex = 0;
   Timer? _placeholderTimer;
+  Timer? _silenceTimer;
   Transaction? _lastSavedTx;
   bool _showConfirmation = false;
 
@@ -176,6 +271,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
   @override
   void dispose() {
     _placeholderTimer?.cancel();
+    _silenceTimer?.cancel();
     _controller.dispose();
     _speech.stop();
     super.dispose();
@@ -193,6 +289,18 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
     }
   }
 
+  void _stopListeningAndProcess(String recognizedText) {
+    _silenceTimer?.cancel();
+    _silenceTimer = null;
+    if (!_isListening) return;
+    _speech.stop();
+    setState(() => _isListening = false);
+    final text = recognizedText.trim();
+    if (text.isNotEmpty) {
+      _processInput(text);
+    }
+  }
+
   Future<void> _toggleListening() async {
     final isOffline = ref.read(isOfflineProvider).valueOrNull ?? false;
 
@@ -202,24 +310,61 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
     }
 
     if (_isListening) {
+      _silenceTimer?.cancel();
+      _silenceTimer = null;
       await _speech.stop();
       setState(() => _isListening = false);
+      if (_controller.text.trim().isNotEmpty) {
+        _processInput(_controller.text.trim());
+      }
     } else {
-      bool available = await _speech.initialize();
+      bool available = await _speech.initialize(
+        onError: (val) {
+          debugPrint('Speech error: ${val.errorMsg}');
+          _silenceTimer?.cancel();
+          _silenceTimer = null;
+          if (mounted) setState(() => _isListening = false);
+        },
+        onStatus: (status) {
+          debugPrint('Speech status: $status');
+          if (status == 'done' || status == 'notListening') {
+            if (_isListening) {
+              _silenceTimer?.cancel();
+              _silenceTimer = null;
+              if (mounted) {
+                setState(() => _isListening = false);
+                if (_controller.text.trim().isNotEmpty) {
+                  _processInput(_controller.text.trim());
+                }
+              }
+            }
+          }
+        },
+      );
       if (available) {
         setState(() => _isListening = true);
         _speech.listen(
           localeId: _speechLocale,
+          listenMode: stt.ListenMode.confirmation,
+          pauseFor: const Duration(seconds: 2),
+          listenFor: const Duration(seconds: 30),
+          cancelOnError: false,
           onResult: (val) {
             _controller.text = val.recognizedWords;
-            if (val.finalResult) {
-              if (!_isListening) return;
-              _isListening = false;
-              _speech.stop();
-              setState(() {});
-              _processInput(val.recognizedWords);
-            } else {
-              setState(() {});
+            setState(() {});
+
+            // Auto-stop after silence threshold (1.8s of no new speech)
+            _silenceTimer?.cancel();
+            if (val.recognizedWords.trim().isNotEmpty) {
+              _silenceTimer = Timer(const Duration(milliseconds: 1800), () {
+                _stopListeningAndProcess(_controller.text);
+              });
+            }
+
+            // Also trigger if speech recognition reports final result
+            if (val.finalResult && val.recognizedWords.trim().isNotEmpty) {
+              _silenceTimer?.cancel();
+              _stopListeningAndProcess(val.recognizedWords);
             }
           },
         );
@@ -303,12 +448,21 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       final type = parsed['type'] as String;
       final categoryName = parsed['category'] as String;
 
-      final matchedCat = categories.firstWhere(
+      // STRICT TYPE ISOLATION: Expense categories must only come from expenses; Income from income.
+      final eligibleCategories = categories
+          .where((c) => c.transactionType.toLowerCase() == type.toLowerCase())
+          .toList();
+
+      final matchedCat = eligibleCategories.firstWhere(
         (c) => c.name.toLowerCase() == categoryName.toLowerCase(),
-        orElse: () => categories.firstWhere(
-          (c) => c.transactionType == type,
-          orElse: () => CategoryType(id: '', name: categoryName, color: '#3B82F6', transactionType: type),
-        ),
+        orElse: () => eligibleCategories.isNotEmpty
+            ? eligibleCategories.first
+            : CategoryType(
+                id: '',
+                name: categoryName,
+                color: type == 'income' ? '#10B981' : '#3B82F6',
+                transactionType: type,
+              ),
       );
 
       final tx = Transaction(
@@ -316,7 +470,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         workspaceId: workspaceId,
         amount: (parsed['amount'] as num).toDouble(),
         category: matchedCat.name,
-        categoryType: matchedCat.transactionType,
+        categoryType: type, // Always identical to transaction type so expense distribution stays accurate
         date: DateTime.now().millisecondsSinceEpoch,
         note: parsed['note'] as String? ?? text,
         type: type,
@@ -416,8 +570,8 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
     // 2. Determine Type
     final type = _detectType(input);
 
-    // 3. Match Category using smart keyword engine
-    final category = _matchCategoryByKeywords(input, userCategories);
+    // 3. Match Category using smart keyword engine strictly within matching type
+    final category = _matchCategoryByKeywords(input, userCategories, type);
 
     // 4. Extract Note — strip amount and known words
     String note = input;

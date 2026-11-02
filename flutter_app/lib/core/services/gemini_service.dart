@@ -814,11 +814,16 @@ The input might be in English, Hindi, Hinglish, Spanish, French, German, or Port
 Rules:
 1. If an amount is found, return it as a number.
 2. Identify the type: "income" or "expense".
-3. Assign a logical category.
+- Crucial: Only classify as "income" if there is explicit earning or receiving language (e.g., "salary", "earned", "received", "credited", "got paid", "client payment", "he sent me", "paisa aaya").
+- Everyday spending (e.g. "petrol", "diesel", "fuel", "coffee", "tea", "chai", "food", "dinner", "recharge", "groceries", "milk", "auto", "cab", "uber") MUST be classified as "expense".
+3. Assign a logical category matching the type:
+- If type is "expense", the category MUST be an expense category (e.g. "Transport" for petrol/diesel/cab/auto, "Food" for dining/groceries/tea/coffee, "Bills" for recharge/electricity, "Shopping", "Entertainment"). NEVER assign an income category like "Salary" to an expense!
+- If type is "income", the category MUST be an income category (e.g. "Salary", "Freelance", "Investment", "Bonus", "Other Income").
 4. Create a clean note/title in English.
 5. If no amount is found or input is unclear, return status: "error".
 
 Examples:
+- "100 rupees ki petrol" -> {"amount": 100, "category": "Transport", "type": "expense", "note": "Petrol", "status": "success"}
 - "Spent 200 on pizza" -> {"amount": 200, "category": "Food", "type": "expense", "note": "Pizza", "status": "success"}
 - "Salary received 50000" -> {"amount": 50000, "category": "Salary", "type": "income", "note": "Monthly Salary", "status": "success"}
 - "Paid rent 1500" -> {"amount": 1500, "category": "Rent", "type": "expense", "note": "House Rent", "status": "success"}
