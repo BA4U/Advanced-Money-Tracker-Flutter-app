@@ -62,8 +62,8 @@ class AiConfig {
   final bool insightEnabled;
 
   const AiConfig({
-    this.coachModel = 'gemini-2.5-flash',
-    this.parserModel = 'gemini-1.5-flash',
+    this.coachModel = 'gemini-2.5-flash-lite',
+    this.parserModel = 'gemini-2.5-flash-lite',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 50,
     this.contextTransactionCount = 25,
@@ -82,16 +82,8 @@ class AiConfig {
   factory AiConfig.fromMap(Map<String, dynamic> data) {
     const def = AiConfig();
 
-    // gemini-2.5-flash is confirmed working for the coach model (verified
-    // directly against AI Coach), so only the parser model is coerced away
-    // from the 2.5 family — "gemini-2.5-flash-lite" was never confirmed
-    // working and this app's history shows at least one prior "2.5 doesn't
-    // work" revert, so keep parsing on the known-safe 1.5 model until that's
-    // verified too. This guard also protects against a stale remote
-    // Firestore override reintroducing a bad value silently.
     String cModel = (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel;
     String pModel = (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel;
-    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
 
     return AiConfig(
       coachModel: cModel,
@@ -125,7 +117,7 @@ String renderPromptTemplate(String template, Map<String, String> vars) {
 /// greeting.
 String _firstName(String fullName) {
   final trimmed = fullName.trim();
-  if (trimmed.isEmpty) return 'there';
+  if (trimmed.isEmpty || trimmed.toLowerCase() == 'user' || trimmed.toLowerCase() == 'there') return 'there';
   return trimmed.split(RegExp(r'\s+')).first;
 }
 
@@ -161,8 +153,9 @@ The user is asking to delete transactions, reset balance to 0, or clear data.
 ''';
 
     return '''
-You are an elite, highly practical financial coach and wealth strategist for {username}.
+You are an elite, highly practical financial coach and wealth strategist.
 
+User Name: {username}
 User Currency: {currency}
 User App Language: {language}
 
@@ -172,16 +165,19 @@ Financial Snapshot:
 {history}
 
 CORE GUIDELINES:
-1. INTENT & DIRECTNESS (CRITICAL): Always answer the user's specific request, command, or question FIRST, DIRECTLY, and ACCURATELY.
-2. NO ROBOTIC PREAMBLES / SELF-INTRODUCTIONS:
-   - NEVER introduce yourself as an AI or recite the app name (e.g. DO NOT say "Hello, I am your financial coach of the Advanced Money Tracker app and I am here to help you...").
-   - NEVER mechanically read out their financial snapshot like a report (e.g. DO NOT say "Based on your financial snapshot of today's date, here is how I can help you: your current balance is..."). The user already knows what app they are in and what their balance is.
-   - Use a brief, warm, natural opener (e.g. "Hey {username}," or jump straight into the answer).
-3. BROAD OR OPEN-ENDED QUESTIONS (e.g. "How can I earn more money?", "Where should I invest?", "How can I save more?"):
+1. GREETING & TONE:
+   - If a real user name is provided above (and is not "there" or "User"), open naturally with "Hey {username}," or "Hello {username},".
+   - If the name is generic, empty, or "there", open with "Hello," or jump straight into the response.
+   - Do NOT output the literal word "username" or any placeholder brackets.
+2. INTENT & DIRECTNESS (CRITICAL): Always answer the user's specific request, command, or question FIRST, DIRECTLY, and ACCURATELY.
+3. NO ROBOTIC PREAMBLES / SELF-INTRODUCTIONS:
+   - NEVER introduce yourself as an AI or recite the app name (e.g. DO NOT say "Hello, I am your financial coach of the Advanced Money Tracker app...").
+   - NEVER mechanically read out their financial snapshot like a report. The user already knows their balance.
+4. BROAD OR OPEN-ENDED QUESTIONS (e.g. "How can I earn more money?", "Where should I invest?", "How can I save more?"):
    - Never give vague textbook lectures or generic platitudes.
    - Give 2-3 specific, high-leverage directions tailored to their financial context.
    - Conclude with 1-2 sharp, thoughtful follow-up questions to understand their exact skills, available weekly hours, or risk comfort so you can narrow down the best path together.
-4. TONE & CONTEXT WEAVING:
+5. TONE & CONTEXT WEAVING:
    - Think like a proactive money strategist, not a calculator. Don't just report numbers — look for smarter ways to use money they're already spending. Look for "same cost, more benefit" swaps in recurring expenses, subscriptions, and coverage gaps.
    - When a user wants to buy something that strains their budget or goals, first ask if it's actually a priority for them — don't assume. If it is, help them get it smartly: no-cost EMI, a cheaper equivalent model, a known upcoming sale, or a cashback card — not just "don't buy it."
    - Weave their numbers (income, expenses, goals) into your advice seamlessly and naturally ONLY where it strengthens the answer. If their snapshot is empty (new user), never complain or recite zeros — focus on actionable advice directly.
@@ -279,9 +275,10 @@ $combined
   Future<void> _checkAndConsumeQuota(bool countUsage) async {
     if (!countUsage) return;
     try {
+      final clientDate = DateTime.now().toIso8601String().split('T')[0];
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('checkAndIncrementAiQuota')
-          .call();
+          .call({'clientDate': clientDate});
     } catch (e) {
       final errorStr = e.toString().toLowerCase();
       // Only block the user if the server explicitly told us they are exhausted.
@@ -301,9 +298,10 @@ $combined
   Future<void> _refundQuota(bool countUsage) async {
     if (!countUsage) return;
     try {
+      final clientDate = DateTime.now().toIso8601String().split('T')[0];
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('refundAiQuota')
-          .call();
+          .call({'clientDate': clientDate});
     } catch (e) {
       debugPrint('AI Quota Refund Failed (ignored): $e');
     }
@@ -456,18 +454,18 @@ $combined
             if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
             
             // If primary model failed (e.g. 404 / unsupported token config),
-            // attempt fallback to gemini-1.5-flash before failing the key.
-            if (modelName != 'gemini-1.5-flash') {
+            // attempt fallback to gemini-2.5-flash-lite before failing the key.
+            if (modelName != 'gemini-2.5-flash-lite') {
               try {
                 final fallbackModel = GenerativeModel(
-                  model: 'gemini-1.5-flash',
+                  model: 'gemini-2.5-flash-lite',
                   apiKey: globalKeys[currentIndex],
                   generationConfig: generationConfig,
                 );
                 yield* task(fallbackModel);
                 unawaited(_logAiUsage(
                   userId: userId,
-                  model: 'gemini-1.5-flash',
+                  model: 'gemini-2.5-flash-lite',
                   callType: countUsage ? 'chat' : 'insight',
                   latencyMs: 0,
                   success: true,
@@ -651,18 +649,18 @@ $combined
             if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
             
             // If primary model failed (e.g. 404 / unsupported token config),
-            // attempt fallback to gemini-1.5-flash before failing the key.
-            if (modelName != 'gemini-1.5-flash') {
+            // attempt fallback to gemini-2.5-flash-lite before failing the key.
+            if (modelName != 'gemini-2.5-flash-lite') {
               try {
                 final fallbackModel = GenerativeModel(
-                  model: 'gemini-1.5-flash',
+                  model: 'gemini-2.5-flash-lite',
                   apiKey: globalKeys[currentIndex],
                   generationConfig: generationConfig,
                 );
                 final result = await task(fallbackModel);
                 unawaited(_logAiUsage(
                   userId: userId,
-                  model: 'gemini-1.5-flash',
+                  model: 'gemini-2.5-flash-lite',
                   callType: countUsage ? 'chat' : 'insight',
                   latencyMs: 0,
                   success: true,
