@@ -61,7 +61,7 @@ service cloud.firestore {
       // themselves 'pro' tier or reset their own AI usage counter with a
       // single Firestore write.
       function protectedUserFields() {
-        return ['tier', 'aiUsageCount', 'aiDailyLimit', 'lastAiUsageDate',
+        return ['tier', 'aiDailyLimit',
                 'planExpiresAt', 'smartAdvisor', 'lastUpgradeAt',
                 'paymentStatus', 'paymentId'];
       }
