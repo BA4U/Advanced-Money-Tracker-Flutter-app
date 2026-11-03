@@ -418,7 +418,7 @@ exports.acceptWorkspaceInvite = onCall({ region: "us-central1" }, async (request
  * Reads user's tier and daily usage, rejects if limit exceeded,
  * and atomically increments the counter on success.
  */
-async function checkAiQuota(userId) {
+async function checkAiQuota(userId, clientDate) {
   const userRef = db.collection('users').doc(userId);
   const userDoc = await userRef.get();
   if (!userDoc.exists) {
