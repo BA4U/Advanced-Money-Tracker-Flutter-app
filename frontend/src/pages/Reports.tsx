@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { Card } from '../components/Card';
 import { Dropdown } from '../components/Dropdown';
-import { BarChart3, TrendingUp, Download, Share2, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { BarChart3, TrendingUp, Download, Share2, ChevronLeft, ChevronRight, X, Calendar as CalendarIcon } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { subscribeToTransactions, calculateBalance, getUserProfile, getCurrencySymbol } from '../services/firestore';
@@ -392,18 +392,26 @@ export function Reports() {
 
             {/* View Toggle */}
             <div className="view-toggle-container">
-                <div className="view-toggle">
+                <div className="view-toggle" role="tablist">
                     <button
-                        className={viewMode === 'calendar' ? 'active' : ''}
+                        type="button"
+                        role="tab"
+                        aria-selected={viewMode === 'calendar'}
+                        className={clsx('view-toggle-btn', viewMode === 'calendar' && 'active')}
                         onClick={() => setViewMode('calendar')}
                     >
-                        Calendar
+                        <CalendarIcon size={18} />
+                        <span>Calendar</span>
                     </button>
                     <button
-                        className={viewMode === 'trend' ? 'active' : ''}
+                        type="button"
+                        role="tab"
+                        aria-selected={viewMode === 'trend'}
+                        className={clsx('view-toggle-btn', viewMode === 'trend' && 'active')}
                         onClick={() => setViewMode('trend')}
                     >
-                        Trend
+                        <TrendingUp size={18} />
+                        <span>Trend</span>
                     </button>
                 </div>
             </div>
