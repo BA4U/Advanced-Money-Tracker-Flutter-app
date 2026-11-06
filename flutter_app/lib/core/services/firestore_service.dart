@@ -924,37 +924,12 @@ class FirestoreService {
     bool createAdjustmentTxn = false,
     bool deleteReceiptImages = true,
   }) async {
-    // 1. Batch delete transactions in safe chunks with timeout
-    final txCollection = transactions;
-    for (var i = 0; i < transactionsToDelete.length; i += 400) {
-      final end = (i + 400 < transactionsToDelete.length) ? i + 400 : transactionsToDelete.length;
-      final chunk = transactionsToDelete.sublist(i, end);
-      final batch = _db.batch();
-      for (final tx in chunk) {
-        if (tx.id != null) {
-          batch.delete(txCollection.doc(tx.id));
-        }
-      }
-      try {
-        await batch.commit().timeout(const Duration(seconds: 4));
-      } catch (e) {
-        debugPrint('[FreshStart] Batch delete warning/timeout: $e');
-      }
-    }
-
-    // 2. Balance adjustment / reset with timeout
     final wsRef = workspaces.doc(workspaceId);
-    if (targetBalance != null) {
-      try {
-        await wsRef.set({
-          'totalBalance': targetBalance,
-          'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-        }, cf.SetOptions(merge: true)).timeout(const Duration(seconds: 4));
-      } catch (e) {
-        debugPrint('[FreshStart] Balance reset warning/timeout: $e');
-      }
-    } else if (transactionsToDelete.isNotEmpty) {
-      // Recalculate net impact of deleted transactions
+    final txCollection = transactions;
+
+    // Calculate balance delta if targetBalance is not explicitly given
+    double? delta;
+    if (targetBalance == null && transactionsToDelete.isNotEmpty) {
       double netIncome = 0;
       double netExpense = 0;
       for (final tx in transactionsToDelete) {
@@ -964,22 +939,56 @@ class FirestoreService {
           netExpense += tx.amount;
         }
       }
-      final delta = netExpense - netIncome; // Deleting expense restores funds, deleting income removes
-      if (delta != 0) {
-        try {
-          await wsRef.update({
-            'totalBalance': cf.FieldValue.increment(delta),
-            'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-          }).timeout(const Duration(seconds: 4));
-        } catch (e) {
-          debugPrint('[FreshStart] Balance delta update warning/timeout: $e');
+      final calculatedDelta = netExpense - netIncome;
+      if (calculatedDelta != 0) {
+        delta = calculatedDelta;
+      }
+    }
+
+    if (transactionsToDelete.isEmpty) {
+      // Just update workspace balance if requested
+      if (targetBalance != null) {
+        await wsRef.update({
+          'totalBalance': targetBalance,
+          'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      }
+    } else {
+      // Batch delete transactions in safe chunks of 400
+      for (var i = 0; i < transactionsToDelete.length; i += 400) {
+        final end = (i + 400 < transactionsToDelete.length) ? i + 400 : transactionsToDelete.length;
+        final chunk = transactionsToDelete.sublist(i, end);
+        final isLastChunk = (end == transactionsToDelete.length);
+        final batch = _db.batch();
+
+        for (final tx in chunk) {
+          if (tx.id != null) {
+            batch.delete(txCollection.doc(tx.id));
+          }
         }
+
+        // Attach workspace update to the final chunk so it commits atomically
+        if (isLastChunk) {
+          if (targetBalance != null) {
+            batch.update(wsRef, {
+              'totalBalance': targetBalance,
+              'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+            });
+          } else if (delta != null) {
+            batch.update(wsRef, {
+              'totalBalance': cf.FieldValue.increment(delta),
+              'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+            });
+          }
+        }
+
+        await batch.commit();
       }
     }
 
     // 3. Log activity safely without blocking
-    try {
-      await recordLog(
+    unawaited(
+      recordLog(
         workspaceId: workspaceId,
         userId: userId,
         userName: userName,
@@ -991,7 +1000,9 @@ class FirestoreService {
           'targetBalance': targetBalance,
           'timestamp': DateTime.now().millisecondsSinceEpoch,
         },
-      ).timeout(const Duration(seconds: 3));
-    } catch (_) {}
+      ).catchError((e) {
+        debugPrint('[FreshStart] recordLog warning: $e');
+      }),
+    );
   }
 }
