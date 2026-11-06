@@ -220,10 +220,14 @@ $combined
       return _cachedConfig!;
     }
     try {
-      final doc = await _db.collection('system_config').doc('ai_config').get();
+      final doc = await _db
+          .collection('system_config')
+          .doc('ai_config')
+          .get()
+          .timeout(const Duration(seconds: 2));
       _cachedConfig = AiConfig.fromMap(doc.data() ?? {});
     } catch (_) {
-      _cachedConfig = const AiConfig();
+      _cachedConfig = _cachedConfig ?? const AiConfig();
     }
     _configFetchedAt = now;
     return _cachedConfig!;
@@ -277,8 +281,12 @@ $combined
     try {
       final clientDate = DateTime.now().toIso8601String().split('T')[0];
       await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('checkAndIncrementAiQuota')
-          .call({'clientDate': clientDate});
+          .httpsCallable(
+            'checkAndIncrementAiQuota',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 2)),
+          )
+          .call({'clientDate': clientDate})
+          .timeout(const Duration(seconds: 2));
     } catch (e) {
       final errorStr = e.toString().toLowerCase();
       // Only block the user if the server explicitly told us they are exhausted.
@@ -300,8 +308,12 @@ $combined
     try {
       final clientDate = DateTime.now().toIso8601String().split('T')[0];
       await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('refundAiQuota')
-          .call({'clientDate': clientDate});
+          .httpsCallable(
+            'refundAiQuota',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 2)),
+          )
+          .call({'clientDate': clientDate})
+          .timeout(const Duration(seconds: 2));
     } catch (e) {
       debugPrint('AI Quota Refund Failed (ignored): $e');
     }
@@ -356,12 +368,16 @@ $combined
 
   Future<String?> _checkResponseCache(String promptHash) async {
     try {
-      final doc = await _db.collection('ai_response_cache').doc(promptHash).get();
+      final doc = await _db
+          .collection('ai_response_cache')
+          .doc(promptHash)
+          .get()
+          .timeout(const Duration(seconds: 2));
       if (!doc.exists) return null;
       final data = doc.data()!;
       final cachedAt = (data['cachedAt'] as Timestamp).toDate();
       if (DateTime.now().difference(cachedAt).inHours > 24) {
-        await _db.collection('ai_response_cache').doc(promptHash).delete();
+        unawaited(_db.collection('ai_response_cache').doc(promptHash).delete());
         return null;
       }
       return data['response'] as String?;
@@ -389,12 +405,18 @@ $combined
   }) async* {
     bool quotaConsumed = false;
     try {
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data() ?? {};
+      Map<String, dynamic> userData = {};
+      try {
+        final userDoc = await _db.collection('users').doc(userId).get().timeout(const Duration(seconds: 2));
+        userData = userDoc.data() ?? {};
+      } catch (_) {}
       final String tier = userData['tier'] ?? 'free';
 
       final secureStorage = SecureStorageService();
-      final String? userProvidedKey = await secureStorage.read('gemini_api_key');
+      String? userProvidedKey;
+      try {
+        userProvidedKey = await secureStorage.read('gemini_api_key');
+      } catch (_) {}
       final trimmedKey = userProvidedKey?.trim();
 
       if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
@@ -407,11 +429,18 @@ $combined
       await _checkAndConsumeQuota(countUsage);
       quotaConsumed = countUsage;
 
-      final configDoc = await _db.collection('system_config').doc('ai_keys').get();
-      final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
+      final List<String> globalKeys = [];
+      try {
+        final configDoc = await _db
+            .collection('system_config')
+            .doc('ai_keys')
+            .get()
+            .timeout(const Duration(seconds: 2));
+        globalKeys.addAll(List<String>.from(configDoc.data()?['keys'] ?? []));
+      } catch (_) {}
 
       const defaultSeedKey = 'AIzaSyCJ1cnlysYEkISXYdphsKMX4ekYbrR23tc';
-      if (globalKeys.isEmpty) {
+      if (globalKeys.isEmpty || !globalKeys.contains(defaultSeedKey)) {
         globalKeys.add(defaultSeedKey);
       }
 
@@ -419,61 +448,43 @@ $combined
       for (int i = 0; i < globalKeys.length; i++) {
         int currentIndex = (startIndex + i) % globalKeys.length;
         int retryCount = 0;
-        const maxRetries = 2;
+        const maxRetries = 1;
 
         while (retryCount <= maxRetries) {
           try {
             final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
             final stream = task(model);
 
-            final buffer = StringBuffer();
+            bool yieldedChunk = false;
             await for (final chunk in stream) {
-              buffer.write(chunk);
-              yield chunk;
+              if (chunk.isNotEmpty) {
+                yieldedChunk = true;
+                yield chunk;
+              }
             }
 
-            unawaited(_logAiUsage(
-              userId: userId,
-              model: modelName,
-              callType: countUsage ? 'chat' : 'insight',
-              latencyMs: 0,
-              success: true,
-            ));
-
-            return;
+            if (yieldedChunk) {
+              unawaited(_logAiUsage(
+                userId: userId,
+                model: modelName,
+                callType: countUsage ? 'chat' : 'insight',
+                latencyMs: 0,
+                success: true,
+              ));
+              return;
+            }
+            break;
           } catch (e) {
             debugPrint('Gemini Key Error (Index $currentIndex): $e');
             final msg = e.toString();
             if (msg.contains('503') || msg.contains('500')) {
               retryCount++;
               if (retryCount <= maxRetries) {
-                await Future.delayed(Duration(milliseconds: 500 * retryCount));
+                await Future.delayed(Duration(milliseconds: 300 * retryCount));
                 continue;
               }
             }
-            if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
-            
-            // If primary model failed (e.g. 404 / unsupported token config),
-            // attempt fallback to gemini-2.5-flash-lite before failing the key.
-            if (modelName != 'gemini-2.5-flash-lite') {
-              try {
-                final fallbackModel = GenerativeModel(
-                  model: 'gemini-2.5-flash-lite',
-                  apiKey: globalKeys[currentIndex],
-                  generationConfig: generationConfig,
-                );
-                yield* task(fallbackModel);
-                unawaited(_logAiUsage(
-                  userId: userId,
-                  model: 'gemini-2.5-flash-lite',
-                  callType: countUsage ? 'chat' : 'insight',
-                  latencyMs: 0,
-                  success: true,
-                ));
-                return;
-              } catch (_) {}
-            }
-            rethrow;
+            break;
           }
         }
       }
@@ -497,8 +508,11 @@ $combined
   }) async* {
     try {
       final config = await getConfig();
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data() ?? {};
+      Map<String, dynamic> userData = {};
+      try {
+        final userDoc = await _db.collection('users').doc(userId).get().timeout(const Duration(seconds: 2));
+        userData = userDoc.data() ?? {};
+      } catch (_) {}
       final currency = userData['currency'] ?? 'INR';
       final username = _firstName(userData['displayName'] as String? ?? 'there');
       final tier = userData['tier'] ?? 'free';
@@ -558,6 +572,8 @@ $combined
         final hash = _hashPrompt(prompt);
         unawaited(_saveResponseCache(hash, fullText));
       }
+    } on AiQuotaExhaustedException catch (e) {
+      yield e.message;
     } catch (e) {
       yield "I'm having trouble processing your request right now. Please try again in a moment.";
     }
@@ -724,8 +740,11 @@ $combined
   }) async {
     try {
       final config = await getConfig();
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data() ?? {};
+      Map<String, dynamic> userData = {};
+      try {
+        final userDoc = await _db.collection('users').doc(userId).get().timeout(const Duration(seconds: 2));
+        userData = userDoc.data() ?? {};
+      } catch (_) {}
       final currency = userData['currency'] ?? 'INR';
       final username = _firstName(userData['displayName'] as String? ?? 'there');
       final tier = userData['tier'] ?? 'free';

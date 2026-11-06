@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/guided_spotlight_overlay.dart'
+    show showWalkthroughProvider;
 import '../../../core/widgets/app_scaffold.dart'
     show unsavedChangesGuardProvider;
 import '../../../core/services/auth_service.dart';
@@ -19,6 +21,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/router/app_router.dart' show rootNavigatorKey;
 import '../../../core/services/secure_storage_service.dart';
 import '../../../core/services/app_lock_service.dart';
 import '../../../core/providers/locale_provider.dart';
@@ -802,6 +805,25 @@ class _ProfileTab extends ConsumerWidget {
                       trailing: Icon(PhosphorIcons.caretRight(),
                           size: 16, color: AppColors.textMuted),
                     ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      onTap: () {
+                        ref.read(showWalkthroughProvider.notifier).state = true;
+                        context.go('/');
+                      },
+                      leading: Icon(PhosphorIcons.compass(),
+                          color: AppColors.primaryColor),
+                      title: const Text('Replay App Tour',
+                          style: TextStyle(
+                              color: AppColors.textMain,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14)),
+                      subtitle: const Text('Interactive feature walkthrough',
+                          style: TextStyle(
+                              color: AppColors.textMuted, fontSize: 11)),
+                      trailing: Icon(PhosphorIcons.caretRight(),
+                          size: 16, color: AppColors.textMuted),
+                    ),
                   ],
                 ),
               ),
@@ -1037,7 +1059,9 @@ class _ProfileTab extends ConsumerWidget {
         );
       }
     } finally {
-      if (context.mounted) Navigator.pop(context); // dismiss the loading dialog
+      if (rootNavigatorKey.currentState?.canPop() == true) {
+        rootNavigatorKey.currentState?.pop();
+      }
     }
   }
 
@@ -1219,35 +1243,26 @@ class _ProfileTab extends ConsumerWidget {
     );
 
     if (confirmed == true) {
+      if (context.mounted) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) =>
+              const Center(child: CircularProgressIndicator(color: AppColors.primaryColor)),
+        );
+      }
+
       try {
-        if (context.mounted) {
-          showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (context) =>
-                const Center(child: CircularProgressIndicator()),
-          );
-        }
-
-        // The Fix: Delete the Auth user FIRST.
-        // If this fails (due to recent login req), Firestore data remains safe.
-        // If it succeeds, we proceed to wipe the Firestore data.
         await auth.deleteAccount(ref);
-
-        if (context.mounted) {
-          Navigator.of(context, rootNavigator: true).pop(); // Remove loading
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('Account and data deleted successfully.'),
-                backgroundColor: AppColors.success),
-          );
-        }
       } catch (e) {
-        if (context.mounted)
-          Navigator.of(context, rootNavigator: true).pop(); // Remove loading
+        if (rootNavigatorKey.currentState?.canPop() == true) {
+          rootNavigatorKey.currentState?.pop();
+        }
 
         if (e.toString().contains('requires-recent-login')) {
           if (context.mounted) {
+            final isGoogle =
+                user.providerData.any((p) => p.providerId == 'google.com');
             showDialog(
               context: context,
               builder: (ctx) => AlertDialog(
@@ -1256,21 +1271,37 @@ class _ProfileTab extends ConsumerWidget {
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: AppColors.textMain)),
-                content: const Text(
-                    'For your security, you need to sign in again before deleting your account.',
-                    style: TextStyle(color: AppColors.textMuted)),
+                content: Text(
+                    isGoogle
+                        ? 'For security, please tap below to verify your Google account and complete deletion.'
+                        : 'For security, please sign in again before deleting your account.',
+                    style: const TextStyle(color: AppColors.textMuted)),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(24)),
                 actions: [
                   TextButton(
-                      onPressed: () async {
-                        Navigator.pop(ctx);
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Cancel',
+                        style: TextStyle(color: AppColors.textMuted)),
+                  ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      if (isGoogle) {
+                        final reauthed = await auth.reauthenticate();
+                        if (reauthed && context.mounted) {
+                          _handleDeleteAccount(context, ref);
+                        }
+                      } else {
                         await ref.read(authServiceProvider).signOut();
-                      },
-                      child: const Text('Sign In Again',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primaryColor))),
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.danger),
+                    child: Text(isGoogle ? 'Verify & Delete' : 'Sign In Again',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, color: Colors.white)),
+                  ),
                 ],
               ),
             );
@@ -1284,6 +1315,21 @@ class _ProfileTab extends ConsumerWidget {
             );
           }
         }
+        return;
+      }
+
+      // Deletion succeeded: close dialog safely
+      if (rootNavigatorKey.currentState?.canPop() == true) {
+        rootNavigatorKey.currentState?.pop();
+      }
+
+      if (context.mounted) {
+        context.go('/welcome');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Account and data deleted successfully.'),
+              backgroundColor: AppColors.success),
+        );
       }
     }
   }
@@ -1343,26 +1389,30 @@ class _ProfileTab extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(100),
-                    border: Border.all(color: badgeColor.withOpacity(0.3)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, color: badgeColor, size: 14),
-                      const SizedBox(width: 6),
-                      Text(label,
-                          style: TextStyle(
-                              color: badgeColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.5)),
-                    ],
+                InkWell(
+                  onTap: () => openPaywall(context),
+                  borderRadius: BorderRadius.circular(100),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(100),
+                      border: Border.all(color: badgeColor.withOpacity(0.3)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, color: badgeColor, size: 14),
+                        const SizedBox(width: 6),
+                        Text(label,
+                            style: TextStyle(
+                                color: badgeColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5)),
+                      ],
+                    ),
                   ),
                 ),
                 if (expiresAt != null && tier != 'free')
@@ -1484,80 +1534,7 @@ class _PreferencesTab extends ConsumerWidget {
                         .toList(),
                     onChanged: onMonthlyCycleStartChanged,
                   ),
-                  const SizedBox(height: 24),
-                  const Text('AI Configuration',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryColor)),
                   const SizedBox(height: 12),
-                  if (tier != 'pro')
-                    GestureDetector(
-                      onTap: () => openPaywall(context),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: AppColors.border.withOpacity(0.4)),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.purple.withOpacity(0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(PhosphorIcons.lockKey(),
-                                  color: Colors.purple.withOpacity(0.6),
-                                  size: 20),
-                            ),
-                            const SizedBox(width: 16),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Gemini API Key',
-                                      style: TextStyle(
-                                          color: AppColors.textMuted,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14)),
-                                  SizedBox(height: 2),
-                                  Text(
-                                      'Unlimited AI is a PRO feature. Upgrade to unlock.',
-                                      style: TextStyle(
-                                          color: AppColors.textMuted,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500)),
-                                ],
-                              ),
-                            ),
-                            Icon(PhosphorIcons.caretRight(),
-                                color: AppColors.textMuted.withOpacity(0.5),
-                                size: 16),
-                          ],
-                        ),
-                      ),
-                    )
-                  else
-                    TextFormField(
-                      controller: apiKeyController,
-                      obscureText: true,
-                      style: const TextStyle(color: AppColors.textMain),
-                      decoration: InputDecoration(
-                        labelText: 'Gemini API Key',
-                        prefixIcon: Icon(PhosphorIcons.key(),
-                            color: AppColors.primaryColor),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16)),
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        hintText: 'Paste your Gemini API key here',
-                      ),
-                    ),
-                  const SizedBox(height: 24),
                   SwitchListTile(
                     title: const Text('Show End-of-Month Projections',
                         style: TextStyle(

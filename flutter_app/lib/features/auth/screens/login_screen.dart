@@ -146,12 +146,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       final result = await ref.read(authServiceProvider).signInWithGoogle();
       final user = result.user;
       if (user != null) {
-        await ref.read(firestoreServiceProvider).syncUserProfile(user);
-        await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
-              user.uid,
-              user.email ?? '',
-              user.displayName,
-            );
+        try {
+          await ref.read(firestoreServiceProvider).syncUserProfile(user);
+          await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
+                user.uid,
+                user.email ?? '',
+                user.displayName,
+              );
+        } catch (e) {
+          debugPrint('[Login] syncUserProfile non-fatal error: $e');
+        }
       }
     } catch (e) {
       if (mounted) {

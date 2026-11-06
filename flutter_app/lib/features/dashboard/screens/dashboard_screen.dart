@@ -22,7 +22,6 @@ import '../widgets/dashboard_pie_chart.dart';
 import '../widgets/ai_insight_card.dart';
 import '../widgets/floating_ai_coach_button.dart';
 import '../../../core/providers/tutorial_keys_provider.dart';
-import '../../../core/widgets/guided_spotlight_overlay.dart';
 import '../../workspace/providers/workspace_provider.dart';
 import '../../workspace_v2/providers/permissions_provider.dart';
 import '../../workspace_v2/utils/rbac_helper.dart';
@@ -330,21 +329,6 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  bool _showWalkthrough = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final completed = await GuidedSpotlightOverlay.hasCompleted();
-      if (!completed && mounted) {
-        setState(() {
-          _showWalkthrough = true;
-        });
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -368,14 +352,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           bottom: 16,
           child: FloatingAiCoachButton(),
         ),
-        if (_showWalkthrough)
-          GuidedSpotlightOverlay(
-            onCompleted: () {
-              if (mounted) {
-                setState(() => _showWalkthrough = false);
-              }
-            },
-          ),
       ],
     );
   }
@@ -580,7 +556,7 @@ class _DashboardView extends ConsumerWidget {
                             _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                             const SizedBox(height: 12),
                             if (canCreate)
-                              Container(key: smartInputKey, child: SmartAiInput(currency: data.currency))
+                              SmartAiInput(currency: data.currency, micKey: smartInputKey)
                             else
                               const _ViewOnlyQuickLogBanner(),
                             const SizedBox(height: 32),
@@ -611,9 +587,9 @@ class _DashboardView extends ConsumerWidget {
                       _SectionHeader(title: context.l10n.quickLog, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
                       if (canCreate)
-                        Container(key: smartInputKey, child: SmartAiInput(currency: data.currency))
+                        SmartAiInput(currency: data.currency, micKey: smartInputKey)
                       else
-                        const _ViewOnlyQuickLogBanner(),
+                        Container(key: smartInputKey, child: const _ViewOnlyQuickLogBanner()),
                       const SizedBox(height: 24),
                       _SectionHeader(title: context.l10n.expenseDistribution, actionLabel: '', onAction: null),
                       const SizedBox(height: 12),
@@ -1232,47 +1208,52 @@ class _TransactionItem extends StatelessWidget {
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))).withOpacity(0.3),
-                                width: 0.8,
+                      Builder(
+                        builder: (context) {
+                          final catColor = CategoryTypes.resolveColor(tx.category, categoryType: tx.categoryType);
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: catColor.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: catColor.withOpacity(0.3),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color: catColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4.5),
+                                    Text(
+                                      tx.category,
+                                      style: TextStyle(
+                                        color: catColor,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 5,
-                                  height: 5,
-                                  decoration: BoxDecoration(
-                                    color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 4.5),
-                                Text(
-                                  tx.category,
-                                  style: TextStyle(
-                                    color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(Formatters.dateShort(tx.date),
-                              style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
-                        ],
+                              Text(Formatters.dateShort(tx.date),
+                                  style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),

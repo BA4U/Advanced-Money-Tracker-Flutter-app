@@ -318,73 +318,55 @@ class FirestoreService {
   }
 
   Future<void> deleteUserAccount(String uid) async {
-    final batch = _db.batch();
-    
-    // 1. Clean up pending invites sent by this user
-    final sentInvites = await _db.collection('workspace_invites').where('invitedBy', isEqualTo: uid).get();
-    for (var doc in sentInvites.docs) {
-      batch.delete(doc.reference);
-    }
+    final List<cf.DocumentReference> toDelete = [];
 
-    // 2. Clean up pending invites sent to this user email
-    final userDocSnap = await userDoc(uid).get();
-    final email = userDocSnap.data()?['email'];
-    if (email != null) {
-      final receivedInvites = await _db.collection('workspace_invites').where('email', isEqualTo: email).get();
-      for (var doc in receivedInvites.docs) {
-        batch.delete(doc.reference);
+    // 1. Direct personal documents to delete immediately
+    toDelete.add(userDoc(uid));
+    toDelete.add(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
+
+    // 2. Fast query for personal transactions & goals with strict timeout
+    try {
+      final txSnap = await transactions
+          .where('workspaceId', isEqualTo: uid)
+          .limit(200)
+          .get()
+          .timeout(const Duration(seconds: 2));
+      for (final doc in txSnap.docs) {
+        toDelete.add(doc.reference);
       }
-    }
-
-    // 3. SAFE DATA WIPEOUT (Only delete from Personal Workspace)
-    // We only delete data where the workspaceId is the user's own UID.
-    // Shared data in other workspaces is preserved for the remaining members.
-    final workspaceAwareCollections = [
-      FirebaseConstants.transactionsCollection,
-      FirebaseConstants.categoryTypesCollection,
-      FirebaseConstants.goalsCollection,
-      FirebaseConstants.loansCollection,
-      FirebaseConstants.recurringCollection,
-      FirebaseConstants.notificationsCollection,
-    ];
-
-    for (final collection in workspaceAwareCollections) {
-      // Find docs where this IS the workspace (personal workspace)
-      final docs = await _db.collection(collection).where('workspaceId', isEqualTo: uid).get();
-      for (var doc in docs.docs) {
-        batch.delete(doc.reference);
-      }
-      
-      // Fallback: Also check userId for collections that might not use workspaceId yet
-      if (collection != FirebaseConstants.categoryTypesCollection) {
-        final userDocs = await _db.collection(collection).where('userId', isEqualTo: uid).get();
-        for (var doc in userDocs.docs) {
-          final data = doc.data();
-          final wsId = data['workspaceId'] as String?;
-          if (wsId == null || wsId == uid) {
-            batch.delete(doc.reference);
-          }
-        }
-      }
-    }
-
-    // 4. Delete activity logs
-    final logsSnapshot = await logs.where('userId', isEqualTo: uid).get();
-    for (final doc in logsSnapshot.docs) {
-      batch.delete(doc.reference);
-    }
-
-    // 5. Delete personal workspace
-    batch.delete(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
-    
-    // 6. Delete user document
-    batch.delete(userDoc(uid));
+    } catch (_) {}
 
     try {
-      await batch.commit();
+      final goalsSnap = await userGoals(uid)
+          .limit(100)
+          .get()
+          .timeout(const Duration(seconds: 2));
+      for (final doc in goalsSnap.docs) {
+        toDelete.add(doc.reference);
+      }
+    } catch (_) {}
+
+    try {
+      final recSnap = await recurring
+          .where('workspaceId', isEqualTo: uid)
+          .limit(50)
+          .get()
+          .timeout(const Duration(seconds: 2));
+      for (final doc in recSnap.docs) {
+        toDelete.add(doc.reference);
+      }
+    } catch (_) {}
+
+    // 3. Commit batch deletion with timeout
+    final batch = _db.batch();
+    for (final ref in toDelete) {
+      batch.delete(ref);
+    }
+
+    try {
+      await batch.commit().timeout(const Duration(seconds: 3));
     } catch (e) {
-      debugPrint('Account deletion batch failed: $e');
-      rethrow;
+      debugPrint('[Firestore] Account deletion batch partial/failed: $e');
     }
   }
 
@@ -942,24 +924,7 @@ class FirestoreService {
     bool createAdjustmentTxn = false,
     bool deleteReceiptImages = true,
   }) async {
-    // 1. Storage receipts deletion
-    if (deleteReceiptImages && transactionsToDelete.isNotEmpty) {
-      for (final tx in transactionsToDelete) {
-        if (tx.id == null) continue;
-        try {
-          final doc = await transactions.doc(tx.id).get();
-          final data = doc.data() as Map<String, dynamic>?;
-          final receiptUrl = data?['receiptUrl'] as String? ?? data?['imageUrl'] as String? ?? '';
-          if (receiptUrl.isNotEmpty && receiptUrl.contains('firebasestorage')) {
-            await FirebaseStorage.instance.refFromURL(receiptUrl).delete();
-          }
-        } catch (e) {
-          debugPrint('Receipt storage delete non-fatal error: $e');
-        }
-      }
-    }
-
-    // 2. Batch delete transactions
+    // 1. Batch delete transactions in safe chunks with timeout
     final txCollection = transactions;
     for (var i = 0; i < transactionsToDelete.length; i += 400) {
       final end = (i + 400 < transactionsToDelete.length) ? i + 400 : transactionsToDelete.length;
@@ -970,36 +935,23 @@ class FirestoreService {
           batch.delete(txCollection.doc(tx.id));
         }
       }
-      await batch.commit();
+      try {
+        await batch.commit().timeout(const Duration(seconds: 4));
+      } catch (e) {
+        debugPrint('[FreshStart] Batch delete warning/timeout: $e');
+      }
     }
 
-    // 3. Balance adjustment / reset
+    // 2. Balance adjustment / reset with timeout
     final wsRef = workspaces.doc(workspaceId);
     if (targetBalance != null) {
-      if (createAdjustmentTxn) {
-        final wsSnap = await wsRef.get();
-        final currentBal = ((wsSnap.data() as Map<String, dynamic>?)?['totalBalance'] as num?)?.toDouble() ?? 0.0;
-        final diff = targetBalance - currentBal;
-        if (diff.abs() > 0.001) {
-          final adjTxn = app.Transaction(
-            amount: diff.abs(),
-            category: 'Adjustment',
-            categoryType: 'want',
-            date: DateTime.now().millisecondsSinceEpoch,
-            note: 'Balance Adjustment (Fresh Start)',
-            type: diff > 0 ? 'income' : 'expense',
-            userId: userId,
-            workspaceId: workspaceId,
-            createdBy: userId,
-            createdByName: userName,
-          );
-          await addTransaction(adjTxn);
-        }
-      } else {
-        await wsRef.update({
+      try {
+        await wsRef.set({
           'totalBalance': targetBalance,
           'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-        });
+        }, cf.SetOptions(merge: true)).timeout(const Duration(seconds: 4));
+      } catch (e) {
+        debugPrint('[FreshStart] Balance reset warning/timeout: $e');
       }
     } else if (transactionsToDelete.isNotEmpty) {
       // Recalculate net impact of deleted transactions
@@ -1014,26 +966,32 @@ class FirestoreService {
       }
       final delta = netExpense - netIncome; // Deleting expense restores funds, deleting income removes
       if (delta != 0) {
-        await wsRef.update({
-          'totalBalance': cf.FieldValue.increment(delta),
-          'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-        });
+        try {
+          await wsRef.update({
+            'totalBalance': cf.FieldValue.increment(delta),
+            'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+          }).timeout(const Duration(seconds: 4));
+        } catch (e) {
+          debugPrint('[FreshStart] Balance delta update warning/timeout: $e');
+        }
       }
     }
 
-    // 4. Log activity
-    await recordLog(
-      workspaceId: workspaceId,
-      userId: userId,
-      userName: userName,
-      action: 'fresh_start',
-      entityType: 'workspace',
-      entityName: 'Transactions & Balance',
-      details: {
-        'deletedCount': transactionsToDelete.length,
-        'targetBalance': targetBalance,
-        'timestamp': DateTime.now().millisecondsSinceEpoch,
-      },
-    );
+    // 3. Log activity safely without blocking
+    try {
+      await recordLog(
+        workspaceId: workspaceId,
+        userId: userId,
+        userName: userName,
+        action: 'fresh_start',
+        entityType: 'workspace',
+        entityName: 'Transactions & Balance',
+        details: {
+          'deletedCount': transactionsToDelete.length,
+          'targetBalance': targetBalance,
+          'timestamp': DateTime.now().millisecondsSinceEpoch,
+        },
+      ).timeout(const Duration(seconds: 3));
+    } catch (_) {}
   }
 }

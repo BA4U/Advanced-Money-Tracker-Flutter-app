@@ -743,31 +743,36 @@ class _TransactionCard extends StatelessWidget {
                           maxLines: 1, overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 3),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 5,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 4.5),
-                            Flexible(
-                              child: Text(
-                                tx.category,
-                                style: TextStyle(
-                                  color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                        Builder(
+                          builder: (context) {
+                            final catColor = CategoryTypes.resolveColor(tx.category, categoryType: tx.categoryType);
+                            return Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: catColor,
+                                    shape: BoxShape.circle,
+                                  ),
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
+                                const SizedBox(width: 4.5),
+                                Flexible(
+                                  child: Text(
+                                    tx.category,
+                                    style: TextStyle(
+                                      color: catColor,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -843,47 +848,52 @@ class _TransactionCard extends StatelessWidget {
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))).withOpacity(0.3),
-                                width: 0.8,
+                      Builder(
+                        builder: (context) {
+                          final catColor = CategoryTypes.resolveColor(tx.category, categoryType: tx.categoryType);
+                          return Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: catColor.withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: catColor.withOpacity(0.3),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 5,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color: catColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4.5),
+                                    Text(
+                                      tx.category,
+                                      style: TextStyle(
+                                        color: catColor,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 5,
-                                  height: 5,
-                                  decoration: BoxDecoration(
-                                    color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 4.5),
-                                Text(
-                                  tx.category,
-                                  style: TextStyle(
-                                    color: Color(int.parse(CategoryTypes.getColor(tx.categoryType).replaceAll('#', '0xFF'))),
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(Formatters.dateShort(tx.date),
-                              style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
-                        ],
+                              Text(Formatters.dateShort(tx.date),
+                                  style: const TextStyle(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),

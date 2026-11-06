@@ -117,7 +117,39 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         }
         await batch.commit();
       } else {
-        tiers = query.docs.map((doc) => SubscriptionTier.fromMap(doc.data(), doc.id)).toList();
+        tiers = query.docs.map((doc) {
+          final tier = SubscriptionTier.fromMap(doc.data(), doc.id);
+          // Sanitize features to filter out deprecated/false offerings
+          final cleanedFeatures = tier.features.where((f) {
+            final lower = f.toLowerCase();
+            if (lower.contains('1-on-1') || lower.contains('review session')) return false;
+            if (lower.contains('api key') || lower.contains('bring your own')) return false;
+            return true;
+          }).toList();
+          if (tier.id == 'pro' && !cleanedFeatures.any((f) => f.toLowerCase().contains('unlimited ai'))) {
+            cleanedFeatures.insert(1, 'Unlimited AI Wealth Coach & advice');
+          }
+          return SubscriptionTier(
+            id: tier.id,
+            name: tier.name,
+            price: tier.price,
+            originalPrice: tier.originalPrice,
+            yearlyPrice: tier.yearlyPrice,
+            originalYearlyPrice: tier.originalYearlyPrice,
+            currency: tier.currency,
+            billingCycle: tier.billingCycle,
+            features: cleanedFeatures,
+            styleConfig: tier.styleConfig,
+            description: tier.id == 'pro'
+                ? 'For those who want to achieve their financial goals'
+                : (tier.id == 'premium' || tier.id == 'savvy'
+                    ? 'Save your expenses'
+                    : tier.description.replaceAll(RegExp(r'BYO AI key|1-on-1', caseSensitive: false), 'unlimited AI')),
+            badge: tier.badge,
+            offerLabel: tier.offerLabel,
+            offerEndsAt: tier.offerEndsAt,
+          );
+        }).toList();
       }
       state = state.copyWith(tiers: tiers, loading: false);
     } catch (e) {
@@ -136,9 +168,9 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         description: 'Perfect for starters',
         features: [
           'Track unlimited transactions',
-          'Basic budgeting & goals',
-          'Sync across personal devices',
-          'Standard community support'
+          'Smart category organization & search',
+          'Basic monthly budget limits',
+          'Cross-device cloud backup & sync',
         ],
         styleConfig: {'color': '#757575'},
       ),
@@ -153,13 +185,14 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         billingCycle: 'month',
         badge: 'MOST POPULAR',
         offerLabel: 'LIMITED TIME',
-        description: 'For growing wealth',
+        description: 'Save your expenses',
         features: [
           'Everything in Free',
-          'AI-powered financial coach & insights',
+          'AI Financial Coach (50 insights / day)',
           'Unlimited collaborative workspaces',
           'Custom category icons & colors',
-          'Priority customer support'
+          'Real-time budget alerts & notifications',
+          'Priority customer support',
         ],
         styleConfig: {'color': '#10B981', 'is_glowing': true},
       ),
@@ -172,16 +205,17 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         originalYearlyPrice: 9999,
         currency: 'INR',
         billingCycle: 'month',
-        description: 'For ultimate wealth building',
+        badge: 'ULTIMATE',
+        description: 'For those who want to achieve their financial goals',
         features: [
-          'Everything in Premium',
-          'Unlimited AI (Bring your own API key)',
+          'Everything in Savvy',
+          'Unlimited AI Wealth Coach & advice',
           'Advanced 10-year wealth projections',
           'Export data to Excel, CSV & PDF',
-          'Granular role-based team access',
-          'One 1-on-1 financial review session/yr'
+          'Granular role-based workspace permissions',
+          'Early access to new wealth features',
         ],
-        styleConfig: {'color': '#6366F1'},
+        styleConfig: {'color': '#F59E0B'},
       ),
     ];
   }
@@ -234,10 +268,6 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
 
     state = state.copyWith(loading: true);
     try {
-      final productId = paymentData?['productId'] as String?;
-      final expiresAt = paymentData?['expiresAt'] as int?;
-      final source = paymentData?['source'] as String?;
-
       // The Firestore sync for a purchase is performed by a single owner:
       //   • Mobile (RevenueCat): this notifier's own RevenueCat listener,
       //     which fires on every CustomerInfo update (including right after a

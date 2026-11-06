@@ -62,7 +62,7 @@ class FloatingAiCoachButton extends ConsumerWidget {
                       width: 6,
                       height: 6,
                       decoration: const BoxDecoration(
-                        color: AppColors.accent,
+                        color: AppColors.warning,
                         shape: BoxShape.circle,
                       ),
                     ),

@@ -45,7 +45,7 @@ class PhosphorIcon extends Icon {
           Opacity(
             opacity: duotoneSecondaryOpacity,
             child: Icon(
-              duotoneIcon.secondary,
+              duotoneIcon.secondary.iconData,
               key: key,
               size: size,
               fill: fill,

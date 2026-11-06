@@ -295,7 +295,7 @@ abstract class AppLocalizations {
   /// No description provided for @noLoans.
   ///
   /// In en, this message translates to:
-  /// **'No loans yet'**
+  /// **'Track money you lend or borrow in one clean place.'**
   String get noLoans;
 
   /// No description provided for @budget.

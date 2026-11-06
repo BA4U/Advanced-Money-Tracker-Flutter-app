@@ -1,5 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -12,15 +14,19 @@ class SpotlightStep {
   final GlobalKey key;
   final String title;
   final String prompt;
+  final String subPrompt;
   final IconData icon;
 
   const SpotlightStep({
     required this.key,
     required this.title,
     required this.prompt,
+    required this.subPrompt,
     required this.icon,
   });
 }
+
+final showWalkthroughProvider = StateProvider<bool>((ref) => false);
 
 class GuidedSpotlightOverlay extends ConsumerStatefulWidget {
   final VoidCallback onCompleted;
@@ -32,23 +38,33 @@ class GuidedSpotlightOverlay extends ConsumerStatefulWidget {
 
   /// Check whether the user has already completed the walkthrough.
   static Future<bool> hasCompleted() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('has_completed_walkthrough') ?? false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool('has_completed_walkthrough') ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Mark the walkthrough as completed in SharedPreferences and Firestore.
   static Future<void> markCompleted(WidgetRef ref) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('has_completed_walkthrough', true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('has_completed_walkthrough', true);
+    } catch (e) {
+      debugPrint('[Walkthrough] SharedPreferences error: $e');
+    }
 
     final user = ref.read(currentUserProvider);
     if (user != null) {
       try {
-        await ref.read(firestoreServiceProvider).userDoc(user.uid).update({
-          'hasCompletedWalkthrough': true,
-        });
-      } catch (_) {
-        // Non-blocking if offline or user doc not yet synced
+        await ref
+            .read(firestoreServiceProvider)
+            .userDoc(user.uid)
+            .update({'hasCompletedWalkthrough': true})
+            .timeout(const Duration(seconds: 2));
+      } catch (e) {
+        debugPrint('[Walkthrough] Firestore sync error: $e');
       }
     }
   }
@@ -62,12 +78,16 @@ class _GuidedSpotlightOverlayState
     extends ConsumerState<GuidedSpotlightOverlay>
     with SingleTickerProviderStateMixin {
   int _currentStepIndex = 0;
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  int _retryCount = 0;
+  late final FocusNode _focusNode;
+  late final AnimationController _pulseController;
+  late final Animation<double> _pulseAnimation;
 
   @override
   void initState() {
     super.initState();
+    _focusNode = FocusNode();
+
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -76,12 +96,30 @@ class _GuidedSpotlightOverlayState
     _pulseAnimation = Tween<double>(begin: 0.0, end: 8.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    // Initial frame layout trigger & keyboard focus
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _focusNode.requestFocus();
+        setState(() {});
+      }
+    });
   }
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _pulseController.dispose();
     super.dispose();
+  }
+
+  void _dismissWalkthrough() {
+    HapticFeedback.lightImpact();
+    // 1. Immediately dismiss overlay to prevent freezing
+    widget.onCompleted();
+
+    // 2. Persist completion asynchronously in background
+    GuidedSpotlightOverlay.markCompleted(ref);
   }
 
   List<SpotlightStep> _buildSteps(TutorialKeys keys) {
@@ -89,57 +127,66 @@ class _GuidedSpotlightOverlayState
       SpotlightStep(
         key: keys.micKey,
         title: 'Step 1 of 4 • Voice & Quick-Log',
-        prompt: "Tap the mic and try saying: 'Salary 50000'",
+        prompt: 'Tap the mic to try voice logging, or click Next',
+        subPrompt: "Try saying: 'Salary 50000' or 'Spent 100 on snacks'",
         icon: PhosphorIcons.microphone(PhosphorIconsStyle.fill),
       ),
       SpotlightStep(
         key: keys.addButtonKey,
         title: 'Step 2 of 4 • Add Expenses',
-        prompt: "Tap '+' to add expenses (e.g. '50 rs coffee')",
+        prompt: "Tap '+' to open transaction modal, or click Next",
+        subPrompt: 'Quickly record an income or expense manually',
         icon: PhosphorIcons.plusCircle(PhosphorIconsStyle.fill),
       ),
       SpotlightStep(
         key: keys.goalsTabKey,
         title: 'Step 3 of 4 • Financial Goals',
-        prompt: 'Track & hit your financial targets',
+        prompt: "Tap 'Goals' to view targets, or click Next",
+        subPrompt: 'Set savings targets and track your financial milestones',
         icon: PhosphorIcons.target(PhosphorIconsStyle.fill),
       ),
       SpotlightStep(
         key: keys.aiCoachFabKey,
         title: 'Step 4 of 4 • AI Wealth Coach',
-        prompt: 'We will help you achieve your financial goals',
+        prompt: 'Tap the AI Coach for smart insights, or click Done',
+        subPrompt: 'Get tailored financial suggestions powered by Gemini AI',
         icon: PhosphorIcons.sparkle(PhosphorIconsStyle.fill),
       ),
     ];
   }
 
   Rect? _getTargetRect(GlobalKey key) {
-    final context = key.currentContext;
-    if (context == null) return null;
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.hasSize) return null;
+    final targetContext = key.currentContext;
+    if (targetContext == null) return null;
+    final targetRenderBox = targetContext.findRenderObject() as RenderBox?;
+    if (targetRenderBox == null ||
+        !targetRenderBox.hasSize ||
+        !targetRenderBox.attached) {
+      return null;
+    }
 
-    final offset = renderBox.localToGlobal(Offset.zero);
-    final size = renderBox.size;
+    final globalOffset = targetRenderBox.localToGlobal(Offset.zero);
+    final size = targetRenderBox.size;
+    if (size.width <= 0 || size.height <= 0) return null;
 
-    // Add gentle padding around target
     const padding = 8.0;
     return Rect.fromLTWH(
-      offset.dx - padding,
-      offset.dy - padding,
+      globalOffset.dx - padding,
+      globalOffset.dy - padding,
       size.width + (padding * 2),
       size.height + (padding * 2),
     );
   }
 
-  void _nextStep(int totalSteps) async {
+  void _nextStep(int totalSteps) {
+    HapticFeedback.selectionClick();
     if (_currentStepIndex < totalSteps - 1) {
       setState(() {
         _currentStepIndex++;
+        _retryCount = 0;
       });
     } else {
-      await GuidedSpotlightOverlay.markCompleted(ref);
-      widget.onCompleted();
+      _dismissWalkthrough();
     }
   }
 
@@ -151,44 +198,85 @@ class _GuidedSpotlightOverlayState
     final targetRect = _getTargetRect(currentStep.key);
     final screenSize = MediaQuery.of(context).size;
 
-    return Stack(
-      children: [
-        // Darkened background with cutout for target
-        AnimatedBuilder(
-          animation: _pulseAnimation,
-          builder: (context, child) {
-            return CustomPaint(
-              size: screenSize,
-              painter: _SpotlightPainter(
-                targetRect: targetRect,
-                pulseOffset: _pulseAnimation.value,
-              ),
-            );
-          },
-        ),
+    // If target widget is still laying out, retry up to 25 frames
+    if (targetRect == null && _retryCount < 25) {
+      _retryCount++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return const SizedBox.shrink();
+    }
 
-        // Tooltip card positioned dynamically above or below the target
-        if (targetRect != null)
-          _buildTooltipCard(
-            context: context,
-            screenSize: screenSize,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _dismissWalkthrough();
+        }
+      },
+      child: KeyboardListener(
+        focusNode: _focusNode,
+        autofocus: true,
+        onKeyEvent: (event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            _dismissWalkthrough();
+          }
+        },
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerUp: (event) {
+            final liveRect = _getTargetRect(currentStep.key) ?? targetRect;
+            if (liveRect != null && liveRect.contains(event.position)) {
+              // The user tapped the highlighted action (mic, +, goals, etc.)!
+              // Dismiss walkthrough so the action natively takes place without visual clutter.
+              _dismissWalkthrough();
+            }
+          },
+          child: HoleTouchBlocker(
             targetRect: targetRect,
-            step: currentStep,
-            stepIndex: _currentStepIndex,
-            totalSteps: steps.length,
-          )
-        else
-          // Fallback if target render box is still laying out
-          Center(
-            child: _buildFallbackCard(
-              step: currentStep,
-              stepIndex: _currentStepIndex,
-              totalSteps: steps.length,
-            ),
+            child: Stack(
+            children: [
+              // Darkened background with spotlight cutout for target
+              AnimatedBuilder(
+                animation: _pulseAnimation,
+                builder: (context, child) {
+                  final liveRect = _getTargetRect(currentStep.key) ?? targetRect;
+                  return CustomPaint(
+                    size: screenSize,
+                    painter: _SpotlightPainter(
+                      targetRect: liveRect,
+                      pulseOffset: _pulseAnimation.value,
+                    ),
+                  );
+                },
+              ),
+
+              // Tooltip card positioned dynamically relative to target
+              if (targetRect != null)
+                _buildTooltipCard(
+                  context: context,
+                  screenSize: screenSize,
+                  targetRect: targetRect,
+                  step: currentStep,
+                  stepIndex: _currentStepIndex,
+                  totalSteps: steps.length,
+                )
+              else
+                Center(
+                  child: _buildFallbackCard(
+                    step: currentStep,
+                    stepIndex: _currentStepIndex,
+                    totalSteps: steps.length,
+                  ),
+                ),
+            ],
           ),
-      ],
-    );
-  }
+        ),
+      ),
+    ),
+  );
+}
 
   Widget _buildTooltipCard({
     required BuildContext context,
@@ -198,32 +286,21 @@ class _GuidedSpotlightOverlayState
     required int stepIndex,
     required int totalSteps,
   }) {
-    // If target is in lower half of screen, place card above it; otherwise below it
     final isLowerHalf = targetRect.center.dy > (screenSize.height / 2);
     const cardMargin = 20.0;
     const cardWidth = 320.0;
 
-    double topPosition;
-    if (isLowerHalf) {
-      topPosition = max(
-        cardMargin,
-        targetRect.top - 170, // Height estimated for compact card + spacing
-      );
-    } else {
-      topPosition = min(
-        screenSize.height - 200,
-        targetRect.bottom + 16,
-      );
-    }
-
-    // Center horizontally relative to screen
     final leftPosition = max(
       cardMargin,
-      (screenSize.width - cardWidth) / 2,
+      min(
+        (screenSize.width - cardWidth) / 2,
+        screenSize.width - cardWidth - cardMargin,
+      ),
     );
 
     return Positioned(
-      top: topPosition,
+      top: !isLowerHalf ? targetRect.bottom + 14 : null,
+      bottom: isLowerHalf ? (screenSize.height - targetRect.top) + 14 : null,
       left: leftPosition,
       width: min(cardWidth, screenSize.width - (cardMargin * 2)),
       child: Material(
@@ -232,22 +309,22 @@ class _GuidedSpotlightOverlayState
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: AppColors.primaryColor.withOpacity(0.6),
+              color: AppColors.primaryColor.withOpacity(0.7),
               width: 1.5,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.6),
+                color: Colors.black.withOpacity(0.65),
                 blurRadius: 24,
                 spreadRadius: 2,
                 offset: const Offset(0, 8),
               ),
               BoxShadow(
-                color: AppColors.primaryColor.withOpacity(0.15),
-                blurRadius: 16,
-                spreadRadius: -4,
+                color: AppColors.primaryColor.withOpacity(0.2),
+                blurRadius: 18,
+                spreadRadius: -3,
               ),
             ],
           ),
@@ -255,7 +332,7 @@ class _GuidedSpotlightOverlayState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header row with step badge and icon
+              // Header row
               Row(
                 children: [
                   Container(
@@ -264,8 +341,11 @@ class _GuidedSpotlightOverlayState
                       color: AppColors.primaryColor.withOpacity(0.15),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(step.icon,
-                        color: AppColors.primaryColor, size: 16),
+                    child: Icon(
+                      step.icon,
+                      color: AppColors.primaryColor,
+                      size: 16,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -279,11 +359,33 @@ class _GuidedSpotlightOverlayState
                       ),
                     ),
                   ),
+                  TextButton.icon(
+                    onPressed: _dismissWalkthrough,
+                    icon: Icon(
+                      PhosphorIcons.x(PhosphorIconsStyle.bold),
+                      size: 13,
+                      color: AppColors.textMuted,
+                    ),
+                    label: const Text(
+                      'Skip',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
-              // Punchy prompt text
+              // Action prompt
               Text(
                 step.prompt,
                 style: const TextStyle(
@@ -291,6 +393,15 @@ class _GuidedSpotlightOverlayState
                   fontWeight: FontWeight.w700,
                   fontSize: 14.5,
                   height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                step.subPrompt,
+                style: const TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
               const SizedBox(height: 16),
@@ -374,20 +485,30 @@ class _GuidedSpotlightOverlayState
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(color: AppColors.primaryColor, width: 1.5),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              step.title,
-              style: const TextStyle(
-                color: AppColors.primaryColor,
-                fontWeight: FontWeight.w800,
-                fontSize: 12,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  step.title,
+                  style: const TextStyle(
+                    color: AppColors.primaryColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(PhosphorIcons.x(),
+                      size: 16, color: AppColors.textMuted),
+                  onPressed: _dismissWalkthrough,
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             Text(
@@ -417,6 +538,54 @@ class _GuidedSpotlightOverlayState
   }
 }
 
+/// Allows touch events inside [targetRect] to pass through directly to the
+/// underlying target widget (so the mic, (+) button, etc. execute their actual
+/// functions natively), while absorbing touches on the dimmed background.
+class HoleTouchBlocker extends SingleChildRenderObjectWidget {
+  final Rect? targetRect;
+
+  const HoleTouchBlocker({
+    super.key,
+    required this.targetRect,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderHoleTouchBlocker(targetRect: targetRect);
+  }
+
+  @override
+  void updateRenderObject(
+      BuildContext context, covariant _RenderHoleTouchBlocker renderObject) {
+    renderObject.targetRect = targetRect;
+  }
+}
+
+class _RenderHoleTouchBlocker extends RenderProxyBox {
+  Rect? targetRect;
+
+  _RenderHoleTouchBlocker({this.targetRect});
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    // 1. If inside the target cutout, do NOT consume the hit — let it fall through
+    // to the underlying widget natively!
+    if (targetRect != null && targetRect!.contains(position)) {
+      return false;
+    }
+
+    // 2. If hitting the tooltip card or other children, let them handle it
+    if (hitTestChildren(result, position: position)) {
+      return true;
+    }
+
+    // 3. Otherwise, absorb the touch on the dimmed background
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+}
+
 /// CustomPainter that renders a dimmed overlay with a transparent hole
 /// cut out around the target Rect, plus a pulsating highlight border.
 class _SpotlightPainter extends CustomPainter {
@@ -442,11 +611,10 @@ class _SpotlightPainter extends CustomPainter {
       return;
     }
 
+    final isCircular = (targetRect!.width - targetRect!.height).abs() < 24;
     final rrect = RRect.fromRectAndRadius(
       targetRect!,
-      Radius.circular(targetRect!.width == targetRect!.height
-          ? targetRect!.width / 2
-          : 14),
+      Radius.circular(isCircular ? targetRect!.width / 2 : 16),
     );
 
     final holePath = Path()..addRRect(rrect);
@@ -457,9 +625,9 @@ class _SpotlightPainter extends CustomPainter {
 
     // Glowing border around cutout
     final borderPaint = Paint()
-      ..color = AppColors.primaryColor.withOpacity(0.7)
+      ..color = AppColors.primaryColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
+      ..strokeWidth = 2.5;
 
     canvas.drawRRect(rrect, borderPaint);
 
@@ -467,7 +635,7 @@ class _SpotlightPainter extends CustomPainter {
     final pulseRRect = rrect.inflate(pulseOffset);
     final pulsePaint = Paint()
       ..color = AppColors.primaryColor
-          .withOpacity(max(0.0, 0.4 - (pulseOffset / 20)))
+          .withOpacity(max(0.0, 0.45 - (pulseOffset / 18)))
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
 

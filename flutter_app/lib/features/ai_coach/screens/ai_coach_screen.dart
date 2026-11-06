@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -553,26 +554,32 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
     setState(() {
       _messages.insert(0, _ChatMessage(role: 'user', text: text, timestamp: now));
+      _messages.insert(0, _ChatMessage(role: 'assistant', text: '', timestamp: now));
       _loading = true;
     });
     _messageController.clear();
 
     try {
-      // Persist user message
-      final userMsgId = await _saveMessage(user.uid, 'user', text);
-      if (mounted && userMsgId != null) {
-        setState(() {
-          final idx = _messages.indexWhere((m) => m.role == 'user' && m.text == text && m.id == null);
-          if (idx != -1) {
-            _messages[idx] = _ChatMessage(role: 'user', text: text, id: userMsgId, timestamp: now);
-          }
-        });
-      }
+      // Persist user message asynchronously without blocking AI startup
+      unawaited(_saveMessage(user.uid, 'user', text).then((userMsgId) {
+        if (mounted && userMsgId != null) {
+          setState(() {
+            final idx = _messages.indexWhere((m) => m.role == 'user' && m.text == text && m.id == null);
+            if (idx != -1) {
+              _messages[idx] = _ChatMessage(role: 'user', text: text, id: userMsgId, timestamp: now);
+            }
+          });
+        }
+      }).catchError((_) {}));
 
-      final contextData = await _buildFinancialSnapshot();
+      final contextData = await _buildFinancialSnapshot().timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => '',
+      );
 
-      // Send the last few turns so follow-up questions work.
+      // Send the last few turns so follow-up questions work (skipping the empty placeholder at index 0)
       final history = _messages
+          .skip(1)
           .where((m) => m.text.isNotEmpty)
           .toList()
           .reversed
@@ -584,14 +591,8 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
 
       final lang = Localizations.localeOf(context).languageCode;
 
-      // Insert placeholder for streaming response
-      if (mounted) await _tts.setLanguage(_voiceLocale);
-      if (mounted) {
-        setState(() {
-          _messages.insert(0, _ChatMessage(role: 'assistant', text: '', timestamp: DateTime.now()));
-          _loading = true;
-        });
-      }
+      // Prepare TTS voice locale asynchronously
+      unawaited(_tts.setLanguage(_voiceLocale).catchError((_) {}));
 
       // Stream response
       final stream = ref.read(geminiServiceProvider).getFinancialAdviceStream(
@@ -625,6 +626,15 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
                 'updatedAt': FieldValue.serverTimestamp(),
               }, SetOptions(merge: true)));
         }
+        if (mounted) {
+          setState(() {
+            _messages[0] = _ChatMessage(role: 'assistant', text: responseBuffer.toString(), timestamp: _messages[0].timestamp);
+          });
+        }
+      }
+
+      if (responseBuffer.isEmpty) {
+        responseBuffer.write("I'm having trouble analyzing that right now. Please try asking again in a moment!");
         if (mounted) {
           setState(() {
             _messages[0] = _ChatMessage(role: 'assistant', text: responseBuffer.toString(), timestamp: _messages[0].timestamp);
@@ -1424,7 +1434,7 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final user = ref.watch(currentUserProvider);
     final perms = ref.watch(workspacePermissionsProvider);
     final wsAsync = ref.watch(workspaceProvider);
-    final canReset = RbacHelper.canResetWorkspace(perms, wsAsync.workspace, user?.uid);
+    final canReset = RbacHelper.canResetWorkspace(perms, wsAsync.activeWorkspace, user?.uid);
 
     return Container(
       margin: const EdgeInsets.only(top: 10),
