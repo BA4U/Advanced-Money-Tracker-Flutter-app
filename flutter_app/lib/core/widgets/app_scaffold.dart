@@ -24,6 +24,9 @@ import '../../features/workspace/providers/member_profile_provider.dart';
 import '../../features/sms_detection/providers/sms_detection_providers.dart';
 import '../providers/tutorial_keys_provider.dart';
 import '../utils/l10n_ext.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/firestore_service.dart';
+import 'guided_spotlight_overlay.dart';
 
 /// Lets the currently-visible shell screen register a guard that runs
 /// before any in-app tab/sidebar navigation leaves it, so unsaved edits
@@ -86,7 +89,36 @@ class AppScaffold extends ConsumerStatefulWidget {
 }
 
 class _AppScaffoldState extends ConsumerState<AppScaffold> {
-  final _addButtonKey = GlobalKey();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future.delayed(const Duration(milliseconds: 700));
+      if (!mounted) return;
+      final completed = await GuidedSpotlightOverlay.hasCompleted();
+      if (completed) return;
+
+      final user = ref.read(currentUserProvider);
+      if (user != null) {
+        try {
+          final doc = await ref
+              .read(firestoreServiceProvider)
+              .userDoc(user.uid)
+              .get()
+              .timeout(const Duration(seconds: 2));
+          if (doc.exists && (doc.data()?['hasCompletedWalkthrough'] == true)) {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('has_completed_walkthrough', true);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        ref.read(showWalkthroughProvider.notifier).state = true;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -117,49 +149,68 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     final isMobile = size.width <= 768;
     final isDesktop = size.width > 1200;
     final location = GoRouterState.of(context).uri.toString();
+    final showWalkthrough = ref.watch(showWalkthroughProvider);
 
-    return Scaffold(
-      backgroundColor: AppColors.bgDeep,
-      drawer: isMobile ? const Drawer(child: _Sidebar(isDrawer: true)) : null,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Row(
+    return PopScope(
+      canPop: !showWalkthrough,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && showWalkthrough) {
+          ref.read(showWalkthroughProvider.notifier).state = false;
+        }
+      },
+      child: Stack(
+        children: [
+          Scaffold(
+          backgroundColor: AppColors.bgDeep,
+          drawer: isMobile ? const Drawer(child: _Sidebar(isDrawer: true)) : null,
+          body: SafeArea(
+            child: Stack(
               children: [
-                if (!isMobile) const _Sidebar(),
-                Expanded(
-                  child: Column(
-                    children: [
-                      const _TopBar(),
-                      const _OfflineBanner(),
-                      const _UpdateBanner(),
-                      Expanded(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: isDesktop
-                                  ? 1200
-                                  : (isMobile ? double.infinity : 900),
+                Row(
+                  children: [
+                    if (!isMobile) const _Sidebar(),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          const _TopBar(),
+                          const _OfflineBanner(),
+                          const _UpdateBanner(),
+                          Expanded(
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: isDesktop
+                                      ? 1200
+                                      : (isMobile ? double.infinity : 900),
+                                ),
+                                child: widget.child,
+                              ),
                             ),
-                            child: widget.child,
                           ),
-                        ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ],
+          ),
+          bottomNavigationBar: isMobile
+              ? _BottomNav(
+                  location: location,
+                  addButtonKey: ref.watch(tutorialKeysProvider).addButtonKey,
+                  goalsKey: ref.watch(tutorialKeysProvider).goalsTabKey,
+                )
+              : null,
         ),
-      ),
-      bottomNavigationBar: isMobile
-          ? _BottomNav(
-              location: location,
-              addButtonKey: ref.watch(tutorialKeysProvider).addButtonKey,
-              goalsKey: ref.watch(tutorialKeysProvider).goalsTabKey,
-            )
-          : null,
+        if (showWalkthrough && (location == '/' || location.isEmpty))
+          GuidedSpotlightOverlay(
+            onCompleted: () {
+              ref.read(showWalkthroughProvider.notifier).state = false;
+            },
+          ),
+      ],
+    ),
     );
   }
 

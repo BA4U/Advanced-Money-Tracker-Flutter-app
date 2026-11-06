@@ -26,25 +26,27 @@ final workspacePermissionsProvider = Provider<WorkspacePermissionsV2>((ref) {
   final user = ref.watch(currentUserProvider);
   if (user == null) return RolePresets.viewer;
 
+  // A signed-in user without an explicit workspace is in their personal account;
+  // they are ALWAYS the owner of their personal data, never a locked-out viewer.
   if (workspace == null) {
-    // No active workspace resolved YET — most commonly right after signup,
-    // while the personal workspace is still being created/fetched. Falling
-    // back to viewer here locked brand-new users out of every action until
-    // something (e.g. Settings' refresh) forced a reload. A signed-in user
-    // is always the owner of their own (about-to-exist) personal workspace,
-    // so assume that while genuinely still loading rather than the most
-    // restrictive role. Once loading finishes and there's still no
-    // workspace, fall back to viewer as before.
-    if (ref.watch(workspaceProvider).loading) return RolePresets.owner;
-    return RolePresets.viewer;
+    return RolePresets.owner;
   }
 
-  // MASTER KEY: If the user is the owner, grant Owner permissions immediately.
-  // This prevents lockouts if the members map is inconsistent.
-  if (workspace.ownerId == user.uid) return RolePresets.owner;
+  // MASTER KEY: If the user is the owner, or if this is their personal workspace
+  // (id matches user.uid or ownerId is empty/matches), grant Owner permissions immediately.
+  // This prevents accidental lockouts if the members map is inconsistent or offline.
+  if (workspace.ownerId == user.uid ||
+      workspace.id == user.uid ||
+      workspace.ownerId.isEmpty) {
+    return RolePresets.owner;
+  }
 
   final member = workspace.members[user.uid];
-  if (member == null) return RolePresets.viewer;
+  if (member == null) {
+    // If not in members map but workspace ID matches user ID, grant owner
+    if (workspace.id == user.uid) return RolePresets.owner;
+    return RolePresets.viewer;
+  }
 
   final base = RolePresets.forRole(member.role);
 

@@ -21,7 +21,9 @@ class AppTheme {
       color: color,
       letterSpacing: letterSpacing ?? 0.0,
       height: height,
-      fontFamilyFallback: const ['Inter', 'Roboto', 'Noto Sans Devanagari', 'sans-serif'],
+      textStyle: const TextStyle(
+        fontFamilyFallback: ['Inter', 'Roboto', 'Noto Sans Devanagari', 'sans-serif'],
+      ),
     );
   }
 

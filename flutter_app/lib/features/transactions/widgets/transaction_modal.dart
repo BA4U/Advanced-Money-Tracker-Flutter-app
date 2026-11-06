@@ -127,9 +127,13 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       amount: double.parse(_amountController.text),
       category: _category,
       categoryId: selectedCat.id.isNotEmpty ? selectedCat.id : _categoryId,
-      categoryType: _detectedCategoryType.isNotEmpty
-          ? _detectedCategoryType
-          : (_type == 'income' ? 'salary' : 'need'),
+      categoryType: _category.toLowerCase() == 'want'
+          ? 'want'
+          : (_category.toLowerCase() == 'need'
+              ? 'need'
+              : (_detectedCategoryType.isNotEmpty
+                  ? _detectedCategoryType
+                  : (_type == 'income' ? 'salary' : 'need'))),
       date: _selectedDate.millisecondsSinceEpoch,
       note: _noteController.text,
       type: _type,

@@ -9,7 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'firestore_service.dart';
+import 'cache_service.dart';
 import '../providers/common_providers.dart';
+import '../../features/workspace/providers/workspace_provider.dart';
 
 final authServiceProvider = Provider<AuthService>((ref) => AuthService(ref));
 
@@ -101,7 +103,11 @@ Future<void> _checkAndDowngradeExpiredPlan(
 class AuthService {
   final Ref _ref;
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final GoogleSignIn _googleSignIn = GoogleSignIn();
+  final GoogleSignIn _googleSignIn = GoogleSignIn(
+    serverClientId: kIsWeb
+        ? null
+        : '707018305287-lr3plgu85urehdtt9kpmgm4c7vd9g3m3.apps.googleusercontent.com',
+  );
 
   AuthService(this._ref);
 
@@ -112,7 +118,11 @@ class AuthService {
   Future<UserCredential> signInWithEmail(String email, String password) async {
     final result = await _auth.signInWithEmailAndPassword(email: email, password: password);
     if (result.user != null) {
-      await Purchases.logIn(result.user!.uid);
+      try {
+        await Purchases.logIn(result.user!.uid).timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('[Auth] RevenueCat logIn error (non-fatal): $e');
+      }
     }
     return result;
   }
@@ -120,7 +130,11 @@ class AuthService {
   Future<UserCredential> signUpWithEmail(String email, String password) async {
     final result = await _auth.createUserWithEmailAndPassword(email: email, password: password);
     if (result.user != null) {
-      await Purchases.logIn(result.user!.uid);
+      try {
+        await Purchases.logIn(result.user!.uid).timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('[Auth] RevenueCat logIn error (non-fatal): $e');
+      }
     }
     return result;
   }
@@ -155,19 +169,21 @@ class AuthService {
         debugPrint('[GoogleSignIn] signOut failed: $e');
       }
     }
+    // So the next visitor to this device (or this same user next time) sees
+    // the Welcome screen again instead of skipping straight to Login forever
+    try {
+      await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
+    } catch (e) {
+      debugPrint('[Welcome] Resetting has_seen_welcome failed: $e');
+    }
+    try {
+      _ref.invalidate(workspaceProvider);
+    } catch (_) {}
     try {
       await _auth.signOut();
     } catch (e) {
       debugPrint('[Auth] Firebase auth signOut failed: $e');
       rethrow;
-    }
-    // So the next visitor to this device (or this same user next time) sees
-    // the Welcome screen again instead of skipping straight to Login forever
-    // — this flag previously was only ever set to true, never cleared.
-    try {
-      await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
-    } catch (e) {
-      debugPrint('[Welcome] Resetting has_seen_welcome failed: $e');
     }
   }
 
@@ -198,6 +214,10 @@ class AuthService {
         return await _auth.signInWithPopup(googleProvider);
       } else {
         debugPrint('--- Starting Google Sign In ---');
+        try {
+          await _googleSignIn.signOut();
+        } catch (_) {}
+
         final googleUser = await _googleSignIn.signIn();
         if (googleUser == null) {
           debugPrint('Google Sign In cancelled by user');
@@ -206,7 +226,8 @@ class AuthService {
 
         debugPrint('Google Sign In: User selected account: ${googleUser.email}');
         final googleAuth = await googleUser.authentication;
-        debugPrint('Google Sign In: Authentication obtained');
+        debugPrint(
+            'Google Sign In: Auth tokens obtained -> idToken: ${googleAuth.idToken != null ? "PRESENT" : "NULL"}, accessToken: ${googleAuth.accessToken != null ? "PRESENT" : "NULL"}');
         
         final credential = GoogleAuthProvider.credential(
           accessToken: googleAuth.accessToken,
@@ -214,9 +235,13 @@ class AuthService {
         );
 
         final result = await _auth.signInWithCredential(credential);
-        debugPrint('Google Sign In: Firebase sign-in successful');
+        debugPrint('Google Sign In: Firebase sign-in successful: ${result.user?.email}');
         if (result.user != null) {
-          await Purchases.logIn(result.user!.uid);
+          try {
+            await Purchases.logIn(result.user!.uid).timeout(const Duration(seconds: 5));
+          } catch (e) {
+            debugPrint('[Auth] RevenueCat logIn error (non-fatal): $e');
+          }
         }
         return result;
       }
@@ -242,6 +267,30 @@ class AuthService {
     await _auth.currentUser?.updatePhotoURL(photoURL);
   }
 
+  Future<bool> reauthenticate() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+
+    final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
+    if (isGoogle) {
+      try {
+        final googleUser = await _googleSignIn.signIn();
+        if (googleUser == null) return false;
+        final googleAuth = await googleUser.authentication;
+        final cred = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        await user.reauthenticateWithCredential(cred);
+        return true;
+      } catch (e) {
+        debugPrint('[Auth] Re-auth Google error: $e');
+        return false;
+      }
+    }
+    return false;
+  }
+
   Future<void> deleteAccount(WidgetRef ref) async {
     final user = _auth.currentUser;
     if (user == null) return;
@@ -249,28 +298,58 @@ class AuthService {
     final uid = user.uid; // Capture UID before deletion
     final firestore = ref.read(firestoreServiceProvider);
 
-    // 1. Delete the Auth account first.
-    // This will throw 'requires-recent-login' if the session is too old.
+    // 1. Wipe Firestore data FIRST while the user's token is still authenticated and valid.
+    // That ensures request.auth != null and isOwner(uid) passes all security rules.
+    try {
+      await firestore.deleteUserAccount(uid);
+    } catch (e) {
+      debugPrint('[Auth] Firestore cleanup error during deleteAccount: $e');
+    }
+
+    // 2. Clear local cache
+    try {
+      final cache = ref.read(cacheServiceProvider);
+      await cache.remove('dash_tx_$uid');
+      await cache.remove('dash_ws_$uid');
+      await cache.remove('dash_profile_$uid');
+      await cache.remove('dash_goals_$uid');
+    } catch (_) {}
+
+    // 3. Reset welcome state and workspace state
+    try {
+      await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
+    } catch (_) {}
+    try {
+      ref.invalidate(workspaceProvider);
+    } catch (_) {}
+
+    // 4. RevenueCat cleanup
+    try {
+      await Purchases.logOut().timeout(const Duration(seconds: 4));
+    } catch (_) {}
+
+    // 5. Delete the Auth account
     try {
       await user.delete();
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        final reauthed = await reauthenticate();
+        if (reauthed) {
+          await user.delete();
+        } else {
+          rethrow;
+        }
+      } else {
+        rethrow;
+      }
     } catch (e) {
       debugPrint('Auth delete error: $e');
       rethrow;
     }
 
-    // 2. If we reach here, Auth is gone. Now clean up Firestore.
-    // We don't need to be "logged in" for the service to call deleteUserAccount(uid)
-    // because the service uses the Admin-like logic on the client side (batch deletes).
+    // 5. Force sign out locally to clear any cached auth tokens
     try {
-      await firestore.deleteUserAccount(uid);
-    } catch (e) {
-      // If Firestore cleanup fails after Auth is already deleted,
-      // we log it, but the user is already successfully signed out/deleted.
-      debugPrint('Firestore cleanup failed after auth deletion: $e');
-    }
-
-    // 3. Force sign out locally just to clear any cached tokens
-    await Purchases.logOut();
-    await _auth.signOut();
+      await _auth.signOut();
+    } catch (_) {}
   }
 }

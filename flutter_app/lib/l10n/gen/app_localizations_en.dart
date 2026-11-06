@@ -102,7 +102,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noTrips => 'No trips yet';
 
   @override
-  String get noLoans => 'No loans yet';
+  String get noLoans => 'Track money you lend or borrow in one clean place.';
 
   @override
   String get budget => 'Budget';

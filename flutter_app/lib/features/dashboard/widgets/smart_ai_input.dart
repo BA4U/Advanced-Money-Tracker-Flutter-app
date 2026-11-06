@@ -18,7 +18,8 @@ import '../../transactions/models/category_type.dart';
 
 class SmartAiInput extends ConsumerStatefulWidget {
   final String currency;
-  const SmartAiInput({super.key, required this.currency});
+  final GlobalKey? micKey;
+  const SmartAiInput({super.key, required this.currency, this.micKey});
 
   @override
   ConsumerState<SmartAiInput> createState() => _SmartAiInputState();
@@ -470,7 +471,12 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         workspaceId: workspaceId,
         amount: (parsed['amount'] as num).toDouble(),
         category: matchedCat.name,
-        categoryType: type, // Always identical to transaction type so expense distribution stays accurate
+        categoryId: matchedCat.id.isNotEmpty ? matchedCat.id : null,
+        categoryType: type == 'income'
+            ? 'salary'
+            : (matchedCat.name.toLowerCase() == 'want'
+                ? 'want'
+                : (matchedCat.name.toLowerCase() == 'need' ? 'need' : 'need')),
         date: DateTime.now().millisecondsSinceEpoch,
         note: parsed['note'] as String? ?? text,
         type: type,
@@ -685,6 +691,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
                   onPressed: () => _processInput(_controller.text),
                 ),
               _ActionButton(
+                key: widget.micKey,
                 icon: _isListening ? PhosphorIcons.stop() : PhosphorIcons.microphone(),
                 onTap: _toggleListening,
                 isActive: _isListening,
@@ -764,7 +771,7 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool isActive;
   final Color color;
-  const _ActionButton({required this.icon, required this.onTap, this.isActive = false, required this.color});
+  const _ActionButton({super.key, required this.icon, required this.onTap, this.isActive = false, required this.color});
 
   @override
   Widget build(BuildContext context) {

@@ -50,6 +50,20 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   WorkspaceNotifier(this.ref) : super(WorkspaceState()) {
     _init();
     
+    // Cleanly isolate workspaces per user: when the authenticated user changes,
+    // immediately clear the previous user's workspace state and switch to the new user.
+    ref.listen(currentUserProvider, (prev, next) {
+      if (prev?.uid != next?.uid) {
+        state = WorkspaceState(
+          loading: next != null,
+          activeWorkspaceId: next?.uid,
+        );
+        if (next != null) {
+          _loadWorkspaces(next.uid, next.email ?? '');
+        }
+      }
+    });
+
     ref.listen(userSyncProvider, (prev, next) {
       final user = ref.read(currentUserProvider);
       if (user == null) return;
@@ -159,10 +173,34 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
 
       // SAFETY NET: If no workspaces were loaded at all, create personal workspace
       if (loadedWorkspaces.isEmpty) {
-        await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName'], photoURL: userData['photoURL'] as String?);
-        final newWsDoc = await firestore.workspaces.doc(userId).get();
-        if (newWsDoc.exists) {
-          loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
+        try {
+          await _ensurePersonalWorkspace(userId, normalizedEmail, userData['displayName'], photoURL: userData['photoURL'] as String?);
+          final newWsDoc = await firestore.workspaces.doc(userId).get();
+          if (newWsDoc.exists) {
+            loadedWorkspaces.add(Workspace.fromMap(newWsDoc.data()! as Map<String, dynamic>, newWsDoc.id));
+            seenIds.add(userId);
+          }
+        } catch (e) {
+          debugPrint('Error creating personal workspace safety net: $e');
+        }
+
+        // In-memory fallback if Firestore write/read failed (e.g. offline/unavailable)
+        if (loadedWorkspaces.isEmpty) {
+          loadedWorkspaces.add(Workspace(
+            id: userId,
+            name: 'Personal Workspace',
+            ownerId: userId,
+            members: {
+              userId: WorkspaceMember(
+                userId: userId,
+                email: normalizedEmail,
+                role: 'owner',
+                joinedAt: DateTime.now().millisecondsSinceEpoch,
+                status: 'accepted',
+              ),
+            },
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          ));
           seenIds.add(userId);
         }
       }
@@ -202,7 +240,36 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         return _loadWorkspaces(userId, email, attempt: attempt + 1);
       }
       debugPrint('Error in _loadWorkspaces (giving up after $attempt retries): $e');
-      state = state.copyWith(loading: false);
+      
+      // Ensure the user always has their Personal Workspace available locally with owner rights
+      final userWorkspaces = state.workspaces
+          .where((w) => w.ownerId == userId || w.members.containsKey(userId))
+          .toList();
+      final fallbackWorkspaces = userWorkspaces.isNotEmpty
+          ? userWorkspaces
+          : [
+              Workspace(
+                id: userId,
+                name: 'Personal Workspace',
+                ownerId: userId,
+                members: {
+                  userId: WorkspaceMember(
+                    userId: userId,
+                    email: email,
+                    role: 'owner',
+                    joinedAt: DateTime.now().millisecondsSinceEpoch,
+                    status: 'accepted',
+                  ),
+                },
+                createdAt: DateTime.now().millisecondsSinceEpoch,
+              ),
+            ];
+
+      state = state.copyWith(
+        workspaces: fallbackWorkspaces,
+        activeWorkspaceId: userId,
+        loading: false,
+      );
     }
   }
 
