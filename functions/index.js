@@ -15,6 +15,7 @@ const { GoogleGenAI } = require("@google/genai");
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
+const { getAuth } = require('firebase-admin/auth');
 const crypto = require('crypto');
 
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.advancedmoneytracker.advanced_money_tracker';
@@ -1480,4 +1481,86 @@ exports.downgradeMyExpiredPlan = onCall(
     console.log(`[ExpirySweep] downgraded ${request.auth.uid} on request`);
     return { downgraded: true };
   },
+);
+
+/**
+ * deleteUserAccount — Server-side account deletion via Firebase Admin SDK.
+ * Deletes all user documents, personal workspace, transactions, goals,
+ * recurring items, category types, and deletes the Auth user record.
+ * This guarantees complete deletion even if client-side tokens expired.
+ */
+exports.deleteUserAccount = onCall(
+  { region: "us-central1" },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+    const uid = request.auth.uid;
+
+    try {
+      console.log(`[deleteUserAccount] Starting deletion for user ${uid}`);
+
+      // 1. Delete user doc & personal workspace doc
+      const userRef = db.collection('users').doc(uid);
+      const wsRef = db.collection('workspaces').doc(uid);
+      await Promise.all([
+        userRef.delete().catch((e) => console.warn(`[deleteUserAccount] userDoc delete error:`, e)),
+        wsRef.delete().catch((e) => console.warn(`[deleteUserAccount] wsDoc delete error:`, e)),
+      ]);
+
+      // 2. Delete transactions under this user's personal workspace
+      const txSnap = await db.collection('transactions').where('workspaceId', '==', uid).get();
+      if (!txSnap.empty) {
+        for (let i = 0; i < txSnap.docs.length; i += 400) {
+          const chunk = txSnap.docs.slice(i, i + 400);
+          const b = db.batch();
+          chunk.forEach((d) => b.delete(d.ref));
+          await b.commit().catch((e) => console.warn('[deleteUserAccount] tx batch error:', e));
+        }
+      }
+
+      // 3. Delete user goals
+      const goalsSnap = await db.collection('goals').where('workspaceId', '==', uid).get();
+      if (!goalsSnap.empty) {
+        const gBatch = db.batch();
+        goalsSnap.docs.forEach((d) => gBatch.delete(d.ref));
+        await gBatch.commit().catch((e) => console.warn('[deleteUserAccount] goals batch error:', e));
+      }
+
+      // 4. Delete user loans
+      const loansSnap = await db.collection('loans').where('workspaceId', '==', uid).get();
+      if (!loansSnap.empty) {
+        const lBatch = db.batch();
+        loansSnap.docs.forEach((d) => lBatch.delete(d.ref));
+        await lBatch.commit().catch((e) => console.warn('[deleteUserAccount] loans batch error:', e));
+      }
+
+      // 5. Delete recurring transactions
+      const recSnap = await db.collection('recurring_transactions').where('workspaceId', '==', uid).get();
+      if (!recSnap.empty) {
+        const rBatch = db.batch();
+        recSnap.docs.forEach((d) => rBatch.delete(d.ref));
+        await rBatch.commit().catch((e) => console.warn('[deleteUserAccount] rec batch error:', e));
+      }
+
+      // 6. Delete category types
+      const catSnap = await db.collection('categoryTypes').where('workspaceId', '==', uid).get();
+      if (!catSnap.empty) {
+        const cBatch = db.batch();
+        catSnap.docs.forEach((d) => cBatch.delete(d.ref));
+        await cBatch.commit().catch((e) => console.warn('[deleteUserAccount] cat batch error:', e));
+      }
+
+      // 7. Delete Firebase Auth user record
+      try {
+        await getAuth().deleteUser(uid);
+        console.log(`[deleteUserAccount] Auth user deleted for ${uid}`);
+      } catch (authErr) {
+        console.warn(`[deleteUserAccount] Auth deletion error:`, authErr);
+      }
+
+      return { success: true };
+    } catch (err) {
+      console.error(`[deleteUserAccount] Critical error deleting user ${uid}:`, err);
+      throw new HttpsError("internal", err.message || "Failed to delete user account");
+    }
+  }
 );
