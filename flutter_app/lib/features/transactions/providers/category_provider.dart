@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -5,11 +6,7 @@ import '../../workspace/providers/workspace_provider.dart';
 import '../models/category_type.dart';
 
 final categoryTypesProvider = StreamProvider<List<CategoryType>>((ref) {
-  // EDGE CASE FIX: Wait for user profile sync before querying categories
-  final syncStatus = ref.watch(userSyncProvider);
-  if (syncStatus.valueOrNull != true) return const Stream.empty();
-
-  final user = ref.read(currentUserProvider);
+  final user = ref.watch(currentUserProvider);
   if (user == null) return Stream.value([]);
 
   final workspaceId = ref.watch(activeWorkspaceProvider) ?? user.uid;
@@ -20,15 +17,23 @@ final categoryTypesProvider = StreamProvider<List<CategoryType>>((ref) {
       .snapshots()
       .map((snapshot) {
         if (snapshot.docs.isEmpty) {
-          // SAFE FALLBACK: Provide basic categories if none exist yet
-          return [
-            CategoryType(id: 'default_salary', name: 'Salary', color: '#10B981', transactionType: 'income', icon: 'money'),
-            CategoryType(id: 'default_food', name: 'Food', color: '#EF4444', transactionType: 'expense', icon: 'pizza'),
-            CategoryType(id: 'default_other', name: 'Other', color: '#64748B', transactionType: 'expense', icon: 'tag'),
-          ];
+          // AUTO-INITIALIZE: If user workspace has no categories yet, seed them in Firestore
+          unawaited(firestore.initializeDefaultCategories(workspaceId));
+          // Return full defaults immediately so UI never has missing categories
+          return CategoryType.defaults(workspaceId);
         }
-        return snapshot.docs
-            .map((doc) => CategoryType.fromMap((doc.data() as Map<String, dynamic>?) ?? {}, doc.id))
-            .toList();
+        final uniqueMap = <String, CategoryType>{};
+        for (final doc in snapshot.docs) {
+          final data = (doc.data() as Map<String, dynamic>?) ?? {};
+          final cat = CategoryType.fromMap(data, doc.id);
+          final key = '${cat.transactionType}_${cat.name.trim().toLowerCase()}';
+          if (!uniqueMap.containsKey(key)) {
+            uniqueMap[key] = cat;
+          }
+        }
+        return uniqueMap.values.toList();
+      }).handleError((e) {
+        // Safe fallback on network or offline error: return defaults
+        return CategoryType.defaults(workspaceId);
       });
 });

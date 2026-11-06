@@ -425,6 +425,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                         final List<String> catNames = cats
                             .where((c) => c.transactionType == _type)
                             .map((e) => e.name)
+                            .toSet()
                             .toList();
 
                         // Fallback logic
@@ -607,19 +608,6 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
         ],
       ),
     );
-  }
-
-  void _handleOfflineSave(BuildContext context) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Saved locally. Will sync when online.'),
-          backgroundColor: AppColors.warning,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      Navigator.pop(context);
-    }
   }
 
   Future<void> _delete() async {
