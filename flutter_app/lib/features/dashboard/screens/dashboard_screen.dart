@@ -267,8 +267,25 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     }
   }
 
+  // --- REAL-TIME ACCURATE BALANCE CALCULATION ---
+  double allTimeBalance = 0;
+  for (final tx in sortedTx) {
+    if (tx.type == 'income') {
+      allTimeBalance += tx.amount;
+    } else {
+      allTimeBalance -= tx.amount;
+    }
+  }
+
+  // Consistent Net Balance:
+  // - When filtering by period (Monthly / Weekly / Custom), Net Balance shows the period's net: (totalIncome - totalExpense).
+  // - When viewing "All Time", Net Balance shows all-time net: allTimeBalance (or totalBalance if sortedTx is empty).
+  final effectiveBalance = (range == TimeRange.all)
+      ? (sortedTx.isNotEmpty ? allTimeBalance : totalBalance)
+      : (totalIncome - totalExpense);
+
   // --- PROJECTION LOGIC ---
-  double projectedBalance = totalBalance;
+  double projectedBalance = effectiveBalance;
   final projectionEnd = range == TimeRange.custom ? endTimestamp : DateTime(now.year, now.month + 1, 0, 23, 59, 59).millisecondsSinceEpoch;
   
   for (final rec in recurring) {
@@ -288,7 +305,7 @@ final dashboardDataStreamProvider = Provider.family<AsyncValue<DashboardData>, S
     transactions: sortedTx,
     goals: goals,
     currency: currency,
-    balance: totalBalance,
+    balance: effectiveBalance,
     projectedBalance: projectedBalance,
     categoryBreakdown: categoryBreakdown,
     showProjections: showProjections,

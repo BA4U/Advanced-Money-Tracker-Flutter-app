@@ -156,6 +156,7 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && showWalkthrough) {
           ref.read(showWalkthroughProvider.notifier).state = false;
+          GuidedSpotlightOverlay.markCompleted(ref);
         }
       },
       child: Stack(

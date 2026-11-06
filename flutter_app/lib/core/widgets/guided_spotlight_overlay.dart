@@ -229,8 +229,8 @@ class _GuidedSpotlightOverlayState
             final liveRect = _getTargetRect(currentStep.key) ?? targetRect;
             if (liveRect != null && liveRect.contains(event.position)) {
               // The user tapped the highlighted action (mic, +, goals, etc.)!
-              // Dismiss walkthrough so the action natively takes place without visual clutter.
-              _dismissWalkthrough();
+              // Advance to next step so the tour continues through all steps!
+              _nextStep(steps.length);
             }
           },
           child: HoleTouchBlocker(

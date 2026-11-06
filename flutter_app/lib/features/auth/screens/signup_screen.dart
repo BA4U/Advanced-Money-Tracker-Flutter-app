@@ -36,7 +36,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
-  bool _loading = false;
+  bool _isEmailLoading = false;
+  bool _isGoogleLoading = false;
+  bool get _isLoading => _isEmailLoading || _isGoogleLoading;
   bool _passwordVisible = false;
   bool _confirmVisible = false;
   bool _termsAccepted = false;
@@ -87,7 +89,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
       return;
     }
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _loading = true);
+    setState(() => _isEmailLoading = true);
     try {
       final result = await ref.read(authServiceProvider).signUpWithEmail(
             _emailController.text.trim(),
@@ -118,7 +120,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _isEmailLoading = false);
     }
   }
 
@@ -141,22 +143,10 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
       return;
     }
 
-    setState(() => _loading = true);
+    setState(() => _isGoogleLoading = true);
     try {
-      final result = await ref.read(authServiceProvider).signInWithGoogle();
-      final user = result.user;
-      if (user != null) {
-        try {
-          await ref.read(firestoreServiceProvider).syncUserProfile(user);
-          await ref.read(firestoreServiceProvider).ensurePersonalWorkspace(
-                user.uid,
-                user.email ?? '',
-                user.displayName,
-              );
-        } catch (e) {
-          debugPrint('[SignUp] syncUserProfile non-fatal error: $e');
-        }
-      }
+      await ref.read(authServiceProvider).signInWithGoogle();
+      // Navigation and profile sync are handled automatically by router & userSyncProvider
     } catch (e) {
       if (mounted) {
         // IGNORE user cancellation
@@ -169,7 +159,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _isGoogleLoading = false);
     }
   }
 
@@ -405,13 +395,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
                             // shows a snackbar and pulses the checkbox above,
                             // instead of the button silently doing nothing.
                             child: ElevatedButton(
-                              onPressed: _loading ? null : _signup,
+                              onPressed: _isLoading ? null : _signup,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primaryColor,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12)),
                               ),
-                              child: _loading
+                              child: _isEmailLoading
                                   ? const SizedBox(
                                       height: 20,
                                       width: 20,
@@ -431,7 +421,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
                             width: double.infinity,
                             height: 48,
                             child: OutlinedButton(
-                              onPressed: _loading ? null : _googleLogin,
+                              onPressed:
+                                  _isLoading ? null : _googleLogin,
                               style: OutlinedButton.styleFrom(
                                 backgroundColor: Colors.white,
                                 side: BorderSide(
@@ -441,23 +432,31 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
                                     borderRadius: BorderRadius.circular(12)),
                                 elevation: 0,
                               ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  SvgPicture.string(
-                                    kGoogleLogoSvg,
-                                    height: 20,
-                                    width: 20,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  const Text('Sign Up with Google',
-                                      style: TextStyle(
-                                        color: Color(0xFF1F2937),
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 16,
-                                      )),
-                                ],
-                              ),
+                              child: _isGoogleLoading
+                                  ? const SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Color(0xFF1F2937)))
+                                  : Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        SvgPicture.string(
+                                          kGoogleLogoSvg,
+                                          height: 20,
+                                          width: 20,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        const Text('Sign Up with Google',
+                                            style: TextStyle(
+                                              color: Color(0xFF1F2937),
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 16,
+                                            )),
+                                      ],
+                                    ),
                             ),
                           ),
                         ),

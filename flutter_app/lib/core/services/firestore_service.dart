@@ -36,10 +36,10 @@ class FirestoreService {
     // Update Workspace balance (txn.workspaceId stores the active workspace ID)
     final workspaceRef = workspaces.doc(txn.workspaceId);
     final amount = txn.type == 'income' ? txn.amount : -txn.amount;
-    batch.update(workspaceRef, {
+    batch.set(workspaceRef, {
       'totalBalance': cf.FieldValue.increment(amount),
       'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-    });
+    }, cf.SetOptions(merge: true));
 
     await batch.commit();
     return txRef.id;
@@ -256,6 +256,9 @@ class FirestoreService {
       effectiveName = effectiveName[0].toUpperCase() + effectiveName.substring(1);
     }
 
+    final existingWs = await workspaces.doc(userId).get().catchError((_) => null);
+    final hasBalance = existingWs?.data() != null && (existingWs!.data() as Map).containsKey('totalBalance');
+
     await workspaces.doc(userId).set({
       'name': 'Personal Workspace',
       'ownerId': userId,
@@ -270,8 +273,8 @@ class FirestoreService {
         }
       },
       'createdAt': DateTime.now().millisecondsSinceEpoch,
-      'totalBalance': 0.0,
-    });
+      if (!hasBalance) 'totalBalance': 0.0,
+    }, cf.SetOptions(merge: true));
 
     // Eagerly initialize default categories for the new personal workspace
     unawaited(initializeDefaultCategories(userId));
