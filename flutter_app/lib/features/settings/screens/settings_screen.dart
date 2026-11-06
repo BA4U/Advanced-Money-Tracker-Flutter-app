@@ -1200,7 +1200,7 @@ class _ProfileTab extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                  'This is permanent. All your transactions and goals will be lost. To confirm, please type your name: "$displayName"',
+                  'This is permanent. All your transactions and goals will be lost. To confirm, please type your name: "$displayName" or type "DELETE"',
                   style: const TextStyle(
                       color: AppColors.textMuted, fontSize: 13)),
               const SizedBox(height: 16),
@@ -1210,7 +1210,7 @@ class _ProfileTab extends ConsumerWidget {
                 style: const TextStyle(
                     color: AppColors.textMain, fontWeight: FontWeight.bold),
                 decoration: InputDecoration(
-                  hintText: 'Enter name here',
+                  hintText: 'Enter name or DELETE',
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12)),
                   filled: true,
@@ -1226,7 +1226,8 @@ class _ProfileTab extends ConsumerWidget {
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Cancel')),
             ElevatedButton(
-                onPressed: confirmController.text.trim() == displayName.trim()
+                onPressed: (confirmController.text.trim().toLowerCase() == displayName.trim().toLowerCase() ||
+                            confirmController.text.trim().toLowerCase() == 'delete')
                     ? () => Navigator.pop(context, true)
                     : null,
                 style: ElevatedButton.styleFrom(
@@ -1254,11 +1255,16 @@ class _ProfileTab extends ConsumerWidget {
 
       try {
         await auth.deleteAccount(ref);
-      } catch (e) {
-        if (rootNavigatorKey.currentState?.canPop() == true) {
-          rootNavigatorKey.currentState?.pop();
-        }
 
+        if (context.mounted) {
+          context.go('/welcome');
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Account and data deleted successfully.'),
+                backgroundColor: AppColors.success),
+          );
+        }
+      } catch (e) {
         if (e.toString().contains('requires-recent-login')) {
           if (context.mounted) {
             final isGoogle =
@@ -1315,12 +1321,10 @@ class _ProfileTab extends ConsumerWidget {
             );
           }
         }
-        return;
-      }
-
-      // Deletion succeeded: close dialog safely
-      if (rootNavigatorKey.currentState?.canPop() == true) {
-        rootNavigatorKey.currentState?.pop();
+      } finally {
+        if (rootNavigatorKey.currentState?.canPop() == true) {
+          rootNavigatorKey.currentState?.pop();
+        }
       }
 
       if (context.mounted) {

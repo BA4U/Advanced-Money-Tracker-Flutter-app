@@ -318,55 +318,62 @@ class FirestoreService {
   }
 
   Future<void> deleteUserAccount(String uid) async {
-    final List<cf.DocumentReference> toDelete = [];
-
     // 1. Direct personal documents to delete immediately
-    toDelete.add(userDoc(uid));
-    toDelete.add(_db.collection(FirebaseConstants.workspacesCollection).doc(uid));
-
-    // 2. Fast query for personal transactions & goals with strict timeout
     try {
-      final txSnap = await transactions
-          .where('workspaceId', isEqualTo: uid)
-          .limit(200)
-          .get()
-          .timeout(const Duration(seconds: 2));
+      await userDoc(uid).delete();
+    } catch (e) {
+      debugPrint('[Firestore] userDoc delete error: $e');
+    }
+
+    try {
+      await _db.collection(FirebaseConstants.workspacesCollection).doc(uid).delete();
+    } catch (e) {
+      debugPrint('[Firestore] workspace doc delete error: $e');
+    }
+
+    // 2. Query personal transactions, goals, recurring, categories
+    final List<cf.DocumentReference> toDelete = [];
+    try {
+      final txSnap = await transactions.where('workspaceId', isEqualTo: uid).limit(500).get();
       for (final doc in txSnap.docs) {
         toDelete.add(doc.reference);
       }
     } catch (_) {}
 
     try {
-      final goalsSnap = await userGoals(uid)
-          .limit(100)
-          .get()
-          .timeout(const Duration(seconds: 2));
+      final goalsSnap = await userGoals(uid).limit(200).get();
       for (final doc in goalsSnap.docs) {
         toDelete.add(doc.reference);
       }
     } catch (_) {}
 
     try {
-      final recSnap = await recurring
-          .where('workspaceId', isEqualTo: uid)
-          .limit(50)
-          .get()
-          .timeout(const Duration(seconds: 2));
+      final recSnap = await recurring.where('workspaceId', isEqualTo: uid).limit(100).get();
       for (final doc in recSnap.docs) {
         toDelete.add(doc.reference);
       }
     } catch (_) {}
 
-    // 3. Commit batch deletion with timeout
-    final batch = _db.batch();
-    for (final ref in toDelete) {
-      batch.delete(ref);
-    }
-
     try {
-      await batch.commit().timeout(const Duration(seconds: 3));
-    } catch (e) {
-      debugPrint('[Firestore] Account deletion batch partial/failed: $e');
+      final catSnap = await categoryTypes.where('workspaceId', isEqualTo: uid).limit(100).get();
+      for (final doc in catSnap.docs) {
+        toDelete.add(doc.reference);
+      }
+    } catch (_) {}
+
+    // 3. Commit batch deletion in safe chunks
+    for (var i = 0; i < toDelete.length; i += 400) {
+      final end = (i + 400 < toDelete.length) ? i + 400 : toDelete.length;
+      final chunk = toDelete.sublist(i, end);
+      final batch = _db.batch();
+      for (final ref in chunk) {
+        batch.delete(ref);
+      }
+      try {
+        await batch.commit();
+      } catch (e) {
+        debugPrint('[Firestore] Account deletion batch partial/failed: $e');
+      }
     }
   }
 

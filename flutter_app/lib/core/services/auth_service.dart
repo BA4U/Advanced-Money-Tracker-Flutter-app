@@ -298,12 +298,58 @@ class AuthService {
     final uid = user.uid; // Capture UID before deletion
     final firestore = ref.read(firestoreServiceProvider);
 
-    // 1. Wipe Firestore data FIRST while the user's token is still authenticated and valid.
-    // That ensures request.auth != null and isOwner(uid) passes all security rules.
+    bool serverDeleted = false;
+    // 1. First attempt: Server-Side Cloud Function with Admin SDK privileges.
+    // This cleanly wipes Firestore data and Firebase Auth without client token expiry or platform channel deadlocks.
     try {
-      await firestore.deleteUserAccount(uid);
+      final callable = FirebaseFunctions.instanceFor(region: 'us-central1')
+          .httpsCallable('deleteUserAccount');
+      final result = await callable.call().timeout(const Duration(seconds: 12));
+      if (result.data is Map && result.data['success'] == true) {
+        serverDeleted = true;
+        debugPrint('[Auth] deleteUserAccount Cloud Function succeeded');
+      }
     } catch (e) {
-      debugPrint('[Auth] Firestore cleanup error during deleteAccount: $e');
+      debugPrint('[Auth] deleteUserAccount Cloud Function error: $e');
+    }
+
+    // Fallback: If cloud function wasn't reached, perform client-side deletion
+    if (!serverDeleted) {
+      // Wipe Firestore data first while user is authenticated
+      try {
+        await firestore.deleteUserAccount(uid);
+      } catch (e) {
+        debugPrint('[Auth] Firestore cleanup error during deleteAccount: $e');
+      }
+
+      // Re-authenticate Google if needed before delete
+      final isGoogle = user.providerData.any((p) => p.providerId == 'google.com');
+      if (isGoogle) {
+        try {
+          await reauthenticate();
+        } catch (e) {
+          debugPrint('[Auth] Pre-delete reauth error: $e');
+        }
+      }
+
+      // Delete Auth account with timeout to prevent platform hang
+      try {
+        await user.delete().timeout(const Duration(seconds: 8));
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'requires-recent-login') {
+          final reauthed = await reauthenticate();
+          if (reauthed) {
+            await user.delete().timeout(const Duration(seconds: 8));
+          } else {
+            rethrow;
+          }
+        } else {
+          rethrow;
+        }
+      } catch (e) {
+        debugPrint('Auth delete error: $e');
+        rethrow;
+      }
     }
 
     // 2. Clear local cache
@@ -315,7 +361,15 @@ class AuthService {
       await cache.remove('dash_goals_$uid');
     } catch (_) {}
 
-    // 3. Reset welcome state and workspace state
+    // 3. Clear Google Sign-In completely (disconnect & signOut) so Play Services unbinds the account
+    try {
+      await _googleSignIn.disconnect();
+    } catch (_) {}
+    try {
+      await _googleSignIn.signOut();
+    } catch (_) {}
+
+    // 4. Reset welcome state and workspace state
     try {
       await _ref.read(hasSeenWelcomeProvider.notifier).markUnseen();
     } catch (_) {}
@@ -323,31 +377,12 @@ class AuthService {
       ref.invalidate(workspaceProvider);
     } catch (_) {}
 
-    // 4. RevenueCat cleanup
+    // 5. RevenueCat cleanup
     try {
       await Purchases.logOut().timeout(const Duration(seconds: 4));
     } catch (_) {}
 
-    // 5. Delete the Auth account
-    try {
-      await user.delete();
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'requires-recent-login') {
-        final reauthed = await reauthenticate();
-        if (reauthed) {
-          await user.delete();
-        } else {
-          rethrow;
-        }
-      } else {
-        rethrow;
-      }
-    } catch (e) {
-      debugPrint('Auth delete error: $e');
-      rethrow;
-    }
-
-    // 5. Force sign out locally to clear any cached auth tokens
+    // 6. Force sign out locally to clear all cached tokens
     try {
       await _auth.signOut();
     } catch (_) {}
