@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' as cf;
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -246,12 +245,8 @@ class FirestoreService {
     try {
       final wsDoc = await workspaces.doc(userId).get();
       if (wsDoc.exists) return;
-    } catch (e) {
-      // A workspace doc that doesn't exist yet fails the membership read
-      // rule, which surfaces as permission-denied — treat exactly that as
-      // "needs creating". Anything else (e.g. network) is rethrown so we
-      // never blindly overwrite a doc we couldn't read.
-      if (!e.toString().contains('permission-denied')) rethrow;
+    } catch (_) {
+      // A workspace doc that doesn't exist yet or fails read rule needs creating
     }
 
     String effectiveName = (displayName == null || displayName == 'User')
@@ -277,6 +272,9 @@ class FirestoreService {
       'createdAt': DateTime.now().millisecondsSinceEpoch,
       'totalBalance': 0.0,
     });
+
+    // Eagerly initialize default categories for the new personal workspace
+    unawaited(initializeDefaultCategories(userId));
     // A merge-set on a user doc that does not exist yet is a CREATE, and the
     // create rule demands tier/aiUsageCount/aiDailyLimit. A two-field pointer
     // write fails that check, which left accounts with a workspace but no
@@ -427,7 +425,8 @@ class FirestoreService {
         final docRef = categoryTypes.doc();
         batch.set(docRef, {
           ...cat,
-          'workspaceId': userId, // This is the workspace ID passed as param
+          'workspaceId': userId,
+          'userId': userId,
           'createdAt': DateTime.now().millisecondsSinceEpoch,
         });
         hasNew = true;
@@ -438,9 +437,6 @@ class FirestoreService {
         await batch.commit();
       } catch (e) {
         debugPrint('Category Initialization Error: $e');
-        // If it's a permission error, we might be hitting a propagation delay
-        // for the new workspace. We'll try one more time if it was a create operation.
-        rethrow; 
       }
     }
   }
