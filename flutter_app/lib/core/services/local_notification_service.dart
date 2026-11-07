@@ -95,25 +95,40 @@ class LocalNotificationService {
       onDidReceiveNotificationResponse: _handleSmsNotificationResponse,
     );
 
-    // Request permissions for Android 13+
-    await _flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
-    
     _initialized = true;
   }
 
-  /// Handles both a plain tap on the notification body and a tap on the
-  /// "Remove" action button.
-  ///
-  /// The transaction is already written to Firestore by the time this
-  /// notification appears (auto-added on detection), so "Remove" undoes it
-  /// right here with no extra UI — delete the real transaction it created,
-  /// then mark the local detection record removed. A plain tap just opens
-  /// the SMS Detection screen to review the full history.
+  /// Explicitly requests notification permission on Android 13+.
+  /// Keeps onboarding friction zero by deferring requests until user opts in via Settings.
+  Future<bool> requestNotificationPermission() async {
+    try {
+      final androidPlugin = _flutterLocalNotificationsPlugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (androidPlugin != null) {
+        final granted = await androidPlugin.requestNotificationsPermission();
+        return granted ?? false;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[NotificationService] Error requesting notification permission: $e');
+      return false;
+    }
+  }
+
+  /// Handles both a plain tap on the notification body and custom action buttons.
   void _handleSmsNotificationResponse(NotificationResponse details) {
     final payload = details.payload;
-    if (payload == null || !payload.startsWith(_kSmsDetectedPayloadPrefix)) {
+    if (payload == null) return;
+
+    if (payload == 'open_add_transaction') {
+      final context = rootNavigatorKey.currentContext;
+      if (context != null) {
+        GoRouter.of(context).go('/transactions');
+      }
+      return;
+    }
+
+    if (!payload.startsWith(_kSmsDetectedPayloadPrefix)) {
       return;
     }
     final detectionId = payload.substring(_kSmsDetectedPayloadPrefix.length);
@@ -366,5 +381,56 @@ class LocalNotificationService {
     );
     
     debugPrint('[SmartNotification] Engagement sequence scheduled for $userName');
+  }
+
+  // --- DAILY EXPENSE REMINDER SYSTEM ---
+  static const int dailyExpenseReminderId = 2005;
+
+  /// Schedules a recurring daily check-in at [hour]:[minute] (defaults to 8:30 PM).
+  Future<void> scheduleDailyExpenseReminder({
+    int hour = 20,
+    int minute = 30,
+  }) async {
+    try {
+      await cancelNotification(dailyExpenseReminderId);
+
+      final now = tz.TZDateTime.now(tz.local);
+      var scheduledTime = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+      if (scheduledTime.isBefore(now)) {
+        scheduledTime = scheduledTime.add(const Duration(days: 1));
+      }
+
+      await _flutterLocalNotificationsPlugin.zonedSchedule(
+        dailyExpenseReminderId,
+        'Daily Expense Check-in ⚡',
+        'Did you spend anything today? Log it in 5 seconds to keep your budgets on track!',
+        scheduledTime,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'daily_expense_reminders',
+            'Daily Expense Reminders',
+            channelDescription: 'Evening check-in to log daily expenses and keep budgets updated',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents: DateTimeComponents.time,
+        payload: 'open_add_transaction',
+      );
+      debugPrint('[NotificationService] Daily expense reminder scheduled for $hour:$minute');
+    } catch (e) {
+      debugPrint('[NotificationService] Error scheduling daily reminder: $e');
+    }
+  }
+
+  Future<void> cancelDailyExpenseReminder() async {
+    try {
+      await cancelNotification(dailyExpenseReminderId);
+      debugPrint('[NotificationService] Daily expense reminder canceled');
+    } catch (e) {
+      debugPrint('[NotificationService] Error canceling daily reminder: $e');
+    }
   }
 }

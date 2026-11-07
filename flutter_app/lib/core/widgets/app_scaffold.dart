@@ -698,9 +698,9 @@ class _OfflineBanner extends ConsumerWidget {
           'Syncing $pendingCount change${pendingCount == 1 ? '' : 's'}...';
     } else if (isOffline && pendingCount > 0) {
       message =
-          'You are offline \u2014 $pendingCount transaction${pendingCount == 1 ? '' : 's'} will sync when reconnected';
+          'Offline mode \u2014 $pendingCount transaction${pendingCount == 1 ? '' : 's'} saved locally and will auto-sync';
     } else if (isOffline) {
-      message = "Your internet connectivity is turned off";
+      message = "Offline mode \u2014 Your data is safe locally and will auto-sync";
     } else {
       message = 'All changes synced';
     }
@@ -710,11 +710,7 @@ class _OfflineBanner extends ConsumerWidget {
       secondChild: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        color: isSyncing
-            ? AppColors.primaryColor.withOpacity(0.12)
-            : isOffline
-                ? AppColors.danger.withOpacity(0.15)
-                : AppColors.success.withOpacity(0.12),
+        color: bgColor,
         child: Row(
           children: [
             leading,

@@ -23,8 +23,10 @@
 -keep class io.flutter.** { *; }
 -dontwarn io.flutter.**
 
-# Google Play Services
+# Google Play Services & Play Core
 -keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.play.core.review.** { *; }
+-dontwarn com.google.android.play.core.review.**
 
 # Keep enums
 -keepclassmembers enum * {

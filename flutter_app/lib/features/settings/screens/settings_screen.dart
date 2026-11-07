@@ -24,6 +24,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart' show rootNavigatorKey;
 import '../../../core/services/secure_storage_service.dart';
 import '../../../core/services/app_lock_service.dart';
+import '../../../core/services/local_notification_service.dart';
+import '../../../core/services/in_app_review_service.dart';
 import '../../../core/providers/locale_provider.dart';
 import '../../../core/utils/l10n_ext.dart';
 import '../../../core/utils/error_handler.dart';
@@ -1605,6 +1607,10 @@ class _PreferencesTab extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   const _AppLockSetting(),
+                  const SizedBox(height: 12),
+                  const _DailyReminderSetting(),
+                  const SizedBox(height: 16),
+                  const _RateAppCard(),
                   const SizedBox(height: 24),
                 ],
               ),
@@ -2158,6 +2164,203 @@ class _SetPinDialogState extends State<_SetPinDialog> {
               : const Text('Set PIN', style: TextStyle(fontWeight: FontWeight.bold)),
         ),
       ],
+    );
+  }
+}
+
+class _DailyReminderSetting extends ConsumerStatefulWidget {
+  const _DailyReminderSetting();
+
+  @override
+  ConsumerState<_DailyReminderSetting> createState() => _DailyReminderSettingState();
+}
+
+class _DailyReminderSettingState extends ConsumerState<_DailyReminderSetting> {
+  bool _loading = true;
+  bool _enabled = false;
+  int _hour = 20;
+  int _minute = 30;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _enabled = prefs.getBool('daily_reminder_enabled') ?? false;
+        _hour = prefs.getInt('daily_reminder_hour') ?? 20;
+        _minute = prefs.getInt('daily_reminder_minute') ?? 30;
+        _loading = false;
+      });
+    }
+  }
+
+  String _formatTime() {
+    final period = _hour >= 12 ? 'PM' : 'AM';
+    final displayHour = _hour % 12 == 0 ? 12 : _hour % 12;
+    final displayMinute = _minute.toString().padLeft(2, '0');
+    return '$displayHour:$displayMinute $period';
+  }
+
+  Future<void> _onToggle(bool value) async {
+    final notifService = ref.read(localNotificationServiceProvider);
+    if (value) {
+      // Request permission only on explicit user action (zero onboarding friction)
+      final granted = await notifService.requestNotificationPermission();
+      if (!granted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please enable notification permission in Android Settings to receive reminders.'),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+        }
+        return;
+      }
+      await notifService.scheduleDailyExpenseReminder(hour: _hour, minute: _minute);
+    } else {
+      await notifService.cancelDailyExpenseReminder();
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('daily_reminder_enabled', value);
+    if (mounted) setState(() => _enabled = value);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: _hour, minute: _minute),
+    );
+    if (picked != null) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('daily_reminder_hour', picked.hour);
+      await prefs.setInt('daily_reminder_minute', picked.minute);
+      if (mounted) {
+        setState(() {
+          _hour = picked.hour;
+          _minute = picked.minute;
+        });
+      }
+      if (_enabled) {
+        final notifService = ref.read(localNotificationServiceProvider);
+        await notifService.scheduleDailyExpenseReminder(hour: picked.hour, minute: picked.minute);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          title: const Text('Daily Expense Reminder',
+              style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.w600)),
+          subtitle: Text(
+            'Evening check-in at ${_formatTime()} to log daily transactions',
+            style: const TextStyle(fontSize: 11),
+          ),
+          value: _enabled,
+          onChanged: _onToggle,
+          activeColor: AppColors.primaryColor,
+          contentPadding: EdgeInsets.zero,
+        ),
+        if (_enabled) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _pickTime,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(PhosphorIcons.clock(PhosphorIconsStyle.bold), size: 14, color: AppColors.primaryColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Reminder Time: ${_formatTime()}',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMain),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.arrow_drop_down, size: 16, color: AppColors.textMuted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _RateAppCard extends StatelessWidget {
+  const _RateAppCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 24),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Enjoying the App?',
+                  style: TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Support us with a 5-star review on Google Play!',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => InAppReviewService.openStoreListing(),
+            style: TextButton.styleFrom(
+              backgroundColor: AppColors.primaryColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Rate Us', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+          ),
+        ],
+      ),
     );
   }
 }
