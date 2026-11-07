@@ -100,11 +100,26 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
     
-    final doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
-    if (mounted) {
-      setState(() {
-        _isTtsEnabled = doc.data()?['ttsEnabled'] as bool? ?? false;
-      });
+    try {
+      DocumentSnapshot<Map<String, dynamic>> doc;
+      try {
+        doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+      } on FirebaseException catch (e) {
+        if (e.code == 'unavailable') {
+          doc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get(const GetOptions(source: Source.cache));
+        } else {
+          rethrow;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _isTtsEnabled = doc.data()?['ttsEnabled'] as bool? ?? false;
+        });
+      }
+    } on FirebaseException catch (e) {
+      debugPrint('[AICoach] Preferences load FirebaseException (handled): ${e.code}');
+    } catch (e) {
+      debugPrint('[AICoach] Preferences load error (handled): $e');
     }
   }
 
@@ -115,30 +130,54 @@ class _AICoachScreenState extends ConsumerState<AICoachScreen> {
     final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
     final firestore = ref.read(firestoreServiceProvider);
 
-    // Fetch some context to make suggestions dynamic
-    final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(10).get();
-    final goals = await firestore.userGoals(workspaceId).limit(5).get();
-    
-    if (!mounted) return;
+    try {
+      // Fetch some context to make suggestions dynamic
+      final txs = await firestore.transactions.where('userId', isEqualTo: workspaceId).limit(10).get();
+      final goals = await firestore.userGoals(workspaceId).limit(5).get();
+      
+      if (!mounted) return;
 
-    setState(() {
-      _dynamicSuggestions = [
-        'How can I save more this month?',
-        'Analyze my top spending categories',
-      ];
+      setState(() {
+        _dynamicSuggestions = [
+          'How can I save more this month?',
+          'Analyze my top spending categories',
+        ];
 
-      if (goals.docs.isNotEmpty) {
-        final Map<String, dynamic> goalData = (goals.docs.first.data() as Map<String, dynamic>?) ?? {};
-        final goalName = goalData['name'];
-        _dynamicSuggestions.add('How can I reach my "$goalName" goal faster?');
+        if (goals.docs.isNotEmpty) {
+          final Map<String, dynamic> goalData = (goals.docs.first.data() as Map<String, dynamic>?) ?? {};
+          final goalName = goalData['name'];
+          if (goalName != null) {
+            _dynamicSuggestions.add('How can I reach my "$goalName" goal faster?');
+          }
+        }
+
+        if (txs.docs.isNotEmpty) {
+          _dynamicSuggestions.add('Show me a summary of my last 5 transactions');
+        } else {
+          _dynamicSuggestions.add('How do I start tracking my expenses?');
+        }
+      });
+    } on FirebaseException catch (e) {
+      debugPrint('[AICoach] Suggestions load FirebaseException (handled): ${e.code}');
+      if (mounted) {
+        setState(() {
+          _dynamicSuggestions = [
+            'How can I save more this month?',
+            'Analyze my top spending categories',
+          ];
+        });
       }
-
-      if (txs.docs.isNotEmpty) {
-        _dynamicSuggestions.add('Show me a summary of my last 5 transactions');
-      } else {
-        _dynamicSuggestions.add('How do I start tracking my expenses?');
+    } catch (e) {
+      debugPrint('[AICoach] Dynamic suggestions error: $e');
+      if (mounted) {
+        setState(() {
+          _dynamicSuggestions = [
+            'How can I save more this month?',
+            'Analyze my top spending categories',
+          ];
+        });
       }
-    });
+    }
   }
 
   // ── Chat History (30-day persistence) ──────────────────────────────────

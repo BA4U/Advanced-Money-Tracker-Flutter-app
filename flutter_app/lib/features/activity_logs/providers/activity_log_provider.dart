@@ -24,5 +24,7 @@ final activityLogsProvider = StreamProvider.family<List<ActivityLog>, String>((r
 
         logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
         return logs;
+      }).handleError((e) {
+        return <ActivityLog>[];
       });
 });

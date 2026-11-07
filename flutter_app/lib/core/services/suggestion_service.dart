@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../utils/formatters.dart';
@@ -8,7 +9,10 @@ class SuggestionService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   Stream<Map<String, dynamic>> get configStream => 
-    _db.collection('system_config').doc('suggestions').snapshots().map((doc) => doc.data() ?? {});
+    _db.collection('system_config').doc('suggestions').snapshots().map((doc) => doc.data() ?? {}).handleError((e) {
+      debugPrint('Suggestion config stream error (handled): $e');
+      return <String, dynamic>{};
+    });
 
   String getGoalSuggestion({
     required Map<String, dynamic> config,

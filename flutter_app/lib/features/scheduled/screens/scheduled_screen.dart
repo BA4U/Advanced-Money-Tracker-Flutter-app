@@ -27,6 +27,9 @@ final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>
     return snapshot.docs
         .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
+  }).handleError((e) {
+    debugPrint('Recurring stream error (handled): $e');
+    return <RecurringTransaction>[];
   });
 });
 

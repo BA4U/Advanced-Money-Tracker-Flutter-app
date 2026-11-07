@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' as cf;
 import '../../../core/theme/colors.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
@@ -35,54 +36,73 @@ class _AiInsightCardState extends ConsumerState<AiInsightCard> {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    // 0. Check User Preference (Default Off)
-    final userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
-    final userData = userDoc.data() ?? {};
-    final bool isAdvisorEnabled = userData['smartAdvisor'] as bool? ?? false;
+    try {
+      // 0. Check User Preference (Default Off)
+      cf.DocumentSnapshot<Map<String, dynamic>> userDoc;
+      try {
+        userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
+      } on cf.FirebaseException catch (e) {
+        if (e.code == 'unavailable') {
+          // If Firestore is offline or temporarily unavailable, try local cache
+          userDoc = await ref.read(firestoreServiceProvider).userDoc(user.uid).get(const cf.GetOptions(source: cf.Source.cache));
+        } else {
+          rethrow;
+        }
+      }
 
-    if (!isAdvisorEnabled) {
-      if (mounted) setState(() {
-        _loaded = true;
-        _advisorDisabled = true;
-      });
-      return;
-    }
+      final userData = userDoc.data() ?? {};
+      final bool isAdvisorEnabled = userData['smartAdvisor'] as bool? ?? false;
 
-    final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
+      if (!isAdvisorEnabled) {
+        if (mounted) setState(() {
+          _loaded = true;
+          _advisorDisabled = true;
+        });
+        return;
+      }
 
-    // 1. Try Local Smart Tips first (Instant & Free)
-    final localTip = await ref.read(smartTipServiceProvider).getActiveTip(user.uid, workspaceId);
+      final workspaceId = ref.read(activeWorkspaceProvider) ?? user.uid;
 
-    if (localTip != null) {
-      if (mounted) {
+      // 1. Try Local Smart Tips first (Instant & Free)
+      final localTip = await ref.read(smartTipServiceProvider).getActiveTip(user.uid, workspaceId);
+
+      if (localTip != null) {
+        if (mounted) {
+          setState(() {
+            _tip = localTip;
+            _loaded = true;
+          });
+        }
+        return;
+      }
+
+      // 2. Fallback to AI only for Premium users if no local tip exists
+      final lang = mounted ? Localizations.localeOf(context).languageCode : 'en';
+      final aiInsight = await ref.read(geminiServiceProvider).getDailyInsight(
+            user.uid,
+            workspaceId,
+            () => ref.read(financialSnapshotServiceProvider).build(workspaceId),
+            languageCode: lang,
+          );
+
+      if (aiInsight != null && mounted) {
         setState(() {
-          _tip = localTip;
+          _tip = SmartTip(
+            id: aiInsight['date'] ?? 'ai_insight',
+            title: aiInsight['title'] ?? 'AI Insight',
+            message: aiInsight['message'] ?? '',
+            type: aiInsight['type'] ?? 'saving',
+          );
           _loaded = true;
         });
+      } else {
+        if (mounted) setState(() => _loaded = true);
       }
-      return;
-    }
-
-    // 2. Fallback to AI only for Premium users if no local tip exists
-    final lang = mounted ? Localizations.localeOf(context).languageCode : 'en';
-    final aiInsight = await ref.read(geminiServiceProvider).getDailyInsight(
-          user.uid,
-          workspaceId,
-          () => ref.read(financialSnapshotServiceProvider).build(workspaceId),
-          languageCode: lang,
-        );
-
-    if (aiInsight != null && mounted) {
-      setState(() {
-        _tip = SmartTip(
-          id: aiInsight['date'] ?? 'ai_insight',
-          title: aiInsight['title'] ?? 'AI Insight',
-          message: aiInsight['message'] ?? '',
-          type: aiInsight['type'] ?? 'saving',
-        );
-        _loaded = true;
-      });
-    } else {
+    } on cf.FirebaseException catch (e) {
+      debugPrint('[AiInsightCard] Firestore unavailable/transient condition: ${e.code} ${e.message}');
+      if (mounted) setState(() => _loaded = true);
+    } catch (e) {
+      debugPrint('[AiInsightCard] Error loading insight: $e');
       if (mounted) setState(() => _loaded = true);
     }
   }

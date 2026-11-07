@@ -229,6 +229,9 @@ final workspaceSentInvitesProvider =
         .toList();
     invites.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return invites;
+  }).handleError((e) {
+    debugPrint('Workspace sent invites stream error (handled): $e');
+    return <WorkspaceInvite>[];
   });
 });
 
@@ -307,6 +310,9 @@ final userPendingInvitesProvider =
         .toList();
     invites.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return invites;
+  }).handleError((e) {
+    debugPrint('Workspace sent invites stream error (handled): $e');
+    return <WorkspaceInvite>[];
   });
 });
 
