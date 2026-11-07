@@ -52,22 +52,26 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
   // Dashboard already works this way.
   final query = firestore.transactions.where('workspaceId', isEqualTo: workspaceId);
 
-  await for (final snapshot in query.snapshots(includeMetadataChanges: true)) {
-    final txs = snapshot.docs
-        .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
-        .toList();
+  try {
+    await for (final snapshot in query.snapshots(includeMetadataChanges: true)) {
+      final txs = snapshot.docs
+          .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
+          .toList();
 
-    // Sort in memory to avoid index requirements
-    txs.sort((a, b) => b.date.compareTo(a.date));
+      // Sort in memory to avoid index requirements
+      txs.sort((a, b) => b.date.compareTo(a.date));
 
-    // Cache for next launch
-    final cacheList = snapshot.docs.map((doc) => <String, dynamic>{
-      'id': doc.id,
-      ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{},
-    }).toList();
-    unawaited(cache.putJson('tx_$workspaceId', cacheList));
+      // Cache for next launch
+      final cacheList = snapshot.docs.map((doc) => <String, dynamic>{
+        'id': doc.id,
+        ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{},
+      }).toList();
+      unawaited(cache.putJson('tx_$workspaceId', cacheList));
 
-    yield txs.take(limit).toList();
+      yield txs.take(limit).toList();
+    }
+  } catch (e) {
+    debugPrint('Transactions screen stream error (handled): $e');
   }
 }
 

@@ -56,15 +56,19 @@ Stream<List<Transaction>> _cachedTransactions(FirestoreService firestore, CacheS
   // Query by workspaceId only (single-field auto index — no composite index needed),
   // so a brand-new workspace shows its transactions even before any cache exists.
   // Date/range filtering happens client-side in dashboardDataStreamProvider.
-  await for (final snap in firestore.transactions
-      .where('workspaceId', isEqualTo: workspaceId)
-      .snapshots()) {
-    final txs = snap.docs
-        .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
-        .toList();
-    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
-    unawaited(cache.putJson(cacheKey, cacheList));
-    yield txs;
+  try {
+    await for (final snap in firestore.transactions
+        .where('workspaceId', isEqualTo: workspaceId)
+        .snapshots()) {
+      final txs = snap.docs
+          .map((doc) => Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
+          .toList();
+      final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
+      unawaited(cache.putJson(cacheKey, cacheList));
+      yield txs;
+    }
+  } catch (e) {
+    debugPrint('Transactions stream error (handled): $e');
   }
 }
 
@@ -84,13 +88,17 @@ Stream<List<Goal>> _cachedGoals(FirestoreService firestore, CacheService cache, 
     debugPrint('Cache read error (goals): $e');
   }
 
-  await for (final snap in firestore.userGoals(workspaceId).snapshots()) {
-    final goals = snap.docs
-        .map((doc) => Goal.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
-        .toList();
-    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
-    unawaited(cache.putJson(cacheKey, cacheList));
-    yield goals;
+  try {
+    await for (final snap in firestore.userGoals(workspaceId).snapshots()) {
+      final goals = snap.docs
+          .map((doc) => Goal.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
+          .toList();
+      final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
+      unawaited(cache.putJson(cacheKey, cacheList));
+      yield goals;
+    }
+  } catch (e) {
+    debugPrint('Goals stream error (handled): $e');
   }
 }
 
@@ -105,10 +113,14 @@ Stream<Map<String, dynamic>> _cachedProfile(FirestoreService firestore, CacheSer
     debugPrint('Cache read error (profile): $e');
   }
 
-  await for (final doc in firestore.userDoc(userId).snapshots()) {
-    final data = (doc.data() as Map<String, dynamic>?) ?? {};
-    unawaited(cache.putJson(cacheKey, data));
-    yield data;
+  try {
+    await for (final doc in firestore.userDoc(userId).snapshots()) {
+      final data = (doc.data() as Map<String, dynamic>?) ?? {};
+      unawaited(cache.putJson(cacheKey, data));
+      yield data;
+    }
+  } catch (e) {
+    debugPrint('Profile stream error (handled): $e');
   }
 }
 
@@ -130,13 +142,17 @@ Stream<List<RecurringTransaction>> _cachedRecurring(FirestoreService firestore, 
 
   final query = firestore.recurring.where('workspaceId', isEqualTo: workspaceId);
 
-  await for (final snap in query.snapshots()) {
-    final items = snap.docs
-        .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
-        .toList();
-    final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
-    unawaited(cache.putJson(cacheKey, cacheList));
-    yield items;
+  try {
+    await for (final snap in query.snapshots()) {
+      final items = snap.docs
+          .map((doc) => RecurringTransaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
+          .toList();
+      final cacheList = snap.docs.map((doc) => <String, dynamic>{'id': doc.id, ...(doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}}).toList();
+      unawaited(cache.putJson(cacheKey, cacheList));
+      yield items;
+    }
+  } catch (e) {
+    debugPrint('Recurring stream error (handled): $e');
   }
 }
 
@@ -173,7 +189,10 @@ final recurringStreamProvider = StreamProvider.family<List<RecurringTransaction>
 
 final activeWorkspaceStreamProvider = StreamProvider.family<Map<String, dynamic>, String>((ref, workspaceId) {
   final firestore = ref.read(firestoreServiceProvider);
-  return firestore.workspaces.doc(workspaceId).snapshots().map((doc) => (doc.data() as Map<String, dynamic>?) ?? {});
+  return firestore.workspaces.doc(workspaceId).snapshots().map((doc) => (doc.data() as Map<String, dynamic>?) ?? {}).handleError((e) {
+    debugPrint('Active workspace stream error (handled): $e');
+    return <String, dynamic>{};
+  });
 });
 
 // Combined Provider for Real-time Dashboard

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -18,7 +20,10 @@ final notificationsStreamProvider =
 
   return stream.map((snap) => snap.docs
       .map((doc) => AppNotification.fromMap(doc.data(), doc.id))
-      .toList());
+      .toList()).handleError((e) {
+    debugPrint('Notifications stream error (handled): $e');
+    return <AppNotification>[];
+  });
 });
 
 final unreadNotificationCountProvider = Provider.autoDispose<int>((ref) {
@@ -54,7 +59,7 @@ final markAllNotificationsAsReadProvider =
         .where('read', isEqualTo: false)
         .get();
     for (final doc in snap.docs) {
-      batch.update(doc.reference, {'read': true});
+      batch.set(doc.reference, {'read': true}, SetOptions(merge: true));
     }
     await batch.commit();
   };

@@ -52,8 +52,8 @@ class FirestoreService {
     }
     final batch = _db.batch();
     
-    // Update transaction
-    batch.update(transactions.doc(newTxn.id), newTxn.toMap());
+    // Update transaction safely with merge to prevent NOT_FOUND exceptions
+    batch.set(transactions.doc(newTxn.id), newTxn.toMap(), cf.SetOptions(merge: true));
 
     // Update Workspace balance: remove old amount and add new amount
     final workspaceRef = workspaces.doc(newTxn.workspaceId);
@@ -62,9 +62,10 @@ class FirestoreService {
     final diff = newAmount - oldAmount;
     
     if (diff != 0) {
-      batch.update(workspaceRef, {
+      batch.set(workspaceRef, {
         'totalBalance': cf.FieldValue.increment(diff),
-      });
+        'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+      }, cf.SetOptions(merge: true));
     }
 
     await batch.commit();
@@ -80,12 +81,13 @@ class FirestoreService {
     // Delete transaction
     batch.delete(transactions.doc(txn.id));
 
-    // Update Workspace balance
+    // Update Workspace balance safely with merge
     final workspaceRef = workspaces.doc(txn.workspaceId);
     final amount = txn.type == 'income' ? txn.amount : -txn.amount;
-    batch.update(workspaceRef, {
+    batch.set(workspaceRef, {
       'totalBalance': cf.FieldValue.increment(-amount),
-    });
+      'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
+    }, cf.SetOptions(merge: true));
 
     await batch.commit();
   }
@@ -618,9 +620,11 @@ class FirestoreService {
     }
 
     for (final wsId in workspaceIds) {
-      batch.update(workspaces.doc(wsId), {
-        'members.$uid.displayName': newName,
-      });
+      batch.set(workspaces.doc(wsId), {
+        'members': {
+          uid: {'displayName': newName}
+        }
+      }, cf.SetOptions(merge: true));
     }
 
     // REMOVED: Activity Log updates (Rules prohibit updates to logs for audit integrity)
@@ -954,10 +958,10 @@ class FirestoreService {
     if (transactionsToDelete.isEmpty) {
       // Just update workspace balance if requested
       if (targetBalance != null) {
-        await wsRef.update({
+        await wsRef.set({
           'totalBalance': targetBalance,
           'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-        });
+        }, cf.SetOptions(merge: true));
       }
     } else {
       // Batch delete transactions in safe chunks of 400
@@ -976,15 +980,15 @@ class FirestoreService {
         // Attach workspace update to the final chunk so it commits atomically
         if (isLastChunk) {
           if (targetBalance != null) {
-            batch.update(wsRef, {
+            batch.set(wsRef, {
               'totalBalance': targetBalance,
               'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-            });
+            }, cf.SetOptions(merge: true));
           } else if (delta != null) {
-            batch.update(wsRef, {
+            batch.set(wsRef, {
               'totalBalance': cf.FieldValue.increment(delta),
               'lastTransactionAt': DateTime.now().millisecondsSinceEpoch,
-            });
+            }, cf.SetOptions(merge: true));
           }
         }
 

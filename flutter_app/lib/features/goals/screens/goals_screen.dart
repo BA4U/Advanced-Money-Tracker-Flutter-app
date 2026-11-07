@@ -28,11 +28,14 @@ final goalsStreamProvider = StreamProvider.family<List<Goal>, String>((ref, user
 
   return query.snapshots().map((snapshot) {
     final list = snapshot.docs
-        .map((doc) => Goal.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => Goal.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
         
     list.sort((a, b) => (b.createdAt).compareTo(a.createdAt));
     return list;
+  }).handleError((e) {
+    debugPrint('Goals stream error (handled): $e');
+    return <Goal>[];
   });
 });
 

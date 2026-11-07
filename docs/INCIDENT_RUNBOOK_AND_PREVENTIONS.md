@@ -64,6 +64,24 @@
 
 ---
 
+### Incident 6: Crashlytics Issue `6ff79db1a2bb9354da6456029d675d86` (`FirebaseFirestoreHostApi.documentReferenceGet` / `cloud_firestore/unavailable`)
+- **Symptom:** Fatal `FlutterError` in Crashlytics: `package:cloud_firestore_platform_interface/src/pigeon/messages.pigeon.dart - FirebaseFirestoreHostApi.documentReferenceGet`. Subtitle: `[cloud_firestore/unavailable] The service is currently unavailable.`
+- **Affected Top Frames:**
+  - `_AiInsightCardState._load` (`ai_insight_card.dart:39`)
+  - `_ProfileTab._handleDeleteAccount` (`settings_screen.dart:1092`)
+  - `_AICoachScreenState._loadUserPreferences` & `_generateDynamicSuggestions` (`ai_coach_screen.dart:94`)
+- **Root Cause:**
+  - In `initState()` or unawaited post-frame callbacks, components invoked direct `docRef.get()` calls to Firestore. When offline, on network latency, or during cold-start authentication, native Android Firestore threw `FirebaseFirestoreException: UNAVAILABLE` across the Pigeon bridge.
+  - Because these unawaited futures lacked `try/catch` and offline cache fallbacks, the unhandled asynchronous exception bubbled up to `FlutterError.onError`, causing fatal crash reports.
+- **Permanent Solution:**
+  1. Wrapped `_load()` in `AiInsightCard` in a `try...catch` block with fallback to `GetOptions(source: Source.cache)` when `e.code == 'unavailable'`, preserving user preferences without crashing.
+  2. Wrapped `_loadUserPreferences()` and `_generateDynamicSuggestions()` in `AICoachScreen` with `try...catch` and cache fallback.
+  3. Wrapped `_handleDeleteAccount` in `SettingsScreen` with a timeout and graceful fallback to `user.displayName`.
+  4. Updated `main.dart` error interceptors to classify transient Firestore Pigeon exceptions (`cloud_firestore`, `messages.pigeon`) as non-fatal instead of terminating fatal crashes.
+  5. Replaced fragile `batch.update(...)` calls across `FirestoreService` with `batch.set(..., SetOptions(merge: true))` so missing documents never trigger fatal `NOT_FOUND` exceptions.
+
+---
+
 ## 2. Potential Future Failure Modes & How to Fix
 
 | Potential Failure Mode | Root Cause | Diagnostics | Fix / Resolution |

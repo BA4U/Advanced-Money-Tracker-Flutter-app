@@ -386,11 +386,11 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     }, SetOptions(merge: true));
 
     // 2. Mark invite as accepted
-    batch.update(firestore.db.collection('workspace_invites').doc(invite.id), {
+    batch.set(firestore.db.collection('workspace_invites').doc(invite.id), {
       'status': 'accepted',
       'acceptedAt': joinedAt,
       'acceptedBy': user.uid,
-    });
+    }, SetOptions(merge: true));
 
     // 3. Update user record
     batch.set(firestore.userDoc(user.uid), {

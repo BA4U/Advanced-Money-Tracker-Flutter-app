@@ -28,8 +28,11 @@ final loansStreamProvider = StreamProvider.family<List<Loan>, String>((ref, user
 
   return query.snapshots().map((snapshot) {
     return snapshot.docs
-        .map((doc) => Loan.fromMap(doc.data() as Map<String, dynamic>, doc.id))
+        .map((doc) => Loan.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))
         .toList();
+  }).handleError((e) {
+    debugPrint('Loans stream error (handled): $e');
+    return <Loan>[];
   });
 });
 

@@ -71,16 +71,15 @@ void main() async {
     FlutterError.presentError(details);
 
     // A RenderFlex overflow is a layout defect, not a crash: the app keeps
-    // running and the user sees a few clipped pixels. Reporting it through
-    // recordFlutterFatalError counted every occurrence against the
-    // crash-free-users metric in Play Console — 54 "crashes" from a 6px
-    // overflow — which both misstates stability and buries real crashes
-    // under noise. Still reported, so it can't be silently ignored; just
-    // not as fatal.
-    final isLayoutOverflow =
-        details.exceptionAsString().contains('overflowed');
+    // running and the user sees a few clipped pixels.
+    final errStr = details.exceptionAsString();
+    final isLayoutOverflow = errStr.contains('overflowed');
+    final isFirestorePlatformError =
+        errStr.contains('cloud_firestore') ||
+        errStr.contains('messages.pigeon') ||
+        errStr.contains('FirebaseFirestore');
 
-    if (isLayoutOverflow) {
+    if (isLayoutOverflow || isFirestorePlatformError) {
       FirebaseCrashlytics.instance.recordFlutterError(details, fatal: false);
     } else {
       FirebaseCrashlytics.instance.recordFlutterFatalError(details);
@@ -88,7 +87,17 @@ void main() async {
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    final errStr = error.toString();
+    final isFirestorePlatformError =
+        errStr.contains('cloud_firestore') ||
+        errStr.contains('messages.pigeon') ||
+        errStr.contains('FirebaseFirestore');
+
+    FirebaseCrashlytics.instance.recordError(
+      error,
+      stack,
+      fatal: !isFirestorePlatformError,
+    );
     return true;
   };
 

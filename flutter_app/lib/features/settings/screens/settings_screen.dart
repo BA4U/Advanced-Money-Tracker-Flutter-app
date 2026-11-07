@@ -1091,11 +1091,20 @@ class _ProfileTab extends ConsumerWidget {
     if (user == null) return;
 
     final workspaceState = ref.read(workspaceProvider);
-    final userDoc =
-        await ref.read(firestoreServiceProvider).userDoc(user.uid).get();
-    final userData = userDoc.data() ?? {};
-    final displayName =
-        userData['displayName'] as String? ?? user.displayName ?? 'User';
+    String displayName = user.displayName ?? 'User';
+    try {
+      final userDoc = await ref
+          .read(firestoreServiceProvider)
+          .userDoc(user.uid)
+          .get()
+          .timeout(const Duration(seconds: 4));
+      final userData = userDoc.data();
+      if (userData != null && userData['displayName'] is String && (userData['displayName'] as String).isNotEmpty) {
+        displayName = userData['displayName'] as String;
+      }
+    } catch (e) {
+      debugPrint('[DeleteAccount] User doc fetch fallback to auth displayName (handled): $e');
+    }
 
     // 1. Strict Workspace & Association Check
     final ownedShared = workspaceState.workspaces
@@ -3869,10 +3878,10 @@ class _CategoriesTabState extends ConsumerState<_CategoriesTab> {
                           if (oldTxnSnap.docs.isNotEmpty) {
                             final batch = FirebaseFirestore.instance.batch();
                             for (final doc in oldTxnSnap.docs) {
-                              batch.update(doc.reference, {
+                              batch.set(doc.reference, {
                                 'category': nameController.text.trim(),
                                 'categoryId': category.id,
-                              });
+                              }, SetOptions(merge: true));
                             }
                             await batch.commit();
                           }
