@@ -137,6 +137,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           return InviteAcceptScreen(inviteId: id);
         },
       ),
+      GoRoute(
+        path: '/subscription',
+        builder: (context, state) => const SubscriptionScreen(),
+      ),
       ShellRoute(
         builder: (context, state, child) => AppScaffold(child: child),
         routes: [
@@ -183,10 +187,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/profile',
             builder: (context, state) => const SettingsScreen(),
-          ),
-          GoRoute(
-            path: '/subscription',
-            builder: (context, state) => const SubscriptionScreen(),
           ),
           GoRoute(
             path: '/sms-detections',

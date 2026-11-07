@@ -11,6 +11,67 @@ import '../models/subscription_tier.dart';
 import '../../../core/utils/error_handler.dart';
 
 class PremiumState {
+  static final List<SubscriptionTier> defaultTiers = [
+    SubscriptionTier(
+      id: 'free',
+      name: 'Free',
+      price: 0,
+      currency: 'INR',
+      billingCycle: 'forever',
+      description: 'Perfect for starters',
+      features: [
+        'Track unlimited transactions',
+        'Smart category organization & search',
+        'Basic monthly budget limits',
+        'Cross-device cloud backup & sync',
+      ],
+      styleConfig: {'color': '#757575'},
+    ),
+    SubscriptionTier(
+      id: 'premium',
+      name: 'Savvy',
+      price: 499,
+      originalPrice: 599,
+      yearlyPrice: 3999,
+      originalYearlyPrice: 4999,
+      currency: 'INR',
+      billingCycle: 'month',
+      badge: 'MOST POPULAR',
+      offerLabel: 'LIMITED TIME',
+      description: 'Save your expenses',
+      features: [
+        'Everything in Free',
+        'AI Financial Coach (50 insights / day)',
+        'Unlimited collaborative workspaces',
+        'Custom category icons & colors',
+        'Real-time budget alerts & notifications',
+        'Priority customer support',
+      ],
+      styleConfig: {'color': '#10B981', 'is_glowing': true},
+    ),
+    SubscriptionTier(
+      id: 'pro',
+      name: 'Pro Max',
+      price: 999,
+      originalPrice: 1299,
+      yearlyPrice: 7999,
+      originalYearlyPrice: 9999,
+      currency: 'INR',
+      billingCycle: 'month',
+      badge: 'ULTIMATE',
+      description: 'For those who want to achieve their financial goals',
+      features: [
+        'Everything in Savvy',
+        'Unlimited AI Wealth Coach & advice',
+        'Advanced 10-year wealth projections',
+        'Export data to Excel, CSV & PDF',
+        'Granular role-based workspace permissions',
+        'Early access to new wealth features',
+      ],
+      styleConfig: {'color': '#F59E0B'},
+    ),
+  ];
+
   final List<SubscriptionTier> tiers;
   final SubscriptionTier? currentUserTier;
   final bool loading;
@@ -19,13 +80,13 @@ class PremiumState {
   final String? billingCycle;
 
   PremiumState({
-    this.tiers = const [],
+    List<SubscriptionTier>? tiers,
     this.currentUserTier,
     this.loading = false,
     this.error,
     this.expiresAt,
     this.billingCycle,
-  });
+  }) : tiers = tiers ?? defaultTiers;
 
   PremiumState copyWith({
     List<SubscriptionTier>? tiers,
@@ -54,11 +115,12 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
   }
 
   Future<void> _init() async {
-    await fetchTiers();
+    fetchTiers();
     _setupRevenueCatListener();
 
     ref.listen(currentUserProvider, (previous, next) {
       if (next != null) {
+        fetchTiers();
         _loadUserSubscription(next.uid);
       }
     });
@@ -105,19 +167,14 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
   }
 
   Future<void> fetchTiers() async {
-    state = state.copyWith(loading: true);
     try {
-      final query = await FirebaseFirestore.instance.collection('subscription_tiers').get();
-      List<SubscriptionTier> tiers;
-      if (query.docs.isEmpty) {
-        tiers = _getDefaultTiers();
-        final batch = FirebaseFirestore.instance.batch();
-        for (final t in tiers) {
-          batch.set(FirebaseFirestore.instance.collection('subscription_tiers').doc(t.id), t.toMap());
-        }
-        await batch.commit();
-      } else {
-        tiers = query.docs.map((doc) {
+      final query = await FirebaseFirestore.instance
+          .collection('subscription_tiers')
+          .get()
+          .timeout(const Duration(seconds: 4));
+
+      if (query.docs.isNotEmpty) {
+        final tiers = query.docs.map((doc) {
           final tier = SubscriptionTier.fromMap(doc.data(), doc.id);
           // Sanitize features to filter out deprecated/false offerings
           final cleanedFeatures = tier.features.where((f) {
@@ -150,10 +207,16 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
             offerEndsAt: tier.offerEndsAt,
           );
         }).toList();
+        state = state.copyWith(tiers: tiers, loading: false);
+      } else {
+        state = state.copyWith(tiers: PremiumState.defaultTiers, loading: false);
       }
-      state = state.copyWith(tiers: tiers, loading: false);
     } catch (e) {
-      state = state.copyWith(error: ErrorHandler.userFriendlyError(e), loading: false);
+      debugPrint('[PremiumProvider] fetchTiers fallback to defaults (handled): $e');
+      state = state.copyWith(
+        tiers: state.tiers.isNotEmpty ? state.tiers : PremiumState.defaultTiers,
+        loading: false,
+      );
     }
   }
 

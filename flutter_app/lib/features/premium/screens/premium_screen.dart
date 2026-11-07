@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -36,6 +37,9 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       onVerificationStarted: _handleVerificationStarted,
       onEntitlementLost: _handleEntitlementLost,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(premiumProvider.notifier).fetchTiers();
+    });
   }
 
   void _handleEntitlementLost() {
@@ -160,7 +164,8 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(premiumProvider);
     final currentTier = state.currentUserTier;
-    final paidTiers = state.tiers.where((t) => t.id != 'free').toList();
+    final effectiveTiers = state.tiers.isNotEmpty ? state.tiers : PremiumState.defaultTiers;
+    final paidTiers = effectiveTiers.where((t) => t.id != 'free').toList();
 
     // Default selection to next higher plan or Savvy
     if (_selectedTierId == null && paidTiers.isNotEmpty) {
@@ -173,7 +178,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
 
     final selectedTier = paidTiers.firstWhere(
       (t) => t.id == _selectedTierId,
-      orElse: () => paidTiers.isNotEmpty ? paidTiers.first : state.tiers.first,
+      orElse: () => paidTiers.isNotEmpty ? paidTiers.first : effectiveTiers.first,
     );
 
     final isWide = MediaQuery.of(context).size.width > 900;
@@ -183,7 +188,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
       children: [
         Scaffold(
           backgroundColor: AppColors.bgDeep,
-          body: state.loading
+          body: (state.loading && state.tiers.isEmpty)
               ? const Center(child: CircularProgressIndicator(color: AppColors.primaryColor))
               : Stack(
                   children: [
@@ -210,7 +215,13 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                   shape: const CircleBorder(),
                                   child: InkWell(
                                     customBorder: const CircleBorder(),
-                                    onTap: () => Navigator.pop(context),
+                                    onTap: () {
+                                      if (Navigator.canPop(context)) {
+                                        Navigator.pop(context);
+                                      } else {
+                                        context.go('/');
+                                      }
+                                    },
                                     child: const Padding(
                                       padding: EdgeInsets.all(7),
                                       child: Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
