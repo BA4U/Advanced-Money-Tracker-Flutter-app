@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/in_app_review_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -184,6 +186,18 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
               userId: user.uid,
               txData: txn.toMap(),
             );
+
+        // Check milestone for Play Store in-app review (non-blocking, silent fallback)
+        unawaited(() async {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            final count = (prefs.getInt('user_logged_transactions_count') ?? 0) + 1;
+            await prefs.setInt('user_logged_transactions_count', count);
+            await InAppReviewService.checkAndRequestMilestoneReview(transactionCount: count);
+          } catch (e) {
+            debugPrint('[InAppReview] Milestone trigger error (handled): $e');
+          }
+        }());
 
         // Log activity non-blocking so it never delays modal dismissal
         unawaited(firestore.recordLog(

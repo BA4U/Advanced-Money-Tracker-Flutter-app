@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
+import '../../../core/services/in_app_review_service.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
@@ -519,6 +521,18 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
         userId: user.uid,
         txData: tx.toMap(),
       );
+
+      // Check milestone for Play Store in-app review (non-blocking, silent fallback)
+      unawaited(() async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final count = (prefs.getInt('user_logged_transactions_count') ?? 0) + 1;
+          await prefs.setInt('user_logged_transactions_count', count);
+          await InAppReviewService.checkAndRequestMilestoneReview(transactionCount: count);
+        } catch (e) {
+          debugPrint('[InAppReview] Milestone trigger error (handled): $e');
+        }
+      }());
 
       if (mounted) {
         setState(() {
