@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../../../core/services/in_app_review_service.dart';
+import '../../../core/utils/haptics.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
@@ -535,6 +536,7 @@ class _SmartAiInputState extends ConsumerState<SmartAiInput> {
       }());
 
       if (mounted) {
+        Haptics.success();
         setState(() {
           _lastSavedTx = tx;
           _showConfirmation = true;
