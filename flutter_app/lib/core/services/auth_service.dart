@@ -250,9 +250,26 @@ class AuthService {
           idToken: googleAuth.idToken,
         );
 
-        final result = await _auth
-            .signInWithCredential(credential)
-            .timeout(const Duration(seconds: 15));
+        UserCredential? result;
+        Object? lastError;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+          try {
+            result = await _auth
+                .signInWithCredential(credential)
+                .timeout(const Duration(seconds: 35));
+            break;
+          } catch (e) {
+            lastError = e;
+            debugPrint('[Auth] signInWithCredential attempt $attempt failed: $e');
+            if (attempt < 2) {
+              await Future.delayed(const Duration(milliseconds: 600));
+            }
+          }
+        }
+        if (result == null) {
+          throw lastError ?? Exception('Authentication failed');
+        }
+
         debugPrint('Google Sign In: Firebase sign-in successful: ${result.user?.email}');
         if (result.user != null) {
           try {
