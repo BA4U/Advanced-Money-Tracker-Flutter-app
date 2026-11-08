@@ -9,6 +9,19 @@ import com.advancedmoneytracker.advanced_money_tracker.sms.SmsPlugin
 class MainActivity: FlutterFragmentActivity() {
     private var smsPlugin: SmsPlugin? = null
 
+    companion object {
+        init {
+            // Mitigates broken IPv6 network routes (e.g. Jio/Airtel ISP blackholes)
+            // by prioritizing IPv4 for all native OkHttp/HttpURLConnection/Firebase calls.
+            try {
+                System.setProperty("java.net.preferIPv4Stack", "true")
+                System.setProperty("java.net.preferIPv6Addresses", "false")
+            } catch (e: Exception) {
+                // Ignore if security manager restricts system properties
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         smsPlugin = SmsPlugin(flutterEngine, this, applicationContext)
