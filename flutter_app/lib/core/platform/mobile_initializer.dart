@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/workspace_v2/services/fcm_service.dart';
@@ -5,17 +6,23 @@ import '../services/local_notification_service.dart';
 import '../services/firestore_service.dart';
 import '../services/auth_service.dart';
 import '../services/offline_sync_service.dart';
+import '../services/quick_actions_service.dart';
+import '../services/in_app_update_service.dart';
 import '../../features/sms_detection/providers/sms_detection_providers.dart';
 import 'platform_initializer.dart';
 
 class MobileInitializer implements PlatformInitializer {
   @override
   Future<void> initMain() async {
-    // SMS Detection Service initialized in initAppState via ref
+    // Initialize native App Icon Quick Actions (Home Screen long-press shortcuts)
+    await QuickActionsService.instance.initialize();
   }
 
   @override
   void initAppState(WidgetRef ref) {
+    // Check for flexible background in-app updates from Google Play (non-blocking)
+    unawaited(InAppUpdateService.instance.checkForUpdates());
+
     ref.read(fcmServiceProvider).initialize();
     
     // Initialize Offline Sync Service

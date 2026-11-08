@@ -27,6 +27,10 @@
 -keep class com.google.android.gms.common.** { *; }
 -keep class com.google.android.play.core.review.** { *; }
 -dontwarn com.google.android.play.core.review.**
+-keep class com.google.android.play.core.appupdate.** { *; }
+-dontwarn com.google.android.play.core.appupdate.**
+-keep class com.google.android.play.core.install.** { *; }
+-dontwarn com.google.android.play.core.install.**
 
 # Keep enums
 -keepclassmembers enum * {

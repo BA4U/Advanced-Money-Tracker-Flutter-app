@@ -24,6 +24,8 @@ import '../../features/workspace/providers/member_profile_provider.dart';
 import '../../features/sms_detection/providers/sms_detection_providers.dart';
 import '../providers/tutorial_keys_provider.dart';
 import '../utils/l10n_ext.dart';
+import '../utils/haptics.dart';
+import '../services/quick_actions_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/firestore_service.dart';
 import 'guided_spotlight_overlay.dart';
@@ -92,6 +94,9 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      QuickActionsService.instance.checkPendingAction();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future.delayed(const Duration(milliseconds: 700));
       if (!mounted) return;
@@ -266,6 +271,7 @@ class _BottomNav extends ConsumerWidget {
       child: BottomNavigationBar(
         currentIndex: _getCurrentIndex(location),
         onTap: (index) async {
+          Haptics.light();
           final item = navItems[index];
           if (item.label == 'Add') {
             if (RbacHelper.canCreateTransactions(perms)) {
@@ -411,6 +417,7 @@ class _Sidebar extends ConsumerWidget {
                     label: navLabelFor(context, route, item.label),
                     isActive: isActive,
                     onTap: () async {
+                      Haptics.light();
                       if (!await canNavigateAwayFromCurrentScreen(ref)) return;
                       if (!context.mounted) return;
                       if (isDrawer) Navigator.pop(context);

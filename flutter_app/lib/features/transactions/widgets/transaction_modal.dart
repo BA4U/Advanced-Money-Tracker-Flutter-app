@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/in_app_review_service.dart';
+import '../../../core/utils/haptics.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -255,6 +256,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
       }
 
       if (mounted) {
+        Haptics.success();
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -462,6 +464,7 @@ class _TransactionModalState extends ConsumerState<TransactionModal> {
                               labelBuilder: (c) => c,
                             );
                             if (picked != null) {
+                              Haptics.selection();
                               setState(() {
                                 _category = picked;
                                 _userManuallySelectedCategory = true;
