@@ -47,6 +47,9 @@ class ErrorHandler {
     }
 
     final String errorStr = error.toString();
+    if (errorStr.contains('TimeoutException')) {
+      return 'Network connection timed out. Please check your internet or Wi-Fi connection and try again.';
+    }
     if (errorStr.contains('Permission denied') ||
         errorStr.contains('permission-denied')) {
       return "You don't have permission to do that in this workspace.";
