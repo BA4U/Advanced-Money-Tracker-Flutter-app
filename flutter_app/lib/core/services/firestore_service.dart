@@ -258,7 +258,12 @@ class FirestoreService {
       effectiveName = effectiveName[0].toUpperCase() + effectiveName.substring(1);
     }
 
-    final existingWs = await workspaces.doc(userId).get().catchError((_) => null);
+    cf.DocumentSnapshot<Object?>? existingWs;
+    try {
+      existingWs = await workspaces.doc(userId).get();
+    } catch (_) {
+      existingWs = null;
+    }
     final hasBalance = existingWs?.data() != null && (existingWs!.data() as Map).containsKey('totalBalance');
 
     await workspaces.doc(userId).set({
@@ -278,8 +283,12 @@ class FirestoreService {
       if (!hasBalance) 'totalBalance': 0.0,
     }, cf.SetOptions(merge: true));
 
-    // Eagerly initialize default categories for the new personal workspace
-    unawaited(initializeDefaultCategories(userId));
+    // Eagerly initialize default categories for the personal workspace now that it exists
+    try {
+      await initializeDefaultCategories(userId);
+    } catch (e) {
+      debugPrint('[ensurePersonalWorkspace] initializeDefaultCategories non-fatal error: $e');
+    }
     // A merge-set on a user doc that does not exist yet is a CREATE, and the
     // create rule demands tier/aiUsageCount/aiDailyLimit. A two-field pointer
     // write fails that check, which left accounts with a workspace but no
