@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/services/firestore_service.dart';
@@ -46,6 +47,7 @@ class WorkspaceState {
 
 class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
   final Ref ref;
+  StreamSubscription? _pendingInvitesSub;
 
   WorkspaceNotifier(this.ref) : super(WorkspaceState()) {
     _init();
@@ -226,8 +228,8 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         loading: false,
       );
 
-      // Refresh pending invites separately
-      _loadPendingInvites(normalizedEmail);
+      // Subscribe to real-time pending invites
+      _subscribePendingInvites(normalizedEmail);
     } catch (e) {
       // Retry with backoff instead of giving up on the first transient
       // error (e.g. a network blip right after signup) — previously this
@@ -273,30 +275,37 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     }
   }
 
-  Future<void> _loadPendingInvites(String email) async {
+  void _subscribePendingInvites(String email) {
     if (email.isEmpty) return;
+    _pendingInvitesSub?.cancel();
     final firestore = ref.read(firestoreServiceProvider);
-    try {
-      final invitesSnap = await firestore.db
-          .collection('workspace_invites')
-          .where('email', isEqualTo: email)
-          .where('status', isEqualTo: 'pending')
-          .get();
-      
-      final pending = invitesSnap.docs
+    final normalized = email.trim().toLowerCase();
+    _pendingInvitesSub = firestore.db
+        .collection('workspace_invites')
+        .where('email', isEqualTo: normalized)
+        .where('status', isEqualTo: 'pending')
+        .snapshots()
+        .listen((snap) {
+      final pending = snap.docs
           .map((doc) => WorkspaceInvite.fromMap(doc.data(), doc.id))
           .toList();
-      
+      pending.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       state = state.copyWith(pendingInvites: pending);
-    } catch (e) {
+    }, onError: (e) {
       final msg = e.toString();
       if (msg.contains('index')) {
         debugPrint('Missing Firestore composite index for workspace_invites (email, status). '
             'Create it at: https://console.firebase.google.com/project/advanced-money-tracker/firestore/indexes');
       } else {
-        debugPrint('Error loading pending invites: $e');
+        debugPrint('Error listening to pending invites: $e');
       }
-    }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pendingInvitesSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _ensurePersonalWorkspace(String userId, String email, String? displayName, {String? photoURL}) async {

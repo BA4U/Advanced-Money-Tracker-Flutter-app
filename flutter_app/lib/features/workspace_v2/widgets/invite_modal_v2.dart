@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/utils/validators.dart';
@@ -58,7 +59,7 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
     setState(() => _loading = true);
 
     try {
-      await ref.read(sendInviteV2Provider)(
+      final result = await ref.read(sendInviteV2Provider)(
         workspaceId: widget.workspaceId,
         workspaceName: widget.workspaceName,
         targetEmail: targetEmail,
@@ -67,16 +68,10 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
       );
 
       if (mounted) {
-        final msg = _permissionsCustomized
-            ? 'Invitation sent with custom permissions!'
-            : 'Invitation sent successfully!';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            backgroundColor: AppColors.success,
-          ),
-        );
-        Navigator.pop(context);
+        final inviteLink = result['inviteLink'] ??
+            'https://app.advancedmoneytracker.com/invite?id=${result['inviteId']}';
+        Navigator.pop(context); // Close input modal
+        _showInviteSuccessSheet(context, targetEmail, inviteLink);
       }
     } catch (e) {
       if (mounted) {
@@ -105,6 +100,151 @@ class _InviteModalV2State extends ConsumerState<InviteModalV2> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _showInviteSuccessSheet(BuildContext context, String email, String inviteLink) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border.withOpacity(0.5),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.success.withOpacity(0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_circle_rounded, color: AppColors.success, size: 36),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Invitation Created!',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textMain,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Invitation registered for $email.\nYou can share or copy the direct invite link below:',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textMuted,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.bgDeep,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border.withOpacity(0.4)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      inviteLink,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textMuted,
+                        fontFamily: 'monospace',
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded, size: 18, color: AppColors.primaryColor),
+                    tooltip: 'Copy Link',
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: inviteLink));
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Invite link copied to clipboard!'),
+                          backgroundColor: AppColors.success,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: inviteLink));
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        const SnackBar(
+                          content: Text('Invite link copied!'),
+                          backgroundColor: AppColors.success,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: const Text('Copy Link'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Share.share(
+                        'Join my workspace "${widget.workspaceName}" on Advanced Money Tracker:\n$inviteLink',
+                        subject: 'Invitation to ${widget.workspaceName}',
+                      );
+                    },
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('Share Link'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Done', style: TextStyle(color: AppColors.textMuted)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override

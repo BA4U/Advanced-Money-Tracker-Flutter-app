@@ -25,7 +25,7 @@ void _checkInviteRateLimit(String workspaceId) {
 }
 
 final sendInviteV2Provider = Provider.autoDispose<
-    Future<void> Function({
+    Future<Map<String, String>> Function({
       required String workspaceId,
       required String workspaceName,
       required String targetEmail,
@@ -134,6 +134,8 @@ final sendInviteV2Provider = Provider.autoDispose<
       'createdAt': DateTime.now().millisecondsSinceEpoch,
     });
 
+    final inviteLink = 'https://app.advancedmoneytracker.com/invite?id=${docRef.id}';
+
     try {
       await _notifyInvitee(
         firestore: firestore,
@@ -160,6 +162,11 @@ final sendInviteV2Provider = Provider.autoDispose<
       entityName: normalizedEmail,
       details: {'role': role},
     );
+
+    return {
+      'inviteId': docRef.id,
+      'inviteLink': inviteLink,
+    };
   };
 });
 
@@ -178,11 +185,20 @@ Future<void> _notifyInvitee({
   // Look up registered user for in-app notification + FCM push
   // (non-critical — failures here won't rollback the invite)
   try {
-    final userQuery = await firestore.db
+    var userQuery = await firestore.db
         .collection(FirebaseConstants.usersCollection)
         .where('email', isEqualTo: targetEmail)
         .limit(1)
         .get();
+
+    // Fallback: check emailLower in case casing differed during signup
+    if (userQuery.docs.isEmpty) {
+      userQuery = await firestore.db
+          .collection(FirebaseConstants.usersCollection)
+          .where('emailLower', isEqualTo: targetEmail)
+          .limit(1)
+          .get();
+    }
 
     if (userQuery.docs.isEmpty) return;
 
@@ -190,9 +206,7 @@ Future<void> _notifyInvitee({
 
     // Create in-app notification (appears in notification bell + screen).
     // This alone is enough to also trigger the FCM push, via the
-    // onNotificationCreated Cloud Function watching this collection — a
-    // separate direct FcmSender.sendToUser() call used to also fire here
-    // for the exact same event, so every invite sent two pushes.
+    // onNotificationCreated Cloud Function watching this collection.
     await firestore.db
         .collection(FirebaseConstants.notificationsCollection)
         .add({
