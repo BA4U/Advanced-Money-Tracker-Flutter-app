@@ -96,7 +96,12 @@ Future<ReportsData> _buildReportsData(Ref ref, String userId,
     query = query.where('date', isGreaterThanOrEqualTo: startTimeMs);
   }
 
-  final snapshot = await query.get();
+  cf.QuerySnapshot snapshot;
+  try {
+    snapshot = await query.get().timeout(const Duration(seconds: 4));
+  } catch (_) {
+    snapshot = await query.get(const cf.GetOptions(source: cf.Source.cache));
+  }
 
   var transactions = snapshot.docs
       .map((doc) => model.Transaction.fromMap((doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{}, doc.id))

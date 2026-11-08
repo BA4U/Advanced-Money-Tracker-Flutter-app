@@ -101,6 +101,57 @@ void main() async {
     return true;
   };
 
+  // Global graceful crash fallback for rendering/widget exceptions
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Material(
+      color: const Color(0xFF0B0F19),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF00A3FF).withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.refresh_rounded, size: 36, color: Color(0xFF00A3FF)),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Something took an unexpected turn',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFFF9FAFB), fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Your financial data is completely safe.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: () {
+                  rootNavigatorKey.currentState?.pushNamedAndRemoveUntil('/', (route) => false);
+                },
+                icon: const Icon(Icons.home_rounded, size: 18),
+                label: const Text('Return to Dashboard', style: TextStyle(fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF00A3FF),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  };
+
   // Show splash immediately while deferred init runs in background
   runApp(
     ProviderScope(
@@ -146,6 +197,7 @@ class MoneyTrackerApp extends ConsumerStatefulWidget {
 class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsBindingObserver {
   bool _minimumSplashDone = false;
   bool _pendingLockOnResume = false;
+  bool _isBackgrounded = false;
 
   @override
   void initState() {
@@ -189,9 +241,13 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsB
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       _pendingLockOnResume = true;
-    } else if (state == AppLifecycleState.resumed && _pendingLockOnResume) {
-      _pendingLockOnResume = false;
-      _engageLockIfEnabled();
+      if (mounted) setState(() => _isBackgrounded = true);
+    } else if (state == AppLifecycleState.resumed) {
+      if (mounted) setState(() => _isBackgrounded = false);
+      if (_pendingLockOnResume) {
+        _pendingLockOnResume = false;
+        _engageLockIfEnabled();
+      }
     }
   }
 
@@ -235,6 +291,17 @@ class _MoneyTrackerAppState extends ConsumerState<MoneyTrackerApp> with WidgetsB
         return Stack(
           children: [
             if (child != null) child,
+            if (_isBackgrounded)
+              Container(
+                color: const Color(0xFF0B0F19),
+                child: Center(
+                  child: Image.asset(
+                    'assets/images/logo_square.png',
+                    width: 72,
+                    height: 72,
+                  ),
+                ),
+              ),
             if (!showSplash && lockEngaged)
               const LockScreen(),
             if (showSplash)

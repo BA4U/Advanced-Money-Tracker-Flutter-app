@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' as cf;
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/colors.dart';
@@ -11,6 +12,8 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/error_handler.dart';
+import '../../../core/utils/haptics.dart';
+import '../../../core/services/offline_sync_service.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/transaction.dart';
@@ -76,10 +79,19 @@ Stream<List<Transaction>> _transactionsWithCache(FirestoreService firestore, Cac
 }
 
 final userCurrencyProvider = FutureProvider.family<String, String>((ref, userId) async {
-  final firestore = ref.read(firestoreServiceProvider);
-  final doc = await firestore.userDoc(userId).get();
-  if (doc.exists) {
-    return doc.data()?['currency'] as String? ?? 'INR';
+  try {
+    final firestore = ref.read(firestoreServiceProvider);
+    cf.DocumentSnapshot<Map<String, dynamic>> doc;
+    try {
+      doc = await firestore.userDoc(userId).get().timeout(const Duration(seconds: 3));
+    } catch (_) {
+      doc = await firestore.userDoc(userId).get(const cf.GetOptions(source: cf.Source.cache));
+    }
+    if (doc.exists) {
+      return doc.data()?['currency'] as String? ?? 'INR';
+    }
+  } catch (e) {
+    debugPrint('[userCurrencyProvider] Handled currency fetch fallback: $e');
   }
   return 'INR';
 });
@@ -219,13 +231,29 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   _buildFilterRow(usedCategories),
                   const SizedBox(height: 24),
                   Expanded(
-                    child: filtered.isEmpty
-                        ? EmptyState(message: context.l10n.noTransactionsFound)
-                        : ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 100),
-                            itemCount: filtered.length >= limit
-                                ? sortedDates.length + 1
-                                : sortedDates.length,
+                    child: RefreshIndicator(
+                      color: AppColors.primaryColor,
+                      backgroundColor: AppColors.surface,
+                      onRefresh: () async {
+                        Haptics.light();
+                        ref.invalidate(userCurrencyProvider);
+                        ref.read(offlineSyncServiceProvider).forceSync();
+                        await Future.delayed(const Duration(milliseconds: 600));
+                      },
+                      child: filtered.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                SizedBox(height: MediaQuery.of(context).size.height * 0.15),
+                                EmptyState(message: context.l10n.noTransactionsFound),
+                              ],
+                            )
+                          : ListView.builder(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.only(bottom: 100),
+                              itemCount: filtered.length >= limit
+                                  ? sortedDates.length + 1
+                                  : sortedDates.length,
                             itemBuilder: (context, dateIndex) {
                               // Render "Load More" at the end if we hit the limit
                               if (dateIndex == sortedDates.length) {
@@ -271,6 +299,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                               );
                             },
                           ),
+                    ),
                   ),
                 ],
               ),
