@@ -38,7 +38,7 @@ class PremiumState {
       billingCycle: 'month',
       badge: 'MOST POPULAR',
       offerLabel: 'LIMITED TIME',
-      description: 'Save your expenses',
+      description: 'For those who want to save their money',
       features: [
         'Everything in Free',
         'AI Financial Coach (50 insights / day)',
@@ -200,7 +200,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
             description: tier.id == 'pro'
                 ? 'For those who want to achieve their financial goals'
                 : (tier.id == 'premium' || tier.id == 'savvy'
-                    ? 'Save your expenses'
+                    ? 'For those who want to save their money'
                     : tier.description.replaceAll(RegExp(r'BYO AI key|1-on-1', caseSensitive: false), 'unlimited AI')),
             badge: tier.badge,
             offerLabel: tier.offerLabel,
@@ -248,7 +248,7 @@ class PremiumNotifier extends StateNotifier<PremiumState> {
         billingCycle: 'month',
         badge: 'MOST POPULAR',
         offerLabel: 'LIMITED TIME',
-        description: 'Save your expenses',
+        description: 'For those who want to save their money',
         features: [
           'Everything in Free',
           'AI Financial Coach (50 insights / day)',

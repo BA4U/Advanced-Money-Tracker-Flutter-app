@@ -838,6 +838,13 @@ async function sendToAllUsers(title, body, data) {
 exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
 
+  const callerEmail = (request.auth.token.email || '').toLowerCase();
+  const adminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase();
+  const isAdmin = request.auth.token.admin === true || (adminEmail && callerEmail === adminEmail);
+  if (!isAdmin) {
+    throw new HttpsError("permission-denied", "Only administrators can send broadcasts.");
+  }
+
   const { title, body, data } = request.data;
   if (!title || !body) throw new HttpsError("invalid-argument", "title and body are required.");
 
@@ -856,8 +863,9 @@ exports.sendBroadcast = onCall({ region: "us-central1" }, async (request) => {
  */
 exports.sendBroadcastHttp = onRequest(async (req, res) => {
   const expectedSecret = process.env.BROADCAST_SECRET;
-  const providedSecret = req.query.secret || req.body?.secret;
-  if (expectedSecret && providedSecret !== expectedSecret) {
+  const providedSecret = req.query?.secret || req.body?.secret;
+  // Fail secure: reject if secret is not set or does not match
+  if (!expectedSecret || providedSecret !== expectedSecret) {
     return res.status(403).send('Forbidden: invalid secret');
   }
 
@@ -887,6 +895,34 @@ exports.sendPushNotification = onCall({ region: "us-central1" }, async (request)
   const { userId, title, body, data } = request.data;
   if (!userId || !title || !body) {
     throw new HttpsError("invalid-argument", "userId, title, and body are required.");
+  }
+
+  // Prevent arbitrary user push spamming: caller must be target, an admin, or share a workspace
+  if (request.auth.uid !== userId) {
+    const callerEmail = (request.auth.token.email || '').toLowerCase();
+    const adminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase();
+    const isAdmin = request.auth.token.admin === true || (adminEmail && callerEmail === adminEmail);
+    if (!isAdmin) {
+      const callerWs = await db.collection('workspaces')
+        .where('ownerId', '==', request.auth.uid)
+        .get();
+      let sharesWorkspace = callerWs.docs.some(doc => {
+        const m = doc.data().members;
+        return m && m[userId] != null;
+      });
+      if (!sharesWorkspace) {
+        const targetWs = await db.collection('workspaces')
+          .where('ownerId', '==', userId)
+          .get();
+        sharesWorkspace = targetWs.docs.some(doc => {
+          const m = doc.data().members;
+          return m && m[request.auth.uid] != null;
+        });
+      }
+      if (!sharesWorkspace) {
+        throw new HttpsError("permission-denied", "Cannot send notifications outside of shared workspaces.");
+      }
+    }
   }
 
   // Reuse the existing private helper that sends via Admin SDK
@@ -948,6 +984,24 @@ exports.sendToTopic = onCall({ region: "us-central1" }, async (request) => {
   const { topic, title, body, data } = request.data;
   if (!topic || !title || !body) {
     throw new HttpsError("invalid-argument", "topic, title, and body are required.");
+  }
+
+  // Restrict topic sending: workspace topics require workspace membership, other topics require admin.
+  const callerEmail = (request.auth.token.email || '').toLowerCase();
+  const adminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase();
+  const isAdmin = request.auth.token.admin === true || (adminEmail && callerEmail === adminEmail);
+
+  if (topic.startsWith('ws_')) {
+    const wsId = topic.replace('ws_', '');
+    const wsDoc = await db.collection('workspaces').doc(wsId).get();
+    const wsData = wsDoc.data() || {};
+    const isOwner = wsData.ownerId === request.auth.uid;
+    const isMember = isOwner || (wsData.members && wsData.members[request.auth.uid] != null);
+    if (!isMember && !isAdmin) {
+      throw new HttpsError("permission-denied", "You are not a member of this workspace.");
+    }
+  } else if (!isAdmin) {
+    throw new HttpsError("permission-denied", "Only administrators can send to global topics.");
   }
 
   const message = {

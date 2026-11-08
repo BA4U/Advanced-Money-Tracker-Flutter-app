@@ -207,7 +207,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                         children: [
                           // Top bar with Back button
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                             child: Row(
                               children: [
                                 Material(
@@ -223,7 +223,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                       }
                                     },
                                     child: const Padding(
-                                      padding: EdgeInsets.all(7),
+                                      padding: EdgeInsets.all(8),
                                       child: Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
                                     ),
                                   ),
@@ -237,9 +237,9 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                             child: SingleChildScrollView(
                               padding: EdgeInsets.fromLTRB(
                                 isWide ? 40 : 16,
-                                0,
+                                10,
                                 isWide ? 40 : 16,
-                                115, // Padding for sticky bottom CTA dock
+                                140, // Generous padding for sticky bottom CTA dock
                               ),
                               child: Center(
                                 child: ConstrainedBox(
@@ -253,15 +253,15 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           color: Colors.white,
-                                          fontSize: 25,
+                                          fontSize: 26,
                                           fontWeight: FontWeight.w900,
                                           letterSpacing: -0.5,
                                         ),
                                       ),
 
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 8),
 
-                                      // Subtitle (strictly 2 lines)
+                                      // Subtitle
                                       const Padding(
                                         padding: EdgeInsets.symmetric(horizontal: 16),
                                         child: Text(
@@ -271,23 +271,23 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                           style: TextStyle(
                                             color: AppColors.textMuted,
                                             fontSize: 13,
-                                            height: 1.35,
+                                            height: 1.45,
                                             fontWeight: FontWeight.w500,
                                           ),
                                         ),
                                       ),
 
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 20),
 
                                       // Billing Cycle Switcher (Monthly vs Yearly)
                                       _buildBillingToggle(),
 
-                                      const SizedBox(height: 12),
+                                      const SizedBox(height: 22),
 
                                       // Active Plan Banner if already subscribed
                                       if (currentTier != null && currentTier.id != 'free') ...[
                                         _buildActivePlanBanner(currentTier, state),
-                                        const SizedBox(height: 16),
+                                        const SizedBox(height: 18),
                                       ],
 
                                       // Plan Cards (Savvy & Pro Max)
@@ -324,7 +324,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                         Column(
                                           children: paidTiers.map((tier) {
                                             return Padding(
-                                              padding: const EdgeInsets.only(bottom: 10),
+                                              padding: const EdgeInsets.only(bottom: 18),
                                               child: _SelectablePlanCard(
                                                 tier: tier,
                                                 isSelected: _selectedTierId == tier.id,
@@ -339,7 +339,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
                                           }).toList(),
                                         ),
 
-                                      const SizedBox(height: 16),
+                                      const SizedBox(height: 20),
 
                                       // Continue on Free tier link
                                       if (currentTier == null || currentTier.id == 'free')
@@ -494,7 +494,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
     final shadowColor = isPro ? const Color(0xFFA855F7) : const Color(0xFFF59E0B);
 
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 10, 20, MediaQuery.of(context).padding.bottom + 8),
+      padding: EdgeInsets.fromLTRB(20, 14, 20, MediaQuery.of(context).padding.bottom + 14),
       decoration: BoxDecoration(
         color: AppColors.bgDeep.withOpacity(0.96),
         border: Border(
@@ -516,7 +516,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: buttonColor,
               foregroundColor: Colors.white,
-              minimumSize: const Size(double.infinity, 50),
+              minimumSize: const Size(double.infinity, 54),
               elevation: isCurrent ? 0 : 4,
               shadowColor: shadowColor.withOpacity(0.4),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -539,7 +539,7 @@ class _SubscriptionScreenState extends ConsumerState<SubscriptionScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -669,7 +669,7 @@ class _SelectablePlanCard extends StatelessWidget {
                 ]
               : null,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -730,7 +730,7 @@ class _SelectablePlanCard extends StatelessWidget {
               ],
             ),
 
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
 
             // Row 2: Dedicated Price Block (Never cramped or overflowing)
             Row(
@@ -790,7 +790,7 @@ class _SelectablePlanCard extends StatelessWidget {
 
             // Yearly monthly equivalent callout
             if (monthlyEquiv != null) ...[
-              const SizedBox(height: 3),
+              const SizedBox(height: 5),
               Text(
                 'Works out to ₹$monthlyEquiv / month',
                 style: TextStyle(
@@ -801,13 +801,13 @@ class _SelectablePlanCard extends StatelessWidget {
               ),
             ],
 
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
 
             // Row 3: Plan value proposition / Tagline
             Text(
               isPro
                   ? 'For those who want to achieve their financial goals'
-                  : 'Save your expenses',
+                  : 'For those who want to save their money',
               style: TextStyle(
                 color: isPro
                     ? const Color(0xFFE9D5FF)
@@ -818,16 +818,16 @@ class _SelectablePlanCard extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
             Divider(color: accentColor.withOpacity(0.2), height: 1),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
 
             // Row 4: Expandable / Collapsible Benefits
             InkWell(
               onTap: onToggleExpand,
               borderRadius: BorderRadius.circular(8),
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Row(
                   children: [
                     Text(
@@ -852,12 +852,12 @@ class _SelectablePlanCard extends StatelessWidget {
             AnimatedCrossFade(
               firstChild: const SizedBox.shrink(),
               secondChild: Padding(
-                padding: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(top: 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: tier.features.map(
                     (feature) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: 10),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
