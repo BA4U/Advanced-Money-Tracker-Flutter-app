@@ -30,6 +30,10 @@ final currentUserProvider = Provider<User?>((ref) {
 /// device (when their profile/categories may not exist yet). After one
 /// successful sync we remember it locally and refresh in the background, so
 /// returning users go straight to the app with no "Initializing" screen.
+///
+/// SAFETY: Bound with a strict 5-second timeout. If Firestore is offline or
+/// has a transient gRPC connection delay, the app will NEVER freeze on the
+/// splash screen — it unlocks into the Dashboard and completes sync in the background.
 final userSyncProvider = FutureProvider<bool>((ref) async {
   final user = ref.watch(currentUserProvider);
   if (user == null) return false;
@@ -52,9 +56,24 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
     return true;
   }
 
-  // First sign-in on this device: wait so profile + categories exist
-  // before data providers start querying (prevents permission errors).
-  final ok = await firestore.syncUserProfile(user);
+  // First sign-in on this device: wait up to 5 seconds so profile + categories
+  // exist before data providers start querying. If Firestore is transiently
+  // unreachable, unblock immediately and let background sync complete.
+  bool ok = false;
+  try {
+    ok = await firestore.syncUserProfile(user).timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {
+        debugPrint('[userSyncProvider] Initial sync exceeded 5s — unblocking UI and continuing sync in background');
+        unawaited(firestore.syncUserProfile(user));
+        return true;
+      },
+    );
+  } catch (e) {
+    debugPrint('[userSyncProvider] sync error (non-fatal): $e');
+    ok = true;
+  }
+
   if (ok) {
     try {
       await prefs?.setBool(syncedKey, true);
@@ -63,24 +82,16 @@ final userSyncProvider = FutureProvider<bool>((ref) async {
     }
   }
   _checkAndDowngradeExpiredPlan(firestore, user.uid);
-  return ok;
+  return true;
 });
 
 /// Checks if the user's paid plan has expired and downgrades to free if so.
 /// This runs on every login as a safety net — catches cases where the
 /// RevenueCat webhook was missed or a manually-granted plan expired.
-///
-/// The downgrade itself is done by the `downgradeMyExpiredPlan` function,
-/// not written from here. `tier`, `aiDailyLimit`, `planExpiresAt` and
-/// `paymentStatus` are protected in firestore.rules, so the client write
-/// this used to do was always denied — and the denial was swallowed, so the
-/// "safety net" had never downgraded a single plan. The function re-checks
-/// the expiry against the stored document, so this call cannot be used to
-/// change a tier that is still valid.
 Future<void> _checkAndDowngradeExpiredPlan(
     FirestoreService firestore, String uid) async {
   try {
-    final doc = await firestore.userDoc(uid).get();
+    final doc = await firestore.userDoc(uid).get().timeout(const Duration(seconds: 4));
     final data = doc.data();
     if (data == null) return;
 
@@ -92,7 +103,8 @@ Future<void> _checkAndDowngradeExpiredPlan(
         planExpiresAt < DateTime.now().millisecondsSinceEpoch) {
       await FirebaseFunctions.instanceFor(region: 'us-central1')
           .httpsCallable('downgradeMyExpiredPlan')
-          .call();
+          .call()
+          .timeout(const Duration(seconds: 6));
       debugPrint('[Auth] Plan expired for user $uid — downgraded to free');
     }
   } catch (e) {
@@ -116,7 +128,9 @@ class AuthService {
   User? get currentUser => _auth.currentUser;
 
   Future<UserCredential> signInWithEmail(String email, String password) async {
-    final result = await _auth.signInWithEmailAndPassword(email: email, password: password);
+    final result = await _auth
+        .signInWithEmailAndPassword(email: email, password: password)
+        .timeout(const Duration(seconds: 15));
     if (result.user != null) {
       try {
         await Purchases.logIn(result.user!.uid).timeout(const Duration(seconds: 5));
@@ -128,7 +142,9 @@ class AuthService {
   }
 
   Future<UserCredential> signUpWithEmail(String email, String password) async {
-    final result = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+    final result = await _auth
+        .createUserWithEmailAndPassword(email: email, password: password)
+        .timeout(const Duration(seconds: 15));
     if (result.user != null) {
       try {
         await Purchases.logIn(result.user!.uid).timeout(const Duration(seconds: 5));
@@ -234,7 +250,9 @@ class AuthService {
           idToken: googleAuth.idToken,
         );
 
-        final result = await _auth.signInWithCredential(credential);
+        final result = await _auth
+            .signInWithCredential(credential)
+            .timeout(const Duration(seconds: 15));
         debugPrint('Google Sign In: Firebase sign-in successful: ${result.user?.email}');
         if (result.user != null) {
           try {

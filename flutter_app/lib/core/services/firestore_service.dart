@@ -96,7 +96,7 @@ class FirestoreService {
   Future<bool> syncUserProfile(auth_api.User user) async {
     try {
       final docRef = userDoc(user.uid);
-      final doc = await docRef.get();
+      final doc = await docRef.get().timeout(const Duration(seconds: 5));
       
       // Master Template: Add any new tier-based features here in the future
       final Map<String, dynamic> masterTemplate = {
