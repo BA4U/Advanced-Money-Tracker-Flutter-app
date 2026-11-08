@@ -254,8 +254,14 @@ class AuthService {
         Object? lastError;
         for (int attempt = 1; attempt <= 2; attempt++) {
           try {
+            // Attempt 1: Full credential (idToken + accessToken)
+            // Attempt 2: Pure ID-token credential (bypasses Google OAuth tokeninfo network calls)
+            final cred = (attempt == 1)
+                ? credential
+                : GoogleAuthProvider.credential(idToken: googleAuth.idToken);
+
             result = await _auth
-                .signInWithCredential(credential)
+                .signInWithCredential(cred)
                 .timeout(const Duration(seconds: 35));
             break;
           } catch (e) {
