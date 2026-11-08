@@ -248,19 +248,25 @@ service cloud.firestore {
 
     // --- Invites ---
     match /workspace_invites/{inviteId} {
-      allow read: if isSignedIn() && (
-        request.auth.token.email.lower() == resource.data.email.lower() ||
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (
+        (request.auth.token.email != null && (
+          resource.data.email == request.auth.token.email.lower() ||
+          resource.data.email == request.auth.token.email
+        )) ||
         isWSAdmin(resource.data.workspaceId)
       );
       allow create: if isSignedIn() && isWSAdmin(request.resource.data.workspaceId);
       allow update: if isSignedIn() && (
         isWSAdmin(resource.data.workspaceId) ||
-        (request.auth.token.email.lower() == resource.data.email.lower() &&
+        (request.auth.token.email != null &&
+         (resource.data.email == request.auth.token.email.lower() || resource.data.email == request.auth.token.email) &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt', 'acceptedBy', 'rejectedBy']))
       );
       allow delete: if isSignedIn() && (
-        request.auth.token.email.lower() == resource.data.email.lower() ||
-        isWSAdmin(resource.data.workspaceId)
+        isWSAdmin(resource.data.workspaceId) ||
+        (request.auth.token.email != null &&
+         (resource.data.email == request.auth.token.email.lower() || resource.data.email == request.auth.token.email))
       );
     }
 

@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/guided_spotlight_overlay.dart'
@@ -3008,7 +3009,24 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: Icon(PhosphorIcons.shareNetwork(),
+                            color: AppColors.primaryColor, size: 16),
+                        tooltip: 'Share Invite Link',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: () {
+                          if (invite.id == null) return;
+                          final link =
+                              'https://app.advancedmoneytracker.com/invite?id=${invite.id}';
+                          Share.share(
+                            'Join our workspace on Advanced Money Tracker:\n$link',
+                            subject: 'Workspace Invitation',
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
                       Theme(
                         data: Theme.of(context).copyWith(
                             splashColor: Colors.transparent,
@@ -3022,6 +3040,30 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                             if (invite.id == null) return;
                             if (value == 'cancel') {
                               _cancelInvite(context, invite.id!);
+                              return;
+                            }
+                            if (value == 'copy_link') {
+                              final link =
+                                  'https://app.advancedmoneytracker.com/invite?id=${invite.id}';
+                              Clipboard.setData(ClipboardData(text: link));
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Invite link copied to clipboard!'),
+                                    backgroundColor: AppColors.success,
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+                            if (value == 'share_link') {
+                              final link =
+                                  'https://app.advancedmoneytracker.com/invite?id=${invite.id}';
+                              Share.share(
+                                'Join our workspace on Advanced Money Tracker:\n$link',
+                                subject: 'Workspace Invitation',
+                              );
                               return;
                             }
                             try {
@@ -3047,6 +3089,11 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
                             }
                           },
                           itemBuilder: (context) => [
+                            _buildPopupItem(
+                                'copy_link', 'Copy Invite Link', PhosphorIcons.copy()),
+                            _buildPopupItem(
+                                'share_link', 'Share Link', PhosphorIcons.shareNetwork()),
+                            const PopupMenuDivider(),
                             _buildPopupItem(
                                 'admin', 'Admin', PhosphorIcons.shieldStar()),
                             _buildPopupItem(

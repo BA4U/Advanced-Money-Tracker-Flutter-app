@@ -303,35 +303,105 @@ exports.onInviteCreated = onDocumentCreated(
     const RESEND_API_KEY = resendApiKey.value();
     if (!RESEND_API_KEY) {
       console.error('[Invitation] RESEND_API_KEY is not set — cannot send email.');
-      return;
+    } else {
+      try {
+        let response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: 'Advanced Money Tracker <invites@advancedmoneytracker.com>',
+            to: [data.email],
+            reply_to: 'support@advancedmoneytracker.com',
+            subject,
+            html,
+          }),
+        });
+
+        // Fallback to onboarding@resend.dev if custom domain is unverified
+        if (!response.ok && response.status === 403) {
+          const firstErr = await response.text();
+          console.warn(`[Invitation] Primary domain send failed: ${firstErr}. Trying onboarding@resend.dev fallback...`);
+          response = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${RESEND_API_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              from: 'Advanced Money Tracker <onboarding@resend.dev>',
+              to: [data.email],
+              reply_to: 'support@advancedmoneytracker.com',
+              subject,
+              html,
+            }),
+          });
+        }
+
+        if (response.ok) {
+          const result = await response.json().catch(() => ({}));
+          console.log(`[Invitation] Email sent to ${data.email} (Resend id: ${result.id || 'n/a'})`);
+          await snapshot.ref.update({ emailSent: true, emailProvider: 'resend', inviteLink }).catch(() => {});
+        } else {
+          const errorText = await response.text();
+          console.error(`[Invitation] Resend error: ${response.status} - ${errorText}`);
+          await snapshot.ref.update({
+            emailSent: false,
+            emailError: errorText,
+            inviteLink,
+          }).catch(() => {});
+        }
+      } catch (error) {
+        console.error("[Invitation] Error sending email:", error);
+        await snapshot.ref.update({
+          emailSent: false,
+          emailError: error.message,
+          inviteLink,
+        }).catch(() => {});
+      }
     }
 
+    // Server-side in-app notification & push dispatch for registered users
     try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${RESEND_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: 'Advanced Money Tracker <invites@advancedmoneytracker.com>',
-          to: [data.email],
-          reply_to: 'support@advancedmoneytracker.com',
-          subject,
-          html,
-        }),
-      });
-
-      if (response.ok) {
-        const result = await response.json().catch(() => ({}));
-        console.log(`[Invitation] Email sent to ${data.email} (Resend id: ${result.id || 'n/a'})`);
-        await snapshot.ref.update({ emailSent: true, emailProvider: 'resend' }).catch(() => {});
-      } else {
-        const errorText = await response.text();
-        console.error(`[Invitation] Resend error: ${response.status} - ${errorText}`);
+      const inviteeEmail = (data.email || '').trim().toLowerCase();
+      let targetUid = null;
+      try {
+        const userRecord = await admin.auth().getUserByEmail(inviteeEmail);
+        targetUid = userRecord.uid;
+      } catch (authErr) {
+        const userSnap = await db.collection('users').where('email', '==', data.email).limit(1).get();
+        if (!userSnap.empty) {
+          targetUid = userSnap.docs[0].id;
+        }
       }
-    } catch (error) {
-      console.error("[Invitation] Error sending email:", error);
+
+      if (targetUid) {
+        await db.collection('notifications').add({
+          userId: targetUid,
+          type: 'workspace_invite',
+          title: 'Workspace Invitation',
+          message: `${inviterName} invited you to "${workspaceName}"`,
+          route: `/invite?id=${inviteId}`,
+          inviteId: inviteId,
+          workspaceId: data.workspaceId,
+          read: false,
+          createdAt: Date.now(),
+        });
+
+        await sendFCMNotification(targetUid, {
+          title: 'Workspace Invitation',
+          body: `${inviterName} invited you to "${workspaceName}"`,
+          data: {
+            route: `/invite?id=${inviteId}`,
+            inviteId: inviteId,
+            workspaceId: data.workspaceId,
+          },
+        }).catch((fcmErr) => console.log('[Invitation] FCM send error (non-fatal):', fcmErr.message));
+      }
+    } catch (notifErr) {
+      console.error('[Invitation] Server-side notification error (non-fatal):', notifErr.message);
     }
   }
 );

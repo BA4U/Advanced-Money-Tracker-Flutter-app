@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/constants/firebase_constants.dart';
 import '../../../core/utils/error_handler.dart';
@@ -31,6 +32,15 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
 
   Future<void> _fetchInvite() async {
     try {
+      final user = ref.read(currentUserProvider);
+      if (user == null) {
+        setState(() {
+          _error = "Please sign in to your account first to view and accept this invitation.";
+          _loading = false;
+        });
+        return;
+      }
+
       final doc = await ref.read(firestoreServiceProvider).db
           .collection(FirebaseConstants.workspaceInvitesCollection)
           .doc(widget.inviteId)
@@ -109,18 +119,30 @@ class _InviteAcceptScreenState extends ConsumerState<InviteAcceptScreen> {
   }
 
   Widget _buildErrorState() {
+    final user = ref.watch(currentUserProvider);
+    final isNotSignedIn = user == null;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(PhosphorIcons.warningCircle(PhosphorIconsStyle.fill), size: 64, color: AppColors.danger),
+        Icon(
+          isNotSignedIn
+              ? PhosphorIcons.signIn(PhosphorIconsStyle.fill)
+              : PhosphorIcons.warningCircle(PhosphorIconsStyle.fill),
+          size: 64,
+          color: isNotSignedIn ? AppColors.primaryColor : AppColors.danger,
+        ),
         const SizedBox(height: 16),
-        Text('Invitation Error', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain)),
+        Text(
+          isNotSignedIn ? 'Sign In Required' : 'Invitation Error',
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textMain),
+        ),
         const SizedBox(height: 8),
-        Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
+        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted)),
         const SizedBox(height: 32),
         ElevatedButton(
-          onPressed: () => context.go('/'),
-          child: const Text('Go to Dashboard'),
+          onPressed: () => context.go(isNotSignedIn ? '/login' : '/'),
+          child: Text(isNotSignedIn ? 'Sign In to Accept' : 'Go to Dashboard'),
         ),
       ],
     );
