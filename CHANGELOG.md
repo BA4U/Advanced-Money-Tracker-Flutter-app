@@ -5,6 +5,34 @@ Target Release: **3.3.0+17**
 
 ---
 
+## [Unreleased] - 2026-11-12 — security & stability review (changes made by Claude Fable 5.2)
+
+Backup of the state before these changes: git tag `backup-before-review-fixes-2026-11-12`.
+Branch: `fix/security-review-2026-11-12`. **Nothing here is deployed or released yet.**
+
+### Security (firestore.rules — takes effect only after `firebase deploy --only firestore:rules`)
+- **Workspace leave**: a member leaving can change only their own member entry. Previously the same write could change the owner, remove other members or alter the balance.
+- **Workspace join**: a joiner can add only their own entry and must take the role the invite grants (was: any self-chosen role, including admin).
+- **AI quota**: `aiUsageCount` and `lastAiUsageDate` are now protected fields; a user can no longer reset their own daily AI counter.
+- **User profiles**: queries over `users` are denied (single-document reads still work), so other users' emails, plans and push tokens cannot be enumerated.
+- **Notifications**: a client can create a notification only for itself, plus the fixed-shape "Invitation Declined" notice. Previously anyone could push arbitrary text to any user.
+- New emulator test `firestore-tests/security.test.js` — 34 allow/deny cases, all passing, alongside the existing `rules.test.js`.
+
+### Fixed (app — needs a new Android build and a web deploy)
+- **Deleting a shared workspace** no longer wipes the data and then fails. It checks ownership before deleting anything and only cleans up the owner's own profile.
+- **Web**: Crashlytics (which has no web implementation) is no longer called on web from the global error handlers, the route observer or profile sync.
+- **Invites**: the client no longer looks the invitee up or creates their notification; `onInviteCreated` already does both server-side. A failed "declined" notice no longer shows an error.
+
+### Fixed (functions — needs `firebase deploy --only functions:revenuecatWebhook`)
+- **RevenueCat webhook** verifies the signature against the raw request body with a constant-time compare (the old re-serialised form is still accepted).
+
+### Deliberately NOT changed
+- Gemini API keys are still readable by signed-in users (`system_config/ai_keys`) because the app calls Gemini directly. Closing this means moving AI calls into Cloud Functions and re-testing the AI features on a real account.
+- The router is still rebuilt on every auth/sync change (touches the verified login flow).
+- The webhook still skips verification when `REVENUECAT_SIGNING_SECRET` is unset — failing closed could stop purchase syncing if the secret is not set in production. Confirm it is set, then make it fail closed.
+
+---
+
 ## [3.3.0+17] - 2026-11-01
 
 ### Added
