@@ -197,6 +197,7 @@ class FirestoreService {
       // the next occurrence names itself in Crashlytics instead of being
       // found by noticing an empty collection weeks later.
       debugPrint('Sync Error: $e');
+      if (kIsWeb) return false; // Crashlytics has no web implementation
       FirebaseCrashlytics.instance.setCustomKey('sync_uid', user.uid);
       FirebaseCrashlytics.instance.recordError(
         e,

@@ -9,6 +9,28 @@ what is live, what is next, and what is deliberately unfinished.
 
 ---
 
+## 0. Pending work from 2026-11-12 (security & stability review, Claude Fable 5.2)
+
+Full list in `CHANGELOG.md` under **[Unreleased] - 2026-11-12**. On branch
+`fix/security-review-2026-11-12`; pre-change backup is the git tag
+`backup-before-review-fixes-2026-11-12`. `pubspec.yaml` is at **3.3.1+18**
+(this file's 3.3.0+17 references below predate that).
+
+**Not yet done — in this order:**
+1. `firebase deploy --only firestore:rules` (workspace leave/join, AI quota,
+   users enumeration, notifications). Verified by
+   `firestore-tests/security.test.js` (34 cases). `onInviteCreated` must be
+   live first — it is what creates invite notifications now.
+2. `firebase deploy --only functions:revenuecatWebhook`.
+3. New Android build + web deploy for the workspace-delete and web fixes.
+4. Still open: Gemini keys readable by clients, router rebuild on auth
+   change, webhook fail-open when its secret is unset.
+
+The emulator needs Java 21+ with current firebase-tools; on this Mac (JDK 17)
+the tests were run with `firebase-tools@13.35.1`.
+
+---
+
 ## 1. Where the project stands
 
 | | |

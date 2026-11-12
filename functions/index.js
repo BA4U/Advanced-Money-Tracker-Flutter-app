@@ -1406,13 +1406,25 @@ exports.revenuecatWebhook = onRequest(
           parts[p.slice(0, idx)] = p.slice(idx + 1);
         });
 
-        const signedPayload = `${parts.t}.${rawBody}`;
-        const computed = crypto
+        // Verify against the exact bytes that were signed (req.rawBody).
+        // Re-serialising the parsed JSON can differ from them (key order,
+        // spacing, unicode escapes) and reject a genuine event. The
+        // re-serialised form is still accepted as a fallback so nothing that
+        // verified before this change stops verifying.
+        const hmac = (payload) => crypto
           .createHmac("sha256", signingSecret)
-          .update(signedPayload)
+          .update(`${parts.t}.`)
+          .update(payload)
           .digest("hex");
+        const safeEqual = (a, b) => {
+          const ba = Buffer.from(String(a || ""), "utf8");
+          const bb = Buffer.from(String(b || ""), "utf8");
+          return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+        };
+        const candidates = [hmac(rawBody)];
+        if (req.rawBody) candidates.unshift(hmac(req.rawBody));
 
-        if (computed !== parts.v1) {
+        if (!parts.t || !parts.v1 || !candidates.some((c) => safeEqual(c, parts.v1))) {
           console.warn("[RevenueCat Webhook] Invalid signature — rejecting");
           return res.status(401).send("Unauthorized");
         }
