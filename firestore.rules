@@ -70,7 +70,20 @@ service cloud.firestore {
     // --- Notifications ---
     match /notifications/{notificationId} {
       allow read, update, delete: if isSignedIn() && request.auth.uid == resource.data.userId;
-      allow create: if isSignedIn();
+      // 2026-11-12: creating a notification fires a real FCM push
+      // (onNotificationCreated), so a client may only create one for ITSELF.
+      // Invite notifications are created server-side by onInviteCreated.
+      // The one cross-user case left on the client is "invitation declined",
+      // allowed only in its exact fixed shape so it cannot carry arbitrary
+      // push content to arbitrary users.
+      allow create: if isSignedIn() && (
+        request.resource.data.userId == request.auth.uid ||
+        (request.resource.data.type == 'invite_declined' &&
+         request.resource.data.keys().hasOnly(['userId', 'type', 'title', 'message', 'read', 'createdAt']) &&
+         request.resource.data.title == 'Invitation Declined' &&
+         request.resource.data.message is string &&
+         request.resource.data.message.size() <= 300)
+      );
     }
 
     // =========================================================================
@@ -90,7 +103,7 @@ service cloud.firestore {
       // themselves 'pro' tier or reset their own AI usage counter with a
       // single Firestore write.
       function protectedUserFields() {
-        return ['tier', 'aiDailyLimit',
+        return ['tier', 'aiDailyLimit', 'aiUsageCount', 'lastAiUsageDate',
                 'planExpiresAt', 'smartAdvisor', 'lastUpgradeAt',
                 'paymentStatus', 'paymentId'];
       }
@@ -110,7 +123,12 @@ service cloud.firestore {
         return touchedProtectedFields().intersection(resource.data.keys().toSet());
       }
 
-      allow read: if isSignedIn();
+      // 2026-11-12: single-doc reads stay open (workspace member avatars and
+      // names need them), but QUERIES over the collection are denied, so
+      // nobody can enumerate every user's email / plan / push tokens. The
+      // invite-by-email lookup that used a query now runs server-side.
+      allow get: if isSignedIn();
+      allow list: if isOwner(userId);
 
       // A quota field the client leaves out is treated as "not granted yet",
       // which is exactly as safe as an explicit 0/5 — the AI paths already
@@ -133,7 +151,12 @@ service cloud.firestore {
         && (!('aiDailyLimit' in request.resource.data)
             || request.resource.data.aiDailyLimit == 5);
 
-      allow update: if isOwner(userId) && touchedExistingProtectedFields().size() == 0;
+      // The backfill of a MISSING aiUsageCount (old accounts) may only write 0,
+      // never a negative head-start.
+      allow update: if isOwner(userId) && touchedExistingProtectedFields().size() == 0
+        && (!('aiUsageCount' in request.resource.data)
+            || ('aiUsageCount' in resource.data)
+            || request.resource.data.aiUsageCount == 0);
 
       allow delete: if isOwner(userId);
 
@@ -179,6 +202,13 @@ service cloud.firestore {
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
          (request.auth.uid in request.resource.data.members) &&
          (resource.data.members == null || !(request.auth.uid in resource.data.members)) &&
+         // 2026-11-12: the joiner may touch ONLY their own entry (no removing
+         // or editing other members in the same write) and must take exactly
+         // the role the invite grants — never a self-chosen one.
+         request.resource.data.members.diff(resource.data.get('members', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+         request.resource.data.members[request.auth.uid].role != 'owner' &&
+         request.resource.data.members[request.auth.uid].role ==
+           get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.get('role', 'viewer') &&
          exists(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)) &&
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.status == 'pending' &&
          get(/databases/$(database)/documents/workspace_invites/$(request.resource.data.members[request.auth.uid].inviteId)).data.email.lower() == request.auth.token.email.lower()
@@ -189,7 +219,12 @@ service cloud.firestore {
         // matching.
         (resource.data.members != null &&
          (request.auth.uid in resource.data.members) &&
-         !(request.auth.uid in request.resource.data.members))
+         !(request.auth.uid in request.resource.data.members) &&
+         // 2026-11-12: leaving may change nothing but the leaver's own entry.
+         // Without these two lines a member could rewrite ownerId, remove
+         // other members or alter the balance in the same "leave" write.
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members']) &&
+         request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]))
       );
 
       allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;

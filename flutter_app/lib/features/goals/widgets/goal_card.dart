@@ -1,3 +1,5 @@
+import '../../../core/services/in_app_review_service.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -55,6 +57,11 @@ class GoalCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // A goal at 100% is the happiest moment in the app: the right time for
+    // Google's rating card (once per goal, subject to the service's rules).
+    if (goal.progress >= 1) {
+      unawaited(InAppReviewService.goalReached(goal.id ?? ''));
+    }
     final remaining = (goal.targetAmount - goal.currentSaved).clamp(0.0, goal.targetAmount);
     final dateStr = DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(goal.targetDate));
     final isExpired = goal.targetDate < DateTime.now().millisecondsSinceEpoch;

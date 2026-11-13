@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,7 +45,7 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 class _CrashlyticsRouteObserver extends NavigatorObserver {
   void _record(Route<dynamic>? route) {
     final name = route?.settings.name;
-    if (name == null || name.isEmpty) return;
+    if (kIsWeb || name == null || name.isEmpty) return;
     FirebaseCrashlytics.instance.setCustomKey('current_route', name);
     FirebaseCrashlytics.instance.log('navigated to $name');
   }

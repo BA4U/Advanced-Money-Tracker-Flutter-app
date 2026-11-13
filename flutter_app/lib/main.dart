@@ -69,6 +69,9 @@ void main() async {
   // Global crash handlers — set up ASAP
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
+    // firebase_crashlytics has no web implementation: every call there fails
+    // asynchronously, and that failure lands back in the handler below.
+    if (kIsWeb) return;
 
     // A RenderFlex overflow is a layout defect, not a crash: the app keeps
     // running and the user sees a few clipped pixels.
@@ -87,6 +90,10 @@ void main() async {
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
+    if (kIsWeb) {
+      debugPrint('Uncaught error: $error');
+      return true;
+    }
     final errStr = error.toString();
     final isFirestorePlatformError =
         errStr.contains('cloud_firestore') ||
