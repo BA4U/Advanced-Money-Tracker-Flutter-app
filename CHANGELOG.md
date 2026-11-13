@@ -30,6 +30,11 @@ Branch: `fix/security-review-2026-11-12`. **Deployed 2026-11-13:** Firestore rul
 - **Accounts with no profile document could never get one**: when another queued write made the profile "exist" only in the local cache, sync used `update()`, which the server rejected on every launch. It now uses a merge-set, which creates the doc when missing and only adds missing fields otherwise. Verified on the phone: the "Sync Error: permission-denied" is gone.
 - **Still to verify:** a full Google sign-in on the broken network with this build, and a long foreground session (the test phone kept locking after a few seconds, which cuts the app's network).
 
+### Product tour and review prompt (2026-11-13, app — needs a new Android build)
+- **Product tour after "delete account → sign up again"**: the "tour seen" flag was stored once per phone, so a new account on the same phone never got the tour. It is now stored per account, cleared on account deletion, and a brand-new account always gets the tour. Existing users who already finished it are not shown it again.
+- **Rating prompt at the right time** (`in_app_review_service.dart`): Google's rating card is requested directly, only after a happy moment — a goal reaching 100% (once per goal) or the 5th/25th/100th/250th/500th logged transaction — and never in the first 2 days, at most once per 30 days, 3 times ever.
+- **Private feedback card** (`feedback_prompt.dart`, new): "How can we make this better for you?" appears on the dashboard at a neutral moment (after a week and 8 opens, at most twice, 90 days apart) and writes to `user_feedback`. It is deliberately NOT chained to the rating prompt: Google Play forbids asking "do you like the app?" before the rating card, so the "ask first, then route happy users to the store" design was rejected on purpose — do not add it.
+
 ### Fixed (functions — needs `firebase deploy --only functions:revenuecatWebhook`)
 - **RevenueCat webhook** verifies the signature against the raw request body with a constant-time compare (the old re-serialised form is still accepted).
 

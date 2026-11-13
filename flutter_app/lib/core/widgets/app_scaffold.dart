@@ -100,23 +100,36 @@ class _AppScaffoldState extends ConsumerState<AppScaffold> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future.delayed(const Duration(milliseconds: 700));
       if (!mounted) return;
-      final completed = await GuidedSpotlightOverlay.hasCompleted();
-      if (completed) return;
-
       final user = ref.read(currentUserProvider);
-      if (user != null) {
-        try {
-          final doc = await ref
-              .read(firestoreServiceProvider)
-              .userDoc(user.uid)
-              .get()
-              .timeout(const Duration(seconds: 2));
-          if (doc.exists && (doc.data()?['hasCompletedWalkthrough'] == true)) {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setBool('has_completed_walkthrough', true);
-            return;
-          }
-        } catch (_) {}
+      if (user == null) return;
+      if (await GuidedSpotlightOverlay.hasCompleted(user.uid)) return;
+
+      // Not recorded for this account on this device. Decide from the
+      // account's own profile, falling back to the old device-wide flag only
+      // for accounts that existed before the flag became per-account.
+      final legacy = await GuidedSpotlightOverlay.legacyCompleted();
+      final created = user.metadata.creationTime;
+      final isNewAccount = created != null &&
+          DateTime.now().difference(created).inHours < 24;
+      try {
+        final doc = await ref
+            .read(firestoreServiceProvider)
+            .userDoc(user.uid)
+            .get()
+            .timeout(const Duration(seconds: 2));
+        if (doc.exists && (doc.data()?['hasCompletedWalkthrough'] == true)) {
+          await GuidedSpotlightOverlay.rememberCompleted(user.uid);
+          return;
+        }
+      } catch (_) {}
+
+      // An older account that finished the tour under the device-wide flag
+      // (its Firestore marker may never have synced): do not replay it. A
+      // brand-new account always gets the tour, whatever a previous account
+      // on this phone did.
+      if (legacy && !isNewAccount) {
+        await GuidedSpotlightOverlay.rememberCompleted(user.uid);
+        return;
       }
 
       if (mounted) {
