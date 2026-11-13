@@ -25,9 +25,10 @@ Branch: `fix/security-review-2026-11-12`. **Deployed 2026-11-13:** Firestore rul
 
 - **Shared workspaces no longer vanish on a slow start** (found on a real device 2026-11-13): a transient Firestore "unavailable"/timeout while loading a workspace is now retried with backoff instead of being treated like "access removed".
 
-### UNVERIFIED — test before release (2026-11-13)
-- `MainApplication.kt` sets gRPC "Happy Eyeballs" environment flags so Firestore races IPv4 against IPv6. Reason: on the test phone IPv6 to Google is dead (IPv4 connects instantly), Firestore reported "Could not reach Cloud Firestore backend" on every start, and Android ignores the older `java.net.preferIPv4Stack` workaround. **Not yet proven to help** — the phone was signed out before a logged-in start could be observed. Remove it if it does not.
-- **Known, not fixed:** on that same network Google sign-in fails — `signInWithCredential` timed out at 35 s twice (Firebase Auth has no IPv4 preference setting).
+### Fixed on a real device, 2026-11-13 (app — needs a new Android build)
+- **Networks with broken IPv6** (`Ipv4FallbackProxy.kt`, new): on a Wi-Fi that hands out IPv6 addresses it cannot route, Firebase sign-in timed out (35 s, twice) and Firestore never reached its backend, while IPv4 to the same host connected instantly. Android ignores the old `java.net.preferIPv4Stack` workaround. The app now probes at start and on every network change; only when IPv6 is dead and IPv4 works does it route Firebase/Google/RevenueCat HTTPS through a loopback tunnel that dials IPv4 first (TLS stays end-to-end). Healthy networks are untouched. Verified on the phone: probe detected the dead IPv6 and Firestore got server responses about 1 s after launch (before: never). The earlier experimental gRPC flags were removed — they did not help.
+- **Accounts with no profile document could never get one**: when another queued write made the profile "exist" only in the local cache, sync used `update()`, which the server rejected on every launch. It now uses a merge-set, which creates the doc when missing and only adds missing fields otherwise. Verified on the phone: the "Sync Error: permission-denied" is gone.
+- **Still to verify:** a full Google sign-in on the broken network with this build, and a long foreground session (the test phone kept locking after a few seconds, which cuts the app's network).
 
 ### Fixed (functions — needs `firebase deploy --only functions:revenuecatWebhook`)
 - **RevenueCat webhook** verifies the signature against the raw request body with a constant-time compare (the old re-serialised form is still accepted).
