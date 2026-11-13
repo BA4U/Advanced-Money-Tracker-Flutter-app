@@ -65,26 +65,19 @@ while working elsewhere, flag it — don't touch it.
 
 ## Known in-progress — do not "fix" without asking first
 
-- **Razorpay → RevenueCat migration** (Android/iOS payments). In progress as
-  of 2026-07-12, currently sitting **uncommitted** in the working directory:
-  Firebase packages bumped to major new versions, `razorpay_flutter` replaced
-  by `purchases_flutter`/`purchases_ui_flutter`, new
-  `flutter_app/lib/core/services/revenuecat_service.dart`, native Android
-  changes, `functions/index.js`/`functions/package.json` changes. Reason for
-  the migration: Google Play policy requires this for the app's payment
-  model. **Blocked on an external Google Play Console payment-profile setup
-  step** the user is waiting on — this is not something code can fix. The
-  `main.dart` RevenueCat init currently uses a **test** API key
-  (`test_dxxAFGPFLJvqPZjojYlhEPFpIjJ`) — do not treat that as a bug to "fix"
-  by guessing a real key; ask the user for the production key when this is
-  ready to ship.
-- The app **does not currently build** (`flutter build web`/mobile) in this
-  state — `fl_chart 0.71.0` (pulled in by the dependency bump) requires a
-  newer Flutter SDK than what's installed (have 3.24.0). This is a real,
-  separate bug from the Play Console blocker and safe to fix (upgrading the
-  local Flutter SDK, or pinning `fl_chart` back) — but confirm with the user
-  before changing dependency versions, since this migration is mid-flight and
-  they may be testing something specific.
+- **Razorpay → RevenueCat migration** is committed (no longer sitting
+  uncommitted). `revenuecat_service.dart` uses the Google Play public key
+  (`goog_…`); web still uses Razorpay. `flutter analyze lib` reports 0 errors
+  on Flutter 3.47.9 as of 2026-11-12.
+- **2026-11-12 security review** (see `CHANGELOG.md` [Unreleased] and
+  `HANDOFF.md` §0): `firestore.rules` was tightened and is covered by
+  `firestore-tests/security.test.js`. Run that test before changing the
+  workspace, users or notifications rules. The "Invitation Declined"
+  notification in `invite_provider.dart` must keep its exact six-field shape —
+  the rules reject anything else.
+- **Still open, ask before starting**: Gemini keys readable by clients
+  (`system_config/ai_keys`), router rebuilt on every auth change, RevenueCat
+  webhook fail-open when its signing secret is unset.
 
 ## Process rule for future changes
 

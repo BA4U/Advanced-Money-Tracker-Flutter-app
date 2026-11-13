@@ -117,6 +117,7 @@ class FirestoreService {
       };
 
       if (!doc.exists) {
+        debugPrint('[Sync] no profile doc (fromCache=${doc.metadata.isFromCache}) — creating');
         // New User: Create with full template
         await docRef.set(masterTemplate);
         await ensurePersonalWorkspace(user.uid, user.email ?? '', user.displayName);
@@ -149,7 +150,20 @@ class FirestoreService {
         }
 
         if (updates.isNotEmpty) {
-          await docRef.update(updates);
+          debugPrint('[Sync] back-filling missing profile fields: ${updates.keys.toList()}');
+          // merge-set, NOT update(). Found on a real device 2026-11-13: the
+          // profile doc can "exist" only locally — some other write (FCM
+          // token, workspace pointer) is still pending in the offline queue,
+          // so the cached doc exists but holds none of the template fields,
+          // while on the server there is no doc at all. update() requires
+          // the server doc to exist, so it was rejected on every launch and
+          // the account never got a profile. A merge-set is right in both
+          // cases: it creates the doc from the full template when the server
+          // has none (the create rule accepts tier:'free' / usage 0 / limit
+          // 5), and only adds the missing fields when it does exist. It
+          // cannot overwrite a paid tier: `updates` holds only keys missing
+          // locally, and the rules reject changing an existing protected one.
+          await docRef.set(updates, cf.SetOptions(merge: true));
         }
 
         // --- MIGRATION: Ensure Personal Workspace is fully compliant ---
@@ -197,6 +211,7 @@ class FirestoreService {
       // the next occurrence names itself in Crashlytics instead of being
       // found by noticing an empty collection weeks later.
       debugPrint('Sync Error: $e');
+      if (kIsWeb) return false; // Crashlytics has no web implementation
       FirebaseCrashlytics.instance.setCustomKey('sync_uid', user.uid);
       FirebaseCrashlytics.instance.recordError(
         e,

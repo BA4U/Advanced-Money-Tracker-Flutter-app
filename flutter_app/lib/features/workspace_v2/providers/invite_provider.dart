@@ -136,22 +136,10 @@ final sendInviteV2Provider = Provider.autoDispose<
 
     final inviteLink = 'https://app.advancedmoneytracker.com/invite?id=${docRef.id}';
 
-    try {
-      await _notifyInvitee(
-        firestore: firestore,
-        targetEmail: normalizedEmail,
-        workspaceName: workspaceName,
-        invitedByName:
-            user.displayName ?? user.email?.split('@').first ?? 'User',
-        workspaceId: workspaceId,
-        inviteId: docRef.id,
-      );
-    } catch (e) {
-      // Email/notification failure is non-critical — the cloud function
-      // onInviteCreated will send the email server-side. The invite
-      // document stays so the link works when the user clicks it.
-      debugPrint('Invite notification failed (non-critical): $e');
-    }
+    // The in-app notification + push for the invitee are created server-side
+    // by the onInviteCreated Cloud Function. The client used to look the
+    // invitee up with a query over `users`; firestore.rules no longer allows
+    // that query (2026-11-12), so nobody can enumerate other users' profiles.
 
     await firestore.recordLog(
       workspaceId: workspaceId,
@@ -169,63 +157,6 @@ final sendInviteV2Provider = Provider.autoDispose<
     };
   };
 });
-
-Future<void> _notifyInvitee({
-  required FirestoreService firestore,
-  required String targetEmail,
-  required String workspaceName,
-  required String invitedByName,
-  required String workspaceId,
-  required String inviteId,
-}) async {
-  // Email is sent server-side by the onInviteCreated Cloud Function (via Resend).
-  // The client never handles email credentials — here we only create the in-app
-  // notification + FCM push for users who already have an account.
-
-  // Look up registered user for in-app notification + FCM push
-  // (non-critical — failures here won't rollback the invite)
-  try {
-    var userQuery = await firestore.db
-        .collection(FirebaseConstants.usersCollection)
-        .where('email', isEqualTo: targetEmail)
-        .limit(1)
-        .get();
-
-    // Fallback: check emailLower in case casing differed during signup
-    if (userQuery.docs.isEmpty) {
-      userQuery = await firestore.db
-          .collection(FirebaseConstants.usersCollection)
-          .where('emailLower', isEqualTo: targetEmail)
-          .limit(1)
-          .get();
-    }
-
-    if (userQuery.docs.isEmpty) return;
-
-    final targetUid = userQuery.docs.first.id;
-
-    // Create in-app notification (appears in notification bell + screen).
-    // This alone is enough to also trigger the FCM push, via the
-    // onNotificationCreated Cloud Function watching this collection.
-    await firestore.db
-        .collection(FirebaseConstants.notificationsCollection)
-        .add({
-      'userId': targetUid,
-      'type': 'workspace_invite',
-      'title': 'Workspace Invitation',
-      'message': '$invitedByName invited you to "$workspaceName"',
-      // 'route', not 'link' — this is the field name the FCM tap-to-open
-      // handler (fcm_service.dart) actually reads from the data payload.
-      'route': '/invite?id=$inviteId',
-      'inviteId': inviteId,
-      'workspaceId': workspaceId,
-      'read': false,
-      'createdAt': DateTime.now().millisecondsSinceEpoch,
-    });
-  } catch (e) {
-    debugPrint('In-app notification creation failed (non-critical): $e');
-  }
-}
 
 /// Stream of pending invitations sent FROM a workspace (for owner/admin view).
 final workspaceSentInvitesProvider =
@@ -289,17 +220,28 @@ final declineInviteProvider = Provider.autoDispose<
     });
 
     if (invite.invitedBy.isNotEmpty) {
-      await firestore.db
-          .collection(FirebaseConstants.notificationsCollection)
-          .add({
-        'userId': invite.invitedBy,
-        'type': 'invite_declined',
-        'title': 'Invitation Declined',
-        'message':
-            '${user?.displayName ?? user?.email ?? "Someone"} declined your invitation to "${invite.workspaceName}"',
-        'read': false,
-        'createdAt': DateTime.now().millisecondsSinceEpoch,
-      });
+      // Non-critical: the invite is already declined at this point, so a
+      // failed courtesy notice must not surface as an error. firestore.rules
+      // accepts this cross-user notification ONLY in exactly this shape
+      // (these six keys, this title, message <= 300 chars) — do not add
+      // fields here without updating the rule.
+      try {
+        var message =
+            '${user?.displayName ?? user?.email ?? "Someone"} declined your invitation to "${invite.workspaceName}"';
+        if (message.length > 300) message = message.substring(0, 300);
+        await firestore.db
+            .collection(FirebaseConstants.notificationsCollection)
+            .add({
+          'userId': invite.invitedBy,
+          'type': 'invite_declined',
+          'title': 'Invitation Declined',
+          'message': message,
+          'read': false,
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+        });
+      } catch (e) {
+        debugPrint('Invite-declined notification failed (non-critical): $e');
+      }
     }
   };
 });

@@ -169,6 +169,16 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         } catch (e) {
           // SAFE FALLBACK: If we can't load a specific workspace (e.g. permission denied)
           // we just skip it instead of letting the whole load fail.
+          //
+          // But only a real denial means "not yours any more". A transient
+          // failure (cloud_firestore/unavailable or a timeout right after a
+          // cold start on a slow network — seen on a real device 2026-11-13)
+          // used to be skipped the same way, so a shared workspace silently
+          // vanished from the switcher until the next app restart. Rethrow
+          // those so the outer catch retries the whole load with backoff;
+          // on the last attempt fall through and keep whatever did load.
+          final isDenied = e is FirebaseException && e.code == 'permission-denied';
+          if (!isDenied && attempt < 2) rethrow;
           debugPrint('Skipping inaccessible workspace $id: $e');
         }
       }
@@ -618,7 +628,16 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       // 0. Get member info before deleting everything (to cleanup user docs later)
       final wsDoc = await firestore.workspaces.doc(workspaceId).get();
       final wsData = wsDoc.data() as Map<String, dynamic>?;
-      final members = wsData?['members'] as Map<String, dynamic>?;
+
+      // Only the owner may delete (firestore.rules). Check BEFORE touching any
+      // data: an admin can delete the transactions but not the workspace doc,
+      // which would wipe the data and then fail, leaving an empty shell.
+      if (wsData == null) {
+        throw Exception('This workspace no longer exists.');
+      }
+      if (wsData['ownerId'] != user.uid) {
+        throw Exception('Only the workspace owner can delete this workspace.');
+      }
 
       // 1. Delete associated data FIRST (Security rules require workspace doc to exist to verify membership)
       // Transactions
@@ -673,16 +692,21 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         entityName: 'Workspace',
       );
 
-      // 4. Cleanup all members' user records (to prevent Ghost Workspaces)
-      if (members != null) {
-        final memberBatch = firestore.db.batch();
-        for (final mId in members.keys) {
-          memberBatch.set(firestore.userDoc(mId), {
-            'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
-            'workspaces': FieldValue.arrayRemove([workspaceId]),
-          }, SetOptions(merge: true));
-        }
-        await memberBatch.commit();
+      // 4. Clean up the OWNER's own user record only. This used to batch a
+      // write to every member's users/{uid} doc, but the rules only let a user
+      // write their own doc, so with any other member present the whole batch
+      // was denied — AFTER the data above was already deleted — and the
+      // workspace doc was never removed. Other members' stale pointers are
+      // harmless: _loadWorkspaces() skips workspaces that no longer exist.
+      // Never let this housekeeping block the actual delete below.
+      try {
+        await firestore.userDoc(user.uid).set({
+          'acceptedWorkspaceInvites': FieldValue.arrayRemove([workspaceId]),
+          'workspaces': FieldValue.arrayRemove([workspaceId]),
+          if (state.activeWorkspaceId == workspaceId) 'lastActiveWorkspace': user.uid,
+        }, SetOptions(merge: true));
+      } catch (e) {
+        debugPrint('Workspace pointer cleanup failed (non-fatal): $e');
       }
 
       // 5. Delete the workspace document LAST

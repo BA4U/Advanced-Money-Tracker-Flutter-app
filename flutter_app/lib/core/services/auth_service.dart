@@ -393,6 +393,14 @@ class AuthService {
       }
     }
 
+    // So the product tour shows again if this person signs up afresh.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('has_completed_walkthrough_$uid');
+      await prefs.remove('has_completed_walkthrough');
+      await prefs.remove('profile_synced_$uid');
+    } catch (_) {}
+
     // 2. Clear local cache
     try {
       final cache = ref.read(cacheServiceProvider);
