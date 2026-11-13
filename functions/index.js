@@ -1286,12 +1286,74 @@ exports.onFeedbackCreated = onDocumentCreated('user_feedback/{docId}', async (ev
   });
 });
 
+
+/**
+ * Email an alert about a client error, at most once per "kind" of error per
+ * ALERT_WINDOW_MS so one bug hitting 500 users is one email, not 500.
+ * Kinds are identified by the client-supplied fingerprint (falls back to the
+ * first line of the message). Recipient: ERROR_ALERT_EMAIL env var, default
+ * support@advancedmoneytracker.com. All failures are swallowed by the caller.
+ */
+const ALERT_WINDOW_MS = 6 * 60 * 60 * 1000;
+async function sendErrorAlertEmail(data) {
+  const key = resendApiKey.value();
+  if (!key) return;
+
+  const message = String(data.message || data.error || data.errorMessage || '(no message)');
+  const rawFp = String(data.fingerprint || message.split('\n')[0]).slice(0, 200);
+  const fpId = require('crypto').createHash('sha1').update(rawFp).digest('hex');
+
+  // Claim this fingerprint atomically; skip if alerted recently.
+  const ref = db.collection('error_alert_state').doc(fpId);
+  const shouldSend = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    const last = snap.exists ? (snap.data().lastAlertAt || 0) : 0;
+    const count = snap.exists ? (snap.data().count || 0) : 0;
+    if (now - last < ALERT_WINDOW_MS) {
+      tx.set(ref, { count: count + 1, lastSeenAt: now }, { merge: true });
+      return false;
+    }
+    tx.set(ref, { count: count + 1, lastSeenAt: now, lastAlertAt: now, sample: message.slice(0, 300) }, { merge: true });
+    return true;
+  });
+  if (!shouldSend) return;
+
+  const esc = (v) => String(v == null ? 'n/a' : v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const platform = data.platform || data.app || 'n/a';
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px">
+    <h3>Error reported by a user</h3>
+    <p><b>Platform:</b> ${esc(platform)} &nbsp; <b>Version:</b> ${esc(data.appVersion)} &nbsp; <b>Fatal:</b> ${esc(data.fatal)}</p>
+    <p><b>Screen:</b> ${esc(data.route)} &nbsp; <b>Context:</b> ${esc(data.context || data.source)}</p>
+    <p><b>User ID:</b> ${esc(data.userId)}</p>
+    <p><b>Error:</b></p><pre style="white-space:pre-wrap">${esc(message.slice(0, 600))}</pre>
+    <p><b>Stack (truncated):</b></p><pre style="white-space:pre-wrap;font-size:12px">${esc(String(data.stack || '').slice(0, 1500))}</pre>
+    <p style="color:#666">You get one email per kind of error every 6 hours. Full list: Firebase console &rarr; Firestore &rarr; error_logs.</p>
+  </div>`;
+
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'AMT Alerts <invites@advancedmoneytracker.com>',
+      to: [process.env.ERROR_ALERT_EMAIL || 'support@advancedmoneytracker.com'],
+      subject: `[AMT error] ${platform} ${data.appVersion || ''}: ${message.split('\n')[0].slice(0, 80)}`,
+      html,
+    }),
+  });
+  if (!res.ok) console.error('[ErrorAlert] Resend error:', res.status, await res.text());
+}
+
 /**
  * Notify on new error log
  */
-exports.onErrorLogCreated = onDocumentCreated('error_logs/{docId}', async (event) => {
+exports.onErrorLogCreated = onDocumentCreated({ document: 'error_logs/{docId}', secrets: [resendApiKey] }, async (event) => {
   const data = event.data?.data();
   if (!data) return;
+
+  // Email alert (Slack is optional and may not be configured). Never throws.
+  await sendErrorAlertEmail(data).catch((e) =>
+    console.error('[ErrorAlert] email failed (non-fatal):', e.message));
 
   let userInfo = 'Anonymous';
   if (data.userId) {

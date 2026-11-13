@@ -1,3 +1,4 @@
+import 'core/services/error_reporter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,7 +72,14 @@ void main() async {
     FlutterError.presentError(details);
     // firebase_crashlytics has no web implementation: every call there fails
     // asynchronously, and that failure lands back in the handler below.
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      // Web has no Crashlytics: send it to our own error log instead, but
+      // skip pure layout overflows (cosmetic, and very noisy).
+      if (!details.exceptionAsString().contains('overflowed')) {
+        ErrorReporter.reportFlutterError(details, fatal: true);
+      }
+      return;
+    }
 
     // A RenderFlex overflow is a layout defect, not a crash: the app keeps
     // running and the user sees a few clipped pixels.
@@ -92,6 +100,7 @@ void main() async {
   PlatformDispatcher.instance.onError = (error, stack) {
     if (kIsWeb) {
       debugPrint('Uncaught error: $error');
+      ErrorReporter.report(error, stack, fatal: true, context: 'uncaught');
       return true;
     }
     final errStr = error.toString();
