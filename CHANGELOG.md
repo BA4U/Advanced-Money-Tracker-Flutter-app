@@ -5,6 +5,16 @@ Target Release: **3.3.0+17**
 
 ---
 
+## [3.3.2+20] - 2026-11-13
+
+### Changed
+- **Personal workspace name**: new accounts get "<First name> workspace" (e.g. "Anuj workspace") instead of "Personal Workspace", so an invite no longer says "join their Personal Workspace". The name comes from the profile name, falls back to the email, then to "My workspace" (`workspace_naming.dart`, never throws; tested). Existing accounts still holding the old default are renamed on next load (best-effort; a name the user chose is never touched).
+- **Role colours**: your own workspace now has its own colour (violet); shared workspaces keep owner / admin / editor / viewer colours.
+- **Invite sheet** now says what happened to the email: "Sending…", "Invitation sent to <email>", or "We couldn't email <email> — send them the link below". It reads the result the server writes after calling Resend and never claims success without it.
+
+### Added
+- **Error reporting** (`error_reporter.dart`): Android uses Crashlytics; web (which has none) writes to `error_logs`. Rate-limited, de-duplicated, never throws, sends no financial data. `onErrorLogCreated` now emails an alert via Resend, at most once per kind of error every 6 hours (recipient: `ERROR_ALERT_EMAIL`, default support@advancedmoneytracker.com).
+
 ## [3.3.2+19] - 2026-11-13
 
 Release build of everything in the 2026-11-12 security & stability review below (merged in PR 61). Android `.aab` and the web build (`flutter_app/web_release`, which Vercel serves) are both built from this same commit, so the two show the same version. Before this, the live web app still reported 3.1.4.

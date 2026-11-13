@@ -24,6 +24,7 @@ class RbacHelper {
   /// can add/edit data), viewer (yellow/amber, look-but-don't-touch).
   static Color roleColor(String role) {
     switch (role.toLowerCase()) {
+      case 'personal': return const Color(0xFF8B5CF6); // Violet — "this one is just mine"
       case 'owner': return AppColors.primaryColor;
       case 'admin': return AppColors.warning;
       case 'editor': return const Color(0xFF00ACC1); // Cyan/Teal
@@ -33,8 +34,12 @@ class RbacHelper {
   }
 
   /// Convenience: role color for [ws] from [userId]'s point of view.
+  /// Your own workspace gets its own colour, so it is distinguishable from
+  /// shared workspaces you also own.
   static Color roleColorForWorkspace(Workspace ws, String? userId) =>
-      roleColor(roleDisplayName(ws, userId));
+      (ws.ownerId == userId && ws.isPersonal)
+          ? roleColor('personal')
+          : roleColor(roleDisplayName(ws, userId));
 
   /// Icon paired with each role — color alone (especially red vs. green)
   /// isn't reliable for colorblind users, so every role indicator should
