@@ -17,11 +17,8 @@ Full list in `CHANGELOG.md` under **[Unreleased] - 2026-11-12**. On branch
 (this file's 3.3.0+17 references below predate that).
 
 **Not yet done — in this order:**
-1. `firebase deploy --only firestore:rules` (workspace leave/join, AI quota,
-   users enumeration, notifications). Verified by
-   `firestore-tests/security.test.js` (34 cases). `onInviteCreated` must be
-   live first — it is what creates invite notifications now.
-2. `firebase deploy --only functions:revenuecatWebhook`.
+1. ~~Deploy Firestore rules~~ — **done 2026-11-13**.
+2. ~~Deploy `revenuecatWebhook` + `onInviteCreated`~~ — **done 2026-11-13**.
 3. New Android build + web deploy for the workspace-delete and web fixes.
 4. Still open: Gemini keys readable by clients, router rebuild on auth
    change, webhook fail-open when its secret is unset.

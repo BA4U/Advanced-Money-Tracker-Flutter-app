@@ -169,6 +169,16 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         } catch (e) {
           // SAFE FALLBACK: If we can't load a specific workspace (e.g. permission denied)
           // we just skip it instead of letting the whole load fail.
+          //
+          // But only a real denial means "not yours any more". A transient
+          // failure (cloud_firestore/unavailable or a timeout right after a
+          // cold start on a slow network — seen on a real device 2026-11-13)
+          // used to be skipped the same way, so a shared workspace silently
+          // vanished from the switcher until the next app restart. Rethrow
+          // those so the outer catch retries the whole load with backoff;
+          // on the last attempt fall through and keep whatever did load.
+          final isDenied = e is FirebaseException && e.code == 'permission-denied';
+          if (!isDenied && attempt < 2) rethrow;
           debugPrint('Skipping inaccessible workspace $id: $e');
         }
       }

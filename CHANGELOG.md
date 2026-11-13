@@ -8,7 +8,7 @@ Target Release: **3.3.0+17**
 ## [Unreleased] - 2026-11-12 — security & stability review (changes made by Claude Fable 5.2)
 
 Backup of the state before these changes: git tag `backup-before-review-fixes-2026-11-12`.
-Branch: `fix/security-review-2026-11-12`. **Nothing here is deployed or released yet.**
+Branch: `fix/security-review-2026-11-12`. **Deployed 2026-11-13:** Firestore rules, `revenuecatWebhook`, `onInviteCreated`. **Not yet released:** the app changes (Play Store build and web deploy).
 
 ### Security (firestore.rules — takes effect only after `firebase deploy --only firestore:rules`)
 - **Workspace leave**: a member leaving can change only their own member entry. Previously the same write could change the owner, remove other members or alter the balance.
@@ -22,6 +22,8 @@ Branch: `fix/security-review-2026-11-12`. **Nothing here is deployed or released
 - **Deleting a shared workspace** no longer wipes the data and then fails. It checks ownership before deleting anything and only cleans up the owner's own profile.
 - **Web**: Crashlytics (which has no web implementation) is no longer called on web from the global error handlers, the route observer or profile sync.
 - **Invites**: the client no longer looks the invitee up or creates their notification; `onInviteCreated` already does both server-side. A failed "declined" notice no longer shows an error.
+
+- **Shared workspaces no longer vanish on a slow start** (found on a real device 2026-11-13): a transient Firestore "unavailable"/timeout while loading a workspace is now retried with backoff instead of being treated like "access removed".
 
 ### Fixed (functions — needs `firebase deploy --only functions:revenuecatWebhook`)
 - **RevenueCat webhook** verifies the signature against the raw request body with a constant-time compare (the old re-serialised form is still accepted).
