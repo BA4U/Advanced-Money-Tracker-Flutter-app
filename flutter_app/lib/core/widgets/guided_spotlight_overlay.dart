@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../theme/colors.dart';
 import '../services/auth_service.dart';
@@ -36,24 +37,56 @@ class GuidedSpotlightOverlay extends ConsumerStatefulWidget {
     required this.onCompleted,
   });
 
-  /// Check whether the user has already completed the walkthrough.
-  static Future<bool> hasCompleted() async {
+  /// Device-wide flag used before 2026-11-13. It could not tell accounts
+  /// apart, so after "delete account -> sign up again" (or a second person
+  /// signing in on the same phone) the new account never saw the tour.
+  static const String legacyPrefKey = 'has_completed_walkthrough';
+
+  /// The flag is now stored per account.
+  static String prefKeyFor(String uid) => 'has_completed_walkthrough_$uid';
+
+  /// Whether THIS account has completed the walkthrough on this device.
+  static Future<bool> hasCompleted(String uid) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool('has_completed_walkthrough') ?? false;
+      return prefs.getBool(prefKeyFor(uid)) ?? false;
     } catch (_) {
       return false;
     }
   }
 
-  /// Mark the walkthrough as completed in SharedPreferences and Firestore.
-  static Future<void> markCompleted(WidgetRef ref) async {
+  static Future<bool> legacyCompleted() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('has_completed_walkthrough', true);
+      return prefs.getBool(legacyPrefKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> rememberCompleted(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(prefKeyFor(uid), true);
     } catch (e) {
       debugPrint('[Walkthrough] SharedPreferences error: $e');
     }
+  }
+
+  /// Forget the tour state for an account being deleted, so signing up
+  /// again on this device shows the tour.
+  static Future<void> forget(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(prefKeyFor(uid));
+      await prefs.remove(legacyPrefKey);
+    } catch (_) {}
+  }
+
+  /// Mark the walkthrough as completed in SharedPreferences and Firestore.
+  static Future<void> markCompleted(WidgetRef ref) async {
+    final uid = ref.read(currentUserProvider)?.uid;
+    if (uid != null) await rememberCompleted(uid);
 
     final user = ref.read(currentUserProvider);
     if (user != null) {
@@ -61,7 +94,7 @@ class GuidedSpotlightOverlay extends ConsumerStatefulWidget {
         await ref
             .read(firestoreServiceProvider)
             .userDoc(user.uid)
-            .update({'hasCompletedWalkthrough': true})
+            .set({'hasCompletedWalkthrough': true}, SetOptions(merge: true))
             .timeout(const Duration(seconds: 2));
       } catch (e) {
         debugPrint('[Walkthrough] Firestore sync error: $e');

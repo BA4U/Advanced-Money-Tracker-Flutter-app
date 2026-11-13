@@ -1,3 +1,6 @@
+import '../../../core/services/in_app_review_service.dart';
+import '../../../core/widgets/feedback_prompt.dart';
+import '../../../core/widgets/guided_spotlight_overlay.dart' show showWalkthroughProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
@@ -365,6 +368,20 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+    InAppReviewService.noteAppOpen();
+    // A calm moment a few seconds after the dashboard settles: maybe ask for
+    // private feedback (never during the product tour, never tied to the
+    // Play Store rating prompt — see FeedbackPrompt).
+    Future.delayed(const Duration(seconds: 6), () {
+      if (!mounted) return;
+      if (ref.read(showWalkthroughProvider)) return;
+      FeedbackPrompt.maybeShow(context);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
