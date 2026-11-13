@@ -25,6 +25,10 @@ Branch: `fix/security-review-2026-11-12`. **Deployed 2026-11-13:** Firestore rul
 
 - **Shared workspaces no longer vanish on a slow start** (found on a real device 2026-11-13): a transient Firestore "unavailable"/timeout while loading a workspace is now retried with backoff instead of being treated like "access removed".
 
+### UNVERIFIED — test before release (2026-11-13)
+- `MainApplication.kt` sets gRPC "Happy Eyeballs" environment flags so Firestore races IPv4 against IPv6. Reason: on the test phone IPv6 to Google is dead (IPv4 connects instantly), Firestore reported "Could not reach Cloud Firestore backend" on every start, and Android ignores the older `java.net.preferIPv4Stack` workaround. **Not yet proven to help** — the phone was signed out before a logged-in start could be observed. Remove it if it does not.
+- **Known, not fixed:** on that same network Google sign-in fails — `signInWithCredential` timed out at 35 s twice (Firebase Auth has no IPv4 preference setting).
+
 ### Fixed (functions — needs `firebase deploy --only functions:revenuecatWebhook`)
 - **RevenueCat webhook** verifies the signature against the raw request body with a constant-time compare (the old re-serialised form is still accepted).
 
