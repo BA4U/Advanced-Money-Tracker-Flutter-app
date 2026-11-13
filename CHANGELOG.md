@@ -5,7 +5,11 @@ Target Release: **3.3.0+17**
 
 ---
 
-## [Unreleased] - 2026-11-12 — security & stability review (changes made by Claude Fable 5.2)
+## [3.3.2+19] - 2026-11-13
+
+Release build of everything in the 2026-11-12 security & stability review below (merged in PR 61). Android `.aab` and the web build (`flutter_app/web_release`, which Vercel serves) are both built from this same commit, so the two show the same version. Before this, the live web app still reported 3.1.4.
+
+## 3.3.1 / review changes - 2026-11-12 — security & stability review (changes made by Claude Fable 5.2)
 
 Backup of the state before these changes: git tag `backup-before-review-fixes-2026-11-12`.
 Branch: `fix/security-review-2026-11-12`. **Deployed 2026-11-13:** Firestore rules, `revenuecatWebhook`, `onInviteCreated`. **Not yet released:** the app changes (Play Store build and web deploy).
