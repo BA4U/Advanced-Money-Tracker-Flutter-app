@@ -19,7 +19,17 @@ Full list in `CHANGELOG.md` under **[Unreleased] - 2026-11-12**. On branch
 **Not yet done — in this order:**
 1. ~~Deploy Firestore rules~~ — **done 2026-11-13**.
 2. ~~Deploy `revenuecatWebhook` + `onInviteCreated`~~ — **done 2026-11-13**.
-3. New Android build + web deploy for the workspace-delete and web fixes.
+3. New Android build + web deploy. The app changes now waiting on it (all
+   committed on the branch, **branch not yet pushed or merged to `main`**):
+   workspace-delete and web fixes, transient-Firestore retry, IPv4 fallback
+   tunnel for dead-IPv6 networks (`Ipv4FallbackProxy.kt`), profile-sync
+   merge-set, per-account product tour, happy-moment rating prompt and private
+   feedback card. See `CHANGELOG.md` [Unreleased].
+   Still to verify on a device: full Google sign-in on a broken-IPv6 network,
+   and a long foreground session (see CHANGELOG).
+   Checked 2026-11-13: `flutter analyze lib` 0 errors, `security.test.js` 34/34.
+   `git stash@{0}` ("wip-interactive-onboarding", made on `main`) is unrelated
+   unfinished work — smart tips / dashboard — left alone.
 4. Still open: Gemini keys readable by clients, router rebuild on auth
    change, webhook fail-open when its secret is unset.
 
