@@ -1,72 +1,62 @@
 # ASO Experimentation & Dual Store Listing Strategy
 
-> **Core Objective:** Test `Advanced Money Tracker: Budget` (Brand-First) vs `Smart Money Tracker & Budget` (Keyword-First)  
-> **Launch Window:** November 2026  
+> **Core Objective:** Test `Advanced Money Tracker: Budget` (Brand-First Baseline) vs `EXP-01-HIGH-CONVERTING-SCREENSHOTS` (Benefit-Driven Challenger)  
+> **Launch Timestamp:** November 25, 2026, 00:45 IST  
+> **Status:** **LIVE / IN REVIEW (RUNNING)**  
 > **Target Lift:** Boost Store Page Conversion Rate from **8.97% → 25%+**  
-> **Tool:** Google Play Console → *Store presence* → *Store listing experiments*  
+> **Console Tool:** Google Play Console → *Store presence* → *Store listing experiments*  
 
 ---
 
-## 1. Dual Listing A/B Test Architecture
+## 1. Live Experiment Specifications
 
-Google Play allows running side-by-side experiments where incoming search traffic is dynamically split 50/50 without breaking existing user installs.
+| Parameter | Configuration Setting |
+| :--- | :--- |
+| **Experiment Name** | `EXP-01-HIGH-CONVERTING-SCREENSHOTS` |
+| **Target Listing** | Default store listing (Graphic experiment) |
+| **Target Metric** | `Unique user install clicks` |
+| **Audience Allocation** | **50% Baseline (Variant A)** vs **50% Challenger (Variant B)** |
+| **Tested Asset** | **8 Phone Screenshots** |
+| **Status in Console** | **Running** (Collecting initial data) |
+
+---
+
+## 2. Active Variant Comparison
 
 ```
-                                  100% Incoming Play Store Visitors
-                                                 │
-                                 ┌───────────────┴───────────────┐
-                                 ▼ (50%)                         ▼ (50%)
-                     ┌───────────────────────┐       ┌───────────────────────┐
-                     │       Variant A       │       │       Variant B       │
-                     │     (Brand-First)     │       │    (Keyword-First)    │
-                     ├───────────────────────┤       ├───────────────────────┤
-                     │ Advanced Money Tracker│       │ Smart Money Tracker   │
-                     │       : Budget        │       │       & Budget        │
-                     │                       │       │                       │
-                     │ Baseline Screenshots  │       │ Variant B Screenshots │
-                     │ (AMT Framed set)      │       │ (2s Speed, Privacy)   │
-                     └───────────┬───────────┘       └───────────┬───────────┘
-                                 │                               │
-                                 └───────────────┬───────────────┘
-                                                 ▼
-                                     Statistical Significance
-                                       (+15% to +40% Install Lift)
+                            100% Incoming Play Store Visitors
+                                           │
+                           ┌───────────────┴───────────────┐
+                           ▼ (50% Traffic)                 ▼ (50% Traffic)
+               ┌───────────────────────┐       ┌───────────────────────┐
+               │       Variant A       │       │       Variant B       │
+               │   (Current Baseline)  │       │ (High-Converting EXP) │
+               ├───────────────────────┤       ├───────────────────────┤
+               │   Generic Dashboard   │       │ 01: Smart Money Track │
+               │   Balance & Donut     │       │ 02: Log in 2 Seconds  │
+               │   Framed Screenshots  │       │ 03: Reach Goals Faster│
+               │   (Old Navy Theme)    │       │ 04: Family Budgets    │
+               │                       │       │ 05: Gemini AI Coach   │
+               │                       │       │ 06: PDF Cash Flow     │
+               │                       │       │ 07: Bill Reminders    │
+               │                       │       │ 08: Voice Quick-Add   │
+               └───────────┬───────────┘       └───────────┬───────────┘
+                           │                               │
+                           └───────────────┬───────────────┘
+                                           ▼
+                                 Google Measures Winner
+                              (Expected Lift: +15% to +35%)
 ```
 
 ---
 
-## 2. Side-by-Side Variant Comparison
+## 3. What to Monitor Over the Next 14 Days
 
-| Attribute | Variant A (Brand Baseline) | Variant B (High-Converting Challenger) |
-| :--- | :--- | :--- |
-| **App Title (30 chars)** | `Advanced Money Tracker: Budget` | `Smart Money Tracker & Budget` |
-| **Brand Alignment** | 100% matches `advancedmoneytracker.com` and video narration. | Targets users searching for simplified "smart" budgeting. |
-| **Short Description (80 chars)**| `Smart budget tracker, expense manager & financial planner to grow your savings.` | `Effortless expense tracker with AI financial coach, offline sync & smart budgets` |
-| **Screenshot 1** | Dashboard Balance Overview | **"Smart Money Tracker"** *(100% Private • Works Offline)* |
-| **Screenshot 2** | Income & Expense list | **"Log Expenses in 2 Seconds"** *(Quick voice/keypad)* |
-| **Screenshot 3** | Savings Goal Bar | **"Reach Your Savings Goals Faster"** |
-| **Screenshot 4** | Add Members Sheet | **"Share Budgets with Family"** |
-| **Screenshot 5** | AI Chat Screen | **"Your Personal AI Financial Coach"** *(Gemini)* |
-| **Screenshot 6** | Monthly Analytics Chart | **"Visualize Spending & Export PDF"** |
-| **Screenshot 7** | Recurring List | **"Never Miss Bills or Subscriptions"** |
-| **Asset Location** | `Playstore_Framed_Screenshots/` | `Variant_B_High_Converting_Screenshots/` |
-
----
-
-## 3. Step-by-Step Play Console Execution Guide
-
-1. **Log in to Google Play Console** → Select `Advanced Money Tracker: Budget`.
-2. Under the left menu, open **Grow** → **Store presence** → **Store listing experiments**.
-3. Click **Create experiment**:
-   * **Experiment name:** `EXP-01-TITLE-AND-BENEFIT-SCREENSHOTS`
-   * **Store listing:** `Default store listing`
-   * **Traffic proportion:** `50%`
-4. **Configure Variant B:**
-   * Under **App details**, check **Add custom title** and enter:  
-     `Smart Money Tracker & Budget`
-   * Under **Short description**, enter:  
-     `Effortless expense tracker with AI financial coach, offline sync & smart budgets`
-   * Under **Phone screenshots**, upload the 8 files from:  
-     `AMT_Product_Launch_Kit/02_App_Screenshots_Organized/Variant_B_High_Converting_Screenshots/`
-5. Click **Save** and **Start experiment**.
-6. **Timeline:** Run for 14 days until Google displays statistical significance. Apply the winner with one click.
+1. **Wait for Statistical Confidence:**  
+   Google Play Console requires at least **7 to 14 days** to achieve 90%+ statistical significance.
+2. **Reading the Results Table:**  
+   In Play Console → **Store listing experiments**:
+   * Green positive percentage (e.g., `+18.4% [±6.2%]`) = **Variant B is beating the baseline**.
+   * Red negative percentage = Baseline is stronger.
+3. **Applying the Winner:**  
+   When Google displays **"Apply variant"**, click **Apply** to permanently upgrade all 100% of store visitors to the winning screenshots with a single click.
