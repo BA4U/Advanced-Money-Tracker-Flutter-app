@@ -1,0 +1,66 @@
+default_platform(:android)
+
+platform :android do
+  before_all do
+    # Ensure flutter command is in PATH
+    ENV["PATH"] = "#{ENV['PATH']}:/Users/anuj/development/flutter/bin"
+  end
+
+  desc "Run Flutter unit and widget tests"
+  lane :test do
+    Dir.chdir("../..") do
+      sh("flutter", "test")
+    end
+  end
+
+  desc "Build Flutter signed release appbundle"
+  lane :build do
+    Dir.chdir("../..") do
+      sh("flutter", "build", "appbundle", "--release")
+    end
+  end
+
+  desc "Build and deploy to Google Play Internal Testing Track"
+  lane :internal do
+    test
+    build
+    upload_to_play_store(
+      track: 'internal',
+      aab: '../build/app/outputs/bundle/release/app-release.aab',
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Promote Internal release to Beta (Closed Testing)"
+  lane :promote_to_beta do
+    upload_to_play_store(
+      track: 'internal',
+      track_promote_to: 'beta',
+      skip_upload_aab: true,
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Build and deploy directly to Google Play Production track"
+  lane :production do
+    test
+    build
+    upload_to_play_store(
+      track: 'production',
+      aab: '../build/app/outputs/bundle/release/app-release.aab',
+      rollout: '0.2' # Staged rollout to 20% first for safety
+    )
+  end
+
+  desc "Upload only Store Listing Metadata & Screenshots to Google Play without a new build"
+  lane :metadata do
+    upload_to_play_store(
+      skip_upload_aab: true,
+      skip_upload_apk: true
+    )
+  end
+end
