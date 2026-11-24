@@ -9,3 +9,10 @@ GeneratedPluginRegistrant.java
 # Release signing material is intentionally committed so any device with repo
 # access can build a signed release AAB without extra setup.
 # This repository must stay PRIVATE. See flutter_app/android/SIGNING.md
+
+# Fastlane Google Play API Key
+fastlane/api.json
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+

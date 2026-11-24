@@ -1,0 +1,3 @@
+• Performance improvements and faster startup time.
+• Smarter AI financial insights and categorization fixes.
+• Enhanced offline reliability and workspace sync.

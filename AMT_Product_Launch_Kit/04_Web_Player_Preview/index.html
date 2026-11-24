@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Advanced Money Tracker — Motion Graphics Video Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background-color: #06090F;
+      color: #F9FAFB;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Top Navigation Header */
+    header {
+      height: 64px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(11, 15, 25, 0.85);
+      backdrop-filter: blur(12px);
+      z-index: 50;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      background: rgba(0, 163, 255, 0.15);
+      color: #00A3FF;
+      border: 1px solid rgba(0, 163, 255, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #FFFFFF;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      border: 1px solid transparent;
+      outline: none;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #E2E8F0;
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #FFFFFF;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #00A3FF, #0077CC);
+      color: #FFFFFF;
+      box-shadow: 0 0 20px rgba(0, 163, 255, 0.35);
+    }
+    .btn-primary:hover {
+      box-shadow: 0 0 28px rgba(0, 163, 255, 0.55);
+      transform: translateY(-1px);
+    }
+
+    .btn-record {
+      background: linear-gradient(135deg, #10B981, #059669);
+      color: #FFFFFF;
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.35);
+    }
+    .btn-record:hover {
+      box-shadow: 0 0 28px rgba(16, 185, 129, 0.55);
+      transform: translateY(-1px);
+    }
+    .btn-record.recording {
+      background: #EF4444;
+      box-shadow: 0 0 24px rgba(239, 68, 68, 0.6);
+      animation: pulse-red 1.2s infinite;
+    }
+
+    @keyframes pulse-red {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.75; }
+    }
+
+    /* Main Workspace */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      gap: 20px;
+      position: relative;
+    }
+
+    /* Viewport Area */
+    .viewport-container {
+      position: relative;
+      background: #0B0F19;
+      border-radius: 16px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-height: calc(100vh - 240px);
+      aspect-ratio: 16 / 9;
+      width: 100%;
+      max-width: 1200px;
+      transition: aspect-ratio 0.3s ease, max-width 0.3s ease;
+    }
+
+    .viewport-container.vertical {
+      aspect-ratio: 9 / 16;
+      max-width: 440px;
+      max-height: calc(100vh - 220px);
+    }
+
+    canvas#videoCanvas {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Overlay Overlay Badges */
+    .overlay-badge {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: rgba(11, 15, 25, 0.7);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: #94A3B8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .overlay-badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10B981;
+      box-shadow: 0 0 8px #10B981;
+    }
+
+    /* Control Deck Bar */
+    .control-deck {
+      width: 100%;
+      max-width: 1200px;
+      background: rgba(17, 24, 39, 0.85);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Progress & Scrubber */
+    .timeline-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .scrubber-track {
+      position: relative;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      cursor: pointer;
+      overflow: hidden;
+    }
+
+    .scrubber-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: linear-gradient(90deg, #00A3FF, #60CFFF);
+      border-radius: 4px;
+      transition: width 0.05s linear;
+    }
+
+    .scene-markers {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 600;
+      color: #64748B;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 0 2px;
+    }
+
+    .scene-marker-item {
+      cursor: pointer;
+      transition: color 0.15s;
+    }
+    .scene-marker-item:hover, .scene-marker-item.active {
+      color: #00A3FF;
+    }
+
+    /* Controls Bottom Row */
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .left-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #FFFFFF;
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      transform: scale(1.05);
+    }
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    .play-btn {
+      background: #00A3FF;
+      color: #FFFFFF;
+      border: none;
+      box-shadow: 0 0 16px rgba(0, 163, 255, 0.4);
+    }
+    .play-btn:hover {
+      background: #38BDF8;
+      box-shadow: 0 0 22px rgba(0, 163, 255, 0.6);
+    }
+
+    .time-display {
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      font-weight: 600;
+      color: #94A3B8;
+      padding: 0 6px;
+    }
+
+    .right-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .aspect-switch {
+      display: flex;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      padding: 2px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .aspect-btn {
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94A3B8;
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .aspect-btn.active {
+      background: #00A3FF;
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0, 163, 255, 0.35);
+    }
+
+    /* Exporting Overlay Modal */
+    #exportModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 9, 15, 0.85);
+      backdrop-filter: blur(12px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    #exportModal.open {
+      display: flex;
+    }
+
+    .modal-box {
+      width: 440px;
+      background: #0B0F19;
+      border: 1px solid rgba(0, 163, 255, 0.3);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(0, 163, 255, 0.2);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      text-align: center;
+    }
+
+    .export-spinner {
+      width: 54px;
+      height: 54px;
+      border: 4px solid rgba(0, 163, 255, 0.15);
+      border-top-color: #00A3FF;
+      border-radius: 50%;
+      margin: 0 auto;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header>
+    <div class="brand-wrap">
+      <div class="brand-badge">AMT Studio</div>
+      <div class="brand-title">Advanced Money Tracker — Product Launch Video</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" id="toggleAudioBtn">
+        <span id="audioIcon">🔊</span> Sound: ON
+      </button>
+      <button class="btn btn-record" id="exportBtn">
+        <span>●</span> Export Video (.webm)
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main>
+    <div class="viewport-container" id="viewportContainer">
+      <div class="overlay-badge">
+        <span class="dot"></span>
+        <span id="sceneNameTag">SCENE 1: HOOK & IDENTITY</span>
+      </div>
+      <canvas id="videoCanvas" width="1920" height="1080"></canvas>
+    </div>
+
+    <!-- Interactive Control Deck -->
+    <div class="control-deck">
+      <div class="timeline-wrap">
+        <div class="scrubber-track" id="scrubberTrack">
+          <div class="scrubber-progress" id="scrubberProgress"></div>
+        </div>
+        <div class="scene-markers">
+          <span class="scene-marker-item" data-time="0">01 Hook</span>
+          <span class="scene-marker-item" data-time="5">02 Dashboard</span>
+          <span class="scene-marker-item" data-time="11.5">03 AI Coach</span>
+          <span class="scene-marker-item" data-time="18">04 Goals & Budget</span>
+          <span class="scene-marker-item" data-time="24.5">05 Workspaces</span>
+          <span class="scene-marker-item" data-time="28.5">06 Outro CTA</span>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="left-controls">
+          <button class="icon-btn play-btn" id="playPauseBtn" title="Play / Pause (Space)">
+            <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="pauseIcon" viewBox="0 0 24 24" style="display:none;"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          </button>
+          <button class="icon-btn" id="replayBtn" title="Replay from start">
+            <svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+          </button>
+          <div class="time-display" id="timeDisplay">00:00.0 / 00:32.0</div>
+        </div>
+
+        <div class="right-controls">
+          <div class="aspect-switch">
+            <button class="aspect-btn active" id="landscapeBtn">16:9 Web / YT</button>
+            <button class="aspect-btn" id="verticalBtn">9:16 Shorts / Reels</button>
+          </div>
+          <button class="icon-btn" id="fullscreenBtn" title="Toggle Fullscreen">
+            <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Exporting Overlay Modal -->
+  <div id="exportModal">
+    <div class="modal-box">
+      <div class="export-spinner"></div>
+      <h3 style="font-size: 18px; font-weight: 700;">Rendering & Recording Video...</h3>
+      <p style="font-size: 13px; color: #94A3B8;" id="exportStatusText">
+        Playing sequence at high fidelity and recording video frames. Please keep this tab active.
+      </p>
+      <div style="height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden;">
+        <div id="exportProgressBar" style="width: 0%; height: 100%; background: #00A3FF; transition: width 0.1s;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="video.js"></script>
+</body>
+</html>

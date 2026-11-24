@@ -1,0 +1,82 @@
+{
+  "project": "Advanced Money Tracker Launch Promo",
+  "aspect_ratio": "9:16",
+  "resolution": {
+    "width": 1080,
+    "height": 1920
+  },
+  "fps": 60,
+  "duration_seconds": 30,
+  "theme": {
+    "background": "#0B0F19",
+    "accent_primary": "#00A3FF",
+    "accent_glow": "#60CFFF",
+    "accent_success": "#10B981",
+    "font_family": "Plus Jakarta Sans"
+  },
+  "scenes": [
+    {
+      "id": "scene_01_hook",
+      "time_range": "0.0s - 4.5s",
+      "headline": "YOUR MONEY.",
+      "headline_size": "76px",
+      "headline_color": "#FFFFFF",
+      "subheadline": "DESERVES CLARITY.",
+      "subheadline_size": "70px",
+      "subheadline_color": "#00A3FF",
+      "motion": "Azure laser line reveal, particle starfield background, sub-bass impact sound."
+    },
+    {
+      "id": "scene_02_dashboard",
+      "time_range": "4.5s - 11.0s",
+      "badge": "● REAL-TIME FINANCES",
+      "headline": "Instant Financial Clarity",
+      "headline_size": "68px",
+      "phone_asset": "01_Dashboard_Live_MotoG67.png",
+      "phone_tilt": "-3 degrees",
+      "floating_metric": {
+        "title": "TOTAL NET BALANCE",
+        "value": "$12,450.00",
+        "animation": "Count up from $0 to $12,450 over 2 seconds"
+      }
+    },
+    {
+      "id": "scene_03_ai_coach",
+      "time_range": "11.0s - 18.0s",
+      "badge": "✨ POWERED BY GOOGLE GEMINI",
+      "headline": "Your Personal AI Coach",
+      "headline_size": "68px",
+      "phone_asset": "02_AI_Coach_Gemini.jpeg",
+      "chat_bubbles": [
+        { "sender": "user", "text": "How did I spend so much this week?" },
+        { "sender": "ai", "text": "You spent 24% more on weekend dining. Trimming $120 keeps your savings target intact." }
+      ]
+    },
+    {
+      "id": "scene_04_goals",
+      "time_range": "18.0s - 24.5s",
+      "badge": "● TARGET MILESTONES",
+      "headline": "Set Goals. Crush Limits.",
+      "headline_size": "68px",
+      "phone_asset": "03_Savings_Goals.jpeg",
+      "progress_ring": {
+        "start": "0%",
+        "end": "78%",
+        "label": "Japan Trip Fund: $7,800 / $10,000"
+      }
+    },
+    {
+      "id": "scene_05_cta",
+      "time_range": "24.5s - 30.0s",
+      "logo_asset": "AMT_horizontal_transparent_Logo_hd.png",
+      "tagline": "Clarity for your Capital.",
+      "tagline_size": "44px",
+      "cta_button": {
+        "text": "advancemoneytracker.com",
+        "background": "#00A3FF",
+        "corner_radius": "32px",
+        "sublabel": "Available now on Web & Android"
+      }
+    }
+  ]
+}
