@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../models/workspace.dart';
+import '../utils/workspace_naming.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../../transactions/providers/category_provider.dart';
@@ -200,7 +201,9 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
         if (loadedWorkspaces.isEmpty) {
           loadedWorkspaces.add(Workspace(
             id: userId,
-            name: 'Personal Workspace',
+            name: personalWorkspaceName(
+                displayName: userData['displayName'] as String?,
+                email: normalizedEmail),
             ownerId: userId,
             members: {
               userId: WorkspaceMember(
@@ -224,6 +227,42 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
       if (loadedWorkspaces.isEmpty && attempt < 2) {
         await Future.delayed(Duration(seconds: 1 << attempt));
         return _loadWorkspaces(userId, email, attempt: attempt + 1);
+      }
+
+      // Older accounts still have the hard-coded "Personal Workspace" name,
+      // which makes invites read "join their Personal Workspace". Rename the
+      // user's OWN workspace to "<Name> workspace" — only when it still has
+      // the old default (a name the user chose is never touched). Entirely
+      // best-effort: any failure leaves the old name and loading continues.
+      try {
+        final authName = ref.read(currentUserProvider)?.displayName;
+        for (var i = 0; i < loadedWorkspaces.length; i++) {
+          final ws = loadedWorkspaces[i];
+          if (ws.id != userId || ws.ownerId != userId) continue;
+          if (!isLegacyPersonalWorkspaceName(ws.name)) continue;
+          final newName = personalWorkspaceName(
+            displayName: (userData['displayName'] as String?) ?? authName,
+            email: normalizedEmail,
+          );
+          loadedWorkspaces[i] = Workspace(
+            id: ws.id,
+            name: newName,
+            ownerId: ws.ownerId,
+            members: ws.members,
+            createdAt: ws.createdAt,
+            invitedByName: ws.invitedByName,
+            icon: ws.icon,
+          );
+          // Persist so people you invite see the new name too. Owner may
+          // update their workspace; a denial/offline is simply ignored.
+          unawaited(firestore.workspaces
+              .doc(userId)
+              .update({'name': newName}).catchError((Object e) {
+            debugPrint('Workspace rename not saved (non-fatal): $e');
+          }));
+        }
+      } catch (e) {
+        debugPrint('Workspace rename skipped (non-fatal): $e');
       }
 
       String? activeId = userData['lastActiveWorkspace'] as String?;
@@ -262,7 +301,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
           : [
               Workspace(
                 id: userId,
-                name: 'Personal Workspace',
+                name: personalWorkspaceName(email: email),
                 ownerId: userId,
                 members: {
                   userId: WorkspaceMember(
@@ -331,7 +370,7 @@ class WorkspaceNotifier extends StateNotifier<WorkspaceState> {
     }
 
     await firestore.workspaces.doc(userId).set({
-      'name': 'Personal Workspace',
+      'name': personalWorkspaceName(displayName: displayName, email: email),
       'ownerId': userId,
       'members': {
         userId: {

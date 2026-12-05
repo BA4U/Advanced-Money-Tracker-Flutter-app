@@ -2544,7 +2544,7 @@ class _WorkspaceTabState extends ConsumerState<_WorkspaceTab> {
     final canManage = RbacHelper.canManageMembers(perms);
     final isExpanded = _expandedWsIds.contains(ws.id);
     final roleLabel = RbacHelper.roleDisplayName(ws, userId);
-    final roleColor = RbacHelper.roleColor(roleLabel);
+    final roleColor = RbacHelper.roleColorForWorkspace(ws, userId);
 
     return GestureDetector(
       onLongPress: (isOwner && !isPersonal) ? () => _confirmDeleteWorkspace(ws) : null,

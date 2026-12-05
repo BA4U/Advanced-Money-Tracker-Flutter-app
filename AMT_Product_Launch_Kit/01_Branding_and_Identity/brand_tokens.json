@@ -1,0 +1,46 @@
+{
+  "brand": {
+    "name": "Advanced Money Tracker",
+    "short_name": "AMT",
+    "tagline": "Clarity for your Capital.",
+    "website": "https://advancemoneytracker.com",
+    "differentiators": [
+      "Zero Subscription Lock-in",
+      "Google Gemini AI Coach",
+      "Real-Time Cloud Sync",
+      "Collaborative Shared Workspaces"
+    ]
+  },
+  "colors": {
+    "background_deep": "#0B0F19",
+    "surface_card": "#111827",
+    "primary_azure": "#00A3FF",
+    "primary_cyan_glow": "#60CFFF",
+    "emerald_income_safe": "#10B981",
+    "crimson_expense": "#EF4444",
+    "amber_warning": "#F59E0B",
+    "text_primary": "#F8FAFC",
+    "text_muted": "#94A3B8"
+  },
+  "typography": {
+    "font_family": "Plus Jakarta Sans, Inter, sans-serif",
+    "vertical_9x16": {
+      "headline_size": "68px",
+      "subheadline_size": "38px",
+      "metric_size": "78px",
+      "badge_size": "28px"
+    },
+    "landscape_16x9": {
+      "headline_size": "54px",
+      "subheadline_size": "26px",
+      "metric_size": "64px",
+      "badge_size": "20px"
+    }
+  },
+  "safe_zones_vertical_9x16": {
+    "top_padding": 140,
+    "bottom_padding": 260,
+    "side_padding": 60,
+    "right_padding_actions": 120
+  }
+}

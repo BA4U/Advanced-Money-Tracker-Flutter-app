@@ -1,0 +1,37 @@
+Take complete control of your wealth with Smart Money Tracker & Budget — the modern, privacy-first personal finance app powered by Google Gemini AI.
+
+Track daily spending, build emergency savings, manage shared expenses with family, and receive proactive financial advice without sharing your bank credentials.
+
+🔒 100% PRIVATE & OFFLINE-FIRST
+• Works completely offline with instant local storage.
+• No bank logins, passwords, or account linking required.
+• Your financial data stays strictly under your control.
+
+⚡ LOG EXPENSES IN 2 SECONDS
+• Add expenses via natural language: Just type "Spent 250 on groceries" and let AI categorize it.
+• Voice entry and quick-input keypad for busy days.
+• Categorize using smart tags: Need, Want, Investment, Savings, Bills, and custom categories.
+
+🤖 AI FINANCIAL COACH (Powered by Gemini)
+• Get daily proactive tips tailored to your spending trends.
+• Chat directly with your AI coach to uncover hidden waste and optimize savings.
+• Receipt scanning (OCR): Snap a photo of a bill or invoice to log details automatically.
+
+🎯 VISUAL SAVINGS GOALS
+• Set milestones for emergency funds, vacations, gadgets, or vehicles.
+• Track progress with motivational real-time visual progress indicators.
+
+👥 SHARED WORKSPACES & COLLABORATION
+• Share budgets and expenses with family, roommates, or team members.
+• Assign permissions: Admin, Editor, or Viewer.
+• Real-time synchronization across devices.
+
+🔄 RECURRING BILLS & REMINDERS
+• Never miss a credit card bill, rent, or subscription payment.
+• Automatic end-of-month cash flow projections so you never run low.
+
+📊 BEAUTIFUL CHARTS & EXPORTS
+• Clean, modern charts breaking down your monthly cash flow.
+• Export reports instantly to PDF, CSV, or Excel for tax and accounting.
+
+Start your journey to stress-free money management today!

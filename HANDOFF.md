@@ -5,7 +5,7 @@ the "do not touch without asking" areas). Update this file whenever you ship a
 release or finish a significant piece of work — it is the only place that says
 what is live, what is next, and what is deliberately unfinished.
 
-> **Last updated:** 2026-11-01 · app version **3.3.0+17** (built and signed, ready to upload)
+> **Last updated:** 2026-11-13 · app version **3.3.2+20** (PR 63; signed `.aab` built, not uploaded)
 
 ---
 
@@ -15,6 +15,13 @@ Full list in `CHANGELOG.md` under **[Unreleased] - 2026-11-12**. On branch
 `fix/security-review-2026-11-12`; pre-change backup is the git tag
 `backup-before-review-fixes-2026-11-12`. `pubspec.yaml` is at **3.3.1+18**
 (this file's 3.3.0+17 references below predate that).
+
+**Update 2026-11-13 (late):** PR 61 and 62 are merged; PR 63 (naming, invite email status,
+error reporting, **3.3.2+20**) is open. `onErrorLogCreated` (emails an alert via Resend)
+is deployed. Deploy functions with `firebase-tools@latest` — 13.x rejects Node 24.
+Web is served from the committed `flutter_app/web_release` (Vercel project
+`advanced-money-tracker-flutter-app`); builds from `main` show as *Preview*, so production
+must be promoted in Vercel — the live domain still reported 3.1.4 at last check.
 
 **Not yet done — in this order:**
 1. ~~Deploy Firestore rules~~ — **done 2026-11-13**.

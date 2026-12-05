@@ -1,0 +1,5 @@
+# Appfile for Advanced Money Tracker
+# More information: https://docs.fastlane.tools/advanced/#appfile
+
+json_key_file("fastlane/api.json") # Path to your Google Play Service Account JSON key
+package_name("com.advancedmoneytracker.advanced_money_tracker")

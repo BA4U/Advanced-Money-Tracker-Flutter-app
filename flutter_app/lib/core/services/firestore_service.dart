@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart' as auth_api;
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import '../constants/firebase_constants.dart';
 import '../../features/transactions/models/transaction.dart' as app;
+import '../../features/workspace/utils/workspace_naming.dart';
 
 final firestoreServiceProvider = Provider<FirestoreService>((ref) => FirestoreService());
 
@@ -282,7 +283,7 @@ class FirestoreService {
     final hasBalance = existingWs?.data() != null && (existingWs!.data() as Map).containsKey('totalBalance');
 
     await workspaces.doc(userId).set({
-      'name': 'Personal Workspace',
+      'name': personalWorkspaceName(displayName: displayName, email: email),
       'ownerId': userId,
       'members': {
         userId: {

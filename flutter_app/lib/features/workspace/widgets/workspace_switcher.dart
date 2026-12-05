@@ -42,8 +42,6 @@ IconData _getWorkspaceIcon(String iconName) {
 String _getUserRoleName(Workspace ws, String? userId) =>
     RbacHelper.roleDisplayName(ws, userId);
 
-Color _roleColor(String role) => RbacHelper.roleColor(role);
-
 /// Shown directly from the workspace switcher so leaving doesn't require
 /// digging into Settings > Workspace first — any non-owner member (viewer,
 /// editor, or admin) can leave a workspace they've joined.
@@ -162,7 +160,8 @@ class WorkspaceSwitcher extends ConsumerWidget {
     }
 
     final userRole = _getUserRoleName(activeWorkspace, user?.uid);
-    final roleColor = _roleColor(userRole);
+    final roleColor =
+        RbacHelper.roleColorForWorkspace(activeWorkspace, user?.uid);
     final ownerMember = activeWorkspace.members[activeWorkspace.ownerId];
 
     return InkWell(
@@ -348,7 +347,8 @@ class WorkspaceMenu extends ConsumerWidget {
                 final wsIcon = ws.icon ?? (isPersonal ? 'user' : 'buildings');
 
                 final wsRole = _getUserRoleName(ws, user?.uid);
-                final wsRoleColor = _roleColor(wsRole);
+                final wsRoleColor =
+                    RbacHelper.roleColorForWorkspace(ws, user?.uid);
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
