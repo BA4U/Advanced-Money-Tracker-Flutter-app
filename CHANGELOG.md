@@ -8,7 +8,18 @@ app uses `versionName+buildNumber` (e.g. `3.3.0+17`). See
 [`RELEASING.md`](RELEASING.md) for the versioning rules.
 
 **Live on Google Play:** `3.2.7` (build 16)
-**Next release:** `3.3.0+17`
+**Next release:** `3.3.3+21`
+
+---
+
+## [3.3.3+21] - 2026-12-14
+
+### Security
+- **Server-side Gemini AI proxy**: Moved all Gemini AI calls (AI Coach streaming, daily AI insight, transaction parsing, and receipt scanning) to authenticated Firebase Cloud Functions (`aiGenerate` and `aiGenerateStream`) backed by Secret Manager (`GEMINI_API_KEY`). Removed client-side reads of `system_config/ai_keys` and blocked client access in Firestore rules.
+- **Release signing hygiene**: Untracked `upload-keystore.jks` and `key.properties` from git.
+
+### Fixed
+- **AI transaction parser & daily insight**: Switched from retired `gemini-1.5-flash` (404) to `gemini-2.5-flash-lite` so AI parsing and daily insights work reliably again; AI Coach remains on `gemini-2.5-flash`.
 
 ---
 
