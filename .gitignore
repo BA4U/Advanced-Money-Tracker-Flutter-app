@@ -66,11 +66,18 @@ GoogleService-Info.plist
 functions/.env
 *-firebase-adminsdk-*.json
 
-# Release signing material is intentionally committed so any device with repo
-# access can build a signed release AAB without extra setup.
-# This repository must stay PRIVATE. See flutter_app/android/SIGNING.md
-!flutter_app/android/app/upload-keystore.jks
-!flutter_app/android/key.properties
+# Release signing material must NEVER be committed.
+#
+# It used to be, deliberately, so any machine with repo access could build a
+# signed release with no setup. That traded a small convenience for a real
+# secret in git history: anyone who could read the repo could sign builds as
+# this app. Keep these ignored and place your own copies locally.
+#
+# Setup + rotation steps: flutter_app/android/SIGNING.md
+flutter_app/android/key.properties
+flutter_app/android/app/*.jks
+flutter_app/android/app/*.keystore
+flutter_app/android/android-signing/
 
 # Local agent task artifacts
 .artifacts/

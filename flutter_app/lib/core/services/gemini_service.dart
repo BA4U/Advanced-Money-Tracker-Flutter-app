@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +8,17 @@ import 'secure_storage_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:http/http.dart' as http;
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());
+
+/// What a given AI call is for. Sent to the `aiGenerate` Cloud Function so the
+/// server can apply the right quota (chat/parse count against the daily limit,
+/// insight has its own small allowance) without trusting a client-supplied
+/// "don't charge me" flag.
+enum AiPurpose { chat, parse, insight, advice }
 
 /// Remote-configurable AI settings.
 ///
@@ -63,7 +70,7 @@ class AiConfig {
 
   const AiConfig({
     this.coachModel = 'gemini-2.5-flash',
-    this.parserModel = 'gemini-1.5-flash',
+    this.parserModel = 'gemini-2.5-flash-lite',
     this.freeDailyLimit = 5,
     this.premiumDailyLimit = 50,
     this.contextTransactionCount = 25,
@@ -83,15 +90,20 @@ class AiConfig {
     const def = AiConfig();
 
     // gemini-2.5-flash is confirmed working for the coach model (verified
-    // directly against AI Coach), so only the parser model is coerced away
-    // from the 2.5 family — "gemini-2.5-flash-lite" was never confirmed
-    // working and this app's history shows at least one prior "2.5 doesn't
-    // work" revert, so keep parsing on the known-safe 1.5 model until that's
-    // verified too. This guard also protects against a stale remote
-    // Firestore override reintroducing a bad value silently.
+    // directly against AI Coach).
+    //
+    // The parser/insight model used to be gemini-1.5-flash, deliberately
+    // pinned away from the 2.5 family because 2.5 was unverified at the time.
+    // That pin is now dead: Google retired gemini-1.5-flash and the API
+    // returns 404 for it, so every JSON/parse/insight call was failing and
+    // silently falling back to the offline regex parser. gemini-2.5-flash-lite
+    // is verified working for structured JSON output (responseMimeType
+    // application/json) via a direct API call, and it is the cheap/fast
+    // sibling of the coach model. If a stale remote Firestore override still
+    // names the retired model, coerce it forward rather than back.
     String cModel = (data['coachModel'] as String?)?.trim().isNotEmpty == true ? data['coachModel']! : def.coachModel;
     String pModel = (data['parserModel'] as String?)?.trim().isNotEmpty == true ? data['parserModel']! : def.parserModel;
-    if (pModel.contains('2.5')) pModel = 'gemini-1.5-flash';
+    if (pModel.contains('1.5') || pModel.trim().isEmpty) pModel = def.parserModel;
 
     return AiConfig(
       coachModel: cModel,
@@ -238,40 +250,241 @@ Format responses using clean Markdown.
     }
   }
 
-  /// Atomically checks and consumes the user's daily AI quota via a Cloud
-  /// Function (Admin SDK). firestore.rules block clients from writing
-  /// aiUsageCount/aiDailyLimit/tier directly, so this — not a local
-  /// read-then-write — is what actually enforces the limit.
-  Future<void> _checkAndConsumeQuota(bool countUsage) async {
-    if (!countUsage) return;
+  /// Cloud Functions region used by every AI call (matches functions/index.js).
+  FirebaseFunctions get _functions =>
+      FirebaseFunctions.instanceFor(region: 'us-central1');
+
+  /// Streaming endpoint of the AI proxy. Built from the app's own Firebase
+  /// project, so there is nothing to configure per environment.
+  String get _streamEndpoint {
+    final projectId = Firebase.app().options.projectId;
+    return 'https://us-central1-$projectId.cloudfunctions.net/aiGenerateStream';
+  }
+
+  /// The signed-in user's OWN Gemini key, but only when they are a Pro
+  /// subscriber who supplied one. That key lives in the device keychain
+  /// (SecureStorageService) — never in Firestore — so calling Gemini directly
+  /// with it on this device exposes nothing beyond the user's own device.
+  ///
+  /// Everyone else (free, Savvy, Pro without a key) goes through the Cloud
+  /// Functions proxy, which is the ONLY place a system key exists.
+  Future<String?> _ownKeyIfPro(String userId) async {
     try {
-      await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('checkAndIncrementAiQuota')
-          .call();
-    } catch (e) {
-      final errorStr = e.toString().toLowerCase();
-      // Only block the user if the server explicitly told us they are exhausted.
-      if (errorStr.contains('resource-exhausted') || errorStr.contains('limit reached')) {
-        throw AiQuotaExhaustedException('Daily AI limit reached. Upgrade for higher limits.');
-      }
-      // For all other errors (UNAVAILABLE, NOT_FOUND, Network issues),
-      // we gracefully bypass to ensure the AI remains functional.
-      debugPrint('AI Quota Service bypass: $e');
-      return;
+      final userDoc = await _db.collection('users').doc(userId).get();
+      final tier = userDoc.data()?['tier'] ?? 'free';
+      if (tier != 'pro') return null;
+      final key = (await SecureStorageService().read('gemini_api_key'))?.trim();
+      return (key == null || key.isEmpty) ? null : key;
+    } catch (_) {
+      return null;
     }
   }
 
-  /// Best-effort refund of one quota unit after a Gemini call that
-  /// consumed quota ultimately failed. Never throws — a refund failure
-  /// must not mask or replace the original AI error shown to the user.
-  Future<void> _refundQuota(bool countUsage) async {
-    if (!countUsage) return;
+  /// Runs one generation and returns the raw text.
+  ///
+  /// The old version of this method fetched the system API key out of
+  /// `system_config/ai_keys` and called Gemini from the device. That document
+  /// was readable by any signed-in user, which handed the paid key to every
+  /// account. The key now never leaves the server: this calls the `aiGenerate`
+  /// Cloud Function, which owns the key, enforces the quota, and refunds it if
+  /// the call fails.
+  Future<String> _generate(
+    String userId, {
+    required String modelName,
+    required String prompt,
+    bool json = false,
+    AiPurpose purpose = AiPurpose.chat,
+  }) async {
+    final ownKey = await _ownKeyIfPro(userId);
+
+    if (ownKey != null) {
+      try {
+        final model = GenerativeModel(
+          model: modelName,
+          apiKey: ownKey,
+          generationConfig:
+              json ? GenerationConfig(responseMimeType: 'application/json') : null,
+        );
+        final response = await model.generateContent([Content.text(prompt)]);
+        final text = response.text ?? '';
+        unawaited(_logAiUsage(
+          userId: userId,
+          model: modelName,
+          callType: purpose.name,
+          latencyMs: 0,
+          success: true,
+        ));
+        return text;
+      } catch (e) {
+        if (e.toString().toLowerCase().contains('api_key_invalid')) {
+          throw Exception('Your custom API key is invalid. Please check Settings.');
+        }
+        rethrow;
+      }
+    }
+
     try {
-      await FirebaseFunctions.instanceFor(region: 'us-central1')
-          .httpsCallable('refundAiQuota')
-          .call();
+      final result = await _functions.httpsCallable('aiGenerate').call({
+        'prompt': prompt,
+        'model': modelName,
+        'json': json,
+        'purpose': purpose.name,
+      });
+
+      final data = result.data;
+      final text = (data is Map && data['text'] is String) ? data['text'] as String : '';
+
+      unawaited(_logAiUsage(
+        userId: userId,
+        model: modelName,
+        callType: purpose.name,
+        latencyMs: 0,
+        success: true,
+      ));
+      return text;
+    } on FirebaseFunctionsException catch (e) {
+      // Real quota exhaustion — distinct from a transient failure, so callers
+      // can tell the user the actual reason.
+      if (e.code == 'resource-exhausted') {
+        throw AiQuotaExhaustedException(
+            e.message ?? 'Daily AI limit reached. Upgrade for higher limits.');
+      }
+      // No key configured on the server: fall back to the offline copy/parse
+      // paths the app already had, instead of showing a raw failure.
+      if (e.code == 'failed-precondition' && (e.message ?? '').contains('NO_AI_KEY')) {
+        throw _MockAIException();
+      }
+      await _reportError(
+        userId: userId,
+        context: 'aiGenerate(${purpose.name})',
+        errorMessage: '${e.code}: ${e.message}',
+      );
+      rethrow;
+    }
+  }
+
+  /// Streaming generation, used by AI Coach chat.
+  ///
+  /// Callables can't stream, so this talks to the `aiGenerateStream` HTTPS
+  /// function over SSE. If that path fails for any reason — cold start, web
+  /// CORS, an upstream error — it falls back to the non-streaming `aiGenerate`
+  /// call and yields the whole answer at once. Chat therefore always answers,
+  /// even where token-by-token delivery isn't available.
+  Stream<String> _generateStream(
+    String userId, {
+    required String modelName,
+    required String prompt,
+    bool json = false,
+    AiPurpose purpose = AiPurpose.chat,
+  }) async* {
+    final ownKey = await _ownKeyIfPro(userId);
+
+    if (ownKey != null) {
+      final model = GenerativeModel(
+        model: modelName,
+        apiKey: ownKey,
+        generationConfig:
+            json ? GenerationConfig(responseMimeType: 'application/json') : null,
+      );
+      yield* model
+          .generateContentStream([Content.text(prompt)])
+          .map((response) => response.text ?? '');
+      return;
+    }
+
+    var emitted = false;
+    try {
+      await for (final chunk in _sseStream(prompt: prompt, modelName: modelName)) {
+        if (chunk.isEmpty) continue;
+        emitted = true;
+        yield chunk;
+      }
+      if (emitted) {
+        unawaited(_logAiUsage(
+          userId: userId,
+          model: modelName,
+          callType: purpose.name,
+          latencyMs: 0,
+          success: true,
+        ));
+        return;
+      }
     } catch (e) {
-      debugPrint('AI Quota Refund Failed (ignored): $e');
+      // Partial answer already on screen: stop here rather than restarting
+      // with a duplicate full response.
+      if (emitted) {
+        debugPrint('AI stream ended early: $e');
+        return;
+      }
+      debugPrint('AI stream unavailable, falling back to unary call: $e');
+    }
+
+    final text = await _generate(
+      userId,
+      modelName: modelName,
+      prompt: prompt,
+      json: json,
+      purpose: purpose,
+    );
+    if (text.isNotEmpty) yield text;
+  }
+
+  /// Reads the SSE stream from `aiGenerateStream`, yielding text deltas.
+  Stream<String> _sseStream({
+    required String prompt,
+    required String modelName,
+  }) async* {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw _AiStreamException('Not signed in');
+
+    final idToken = await user.getIdToken();
+    final client = http.Client();
+    try {
+      final request = http.Request('POST', Uri.parse(_streamEndpoint))
+        ..headers['Authorization'] = 'Bearer $idToken'
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({'prompt': prompt, 'model': modelName});
+
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw _AiStreamException('aiGenerateStream returned ${response.statusCode}');
+      }
+
+      final lines = response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+
+      await for (final line in lines) {
+        if (!line.startsWith('data:')) continue;
+        final payload = line.substring(5).trim();
+        if (payload.isEmpty || payload == '[DONE]') continue;
+        final text = _textFromSsePayload(payload);
+        if (text.isNotEmpty) yield text;
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Pulls `candidates[0].content.parts[*].text` out of one SSE JSON payload.
+  /// Malformed frames are skipped rather than thrown — one bad frame must not
+  /// kill the whole answer.
+  String _textFromSsePayload(String payload) {
+    try {
+      final map = jsonDecode(payload) as Map<String, dynamic>;
+      final candidates = map['candidates'] as List<dynamic>?;
+      if (candidates == null || candidates.isEmpty) return '';
+      final content = (candidates.first as Map<String, dynamic>)['content'];
+      if (content is! Map) return '';
+      final parts = content['parts'] as List<dynamic>?;
+      if (parts == null) return '';
+      final buffer = StringBuffer();
+      for (final part in parts) {
+        if (part is Map && part['text'] is String) buffer.write(part['text'] as String);
+      }
+      return buffer.toString();
+    } catch (_) {
+      return '';
     }
   }
 
@@ -347,93 +560,6 @@ Format responses using clean Markdown.
     } catch (_) {}
   }
 
-  /// Stream variant of [_callWithRotation] that yields text chunks.
-  Stream<String> _callWithRotationStream(
-    Stream<String> Function(GenerativeModel model) task,
-    String userId, {
-    required String modelName,
-    GenerationConfig? generationConfig,
-    bool countUsage = true,
-  }) async* {
-    bool quotaConsumed = false;
-    try {
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data() ?? {};
-      final String tier = userData['tier'] ?? 'free';
-
-      final secureStorage = SecureStorageService();
-      final String? userProvidedKey = await secureStorage.read('gemini_api_key');
-      final trimmedKey = userProvidedKey?.trim();
-
-      if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
-        final model = GenerativeModel(model: modelName, apiKey: trimmedKey, generationConfig: generationConfig);
-        yield* task(model);
-        return;
-      }
-
-      // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
-      await _checkAndConsumeQuota(countUsage);
-      quotaConsumed = countUsage;
-
-      final configDoc = await _db.collection('system_config').doc('ai_keys').get();
-      final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
-
-      if (globalKeys.isEmpty) {
-        yield 'I\'m your AI Coach. Since this is a preview, here\'s a general tip: Try to save at least 20% of your income and track every small expense!';
-        return;
-      }
-
-      int startIndex = Random().nextInt(globalKeys.length);
-      for (int i = 0; i < globalKeys.length; i++) {
-        int currentIndex = (startIndex + i) % globalKeys.length;
-        int retryCount = 0;
-        const maxRetries = 2;
-
-        while (retryCount <= maxRetries) {
-          try {
-            final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
-            final stream = task(model);
-
-            final buffer = StringBuffer();
-            await for (final chunk in stream) {
-              buffer.write(chunk);
-              yield chunk;
-            }
-
-            unawaited(_logAiUsage(
-              userId: userId,
-              model: modelName,
-              callType: countUsage ? 'chat' : 'insight',
-              latencyMs: 0,
-              success: true,
-            ));
-
-            return;
-          } catch (e) {
-            debugPrint('Gemini Key Error (Index $currentIndex): $e');
-            final msg = e.toString();
-            if (msg.contains('503') || msg.contains('500')) {
-              retryCount++;
-              if (retryCount <= maxRetries) {
-                await Future.delayed(Duration(milliseconds: 500 * retryCount));
-                continue;
-              }
-            }
-            if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
-            rethrow;
-          }
-        }
-      }
-      if (quotaConsumed) unawaited(_refundQuota(true));
-      yield "All internal AI channels are busy right now. This attempt won't count against your daily limit — please try again in a few minutes.";
-    } on AiQuotaExhaustedException catch (e) {
-      yield e.message;
-    } catch (e) {
-      if (quotaConsumed) unawaited(_refundQuota(true));
-      yield "I'm having trouble connecting to the AI service. Please check your internet and try again in a moment.";
-    }
-  }
-
   /// Streaming version of [getFinancialAdvice] — yields text chunks as they arrive.
   Stream<String> getFinancialAdviceStream(
     String userId,
@@ -481,10 +607,10 @@ Format responses using clean Markdown.
       }
 
       final buffer = StringBuffer();
-      await for (final chunk in _callWithRotationStream(
-        (model) => model.generateContentStream([Content.text(prompt)]).map((r) => r.text ?? ''),
+      await for (final chunk in _generateStream(
         userId,
         modelName: config.coachModel,
+        prompt: prompt,
       )) {
         buffer.write(chunk);
         yield chunk;
@@ -495,114 +621,21 @@ Format responses using clean Markdown.
         final hash = _hashPrompt(prompt);
         unawaited(_saveResponseCache(hash, fullText));
       }
+    } on AiQuotaExhaustedException catch (e) {
+      // The server refused because the daily limit is genuinely used up.
+      // Say so instead of pretending the network failed.
+      yield e.message;
+    } on _MockAIException {
+      yield "I'm your AI Coach. Since this is a preview, here's a general tip: Try to save at least 20% of your income and track every small expense!";
     } catch (e) {
       yield "I'm having trouble processing your request right now. Please try again in a moment.";
-    }
-  }
-
-  Future<T> _callWithRotation<T>(
-    Future<T> Function(GenerativeModel model) task,
-    String userId, {
-    required String modelName,
-    GenerationConfig? generationConfig,
-    // When false, the call neither checks nor consumes the user's daily chat
-    // quota (used by the once-a-day insight, which is capped by its own cache).
-    bool countUsage = true,
-  }) async {
-    bool quotaConsumed = false;
-    try {
-      // 1. Fetch User Tier and Local API Key
-      final userDoc = await _db.collection('users').doc(userId).get();
-      final userData = userDoc.data() ?? {};
-      final String tier = userData['tier'] ?? 'free';
-
-      final secureStorage = SecureStorageService();
-      final String? userProvidedKey = await secureStorage.read('gemini_api_key');
-      final trimmedKey = userProvidedKey?.trim();
-
-      // --- PRO USER BYPASS (UNLIMITED AI) ---
-      if (tier == 'pro' && trimmedKey != null && trimmedKey.isNotEmpty) {
-        try {
-          final model = GenerativeModel(model: modelName, apiKey: trimmedKey, generationConfig: generationConfig);
-          return await task(model);
-        } catch (e) {
-          if (e.toString().toLowerCase().contains('api_key_invalid')) {
-            throw Exception('Your custom API key is invalid. Please check Settings.');
-          }
-          rethrow;
-        }
-      }
-
-      // --- STANDARD TIER LOGIC ---
-      // Atomic, server-side check-and-consume — see _checkAndConsumeQuota.
-      await _checkAndConsumeQuota(countUsage);
-      quotaConsumed = countUsage;
-
-      // 2. Rotate through Global Keys (System Credits)
-      final configDoc = await _db.collection('system_config').doc('ai_keys').get();
-      final List<String> globalKeys = List<String>.from(configDoc.data()?['keys'] ?? []);
-
-      if (globalKeys.isEmpty) {
-        throw _MockAIException();
-      }
-
-      int startIndex = Random().nextInt(globalKeys.length);
-      for (int i = 0; i < globalKeys.length; i++) {
-        int currentIndex = (startIndex + i) % globalKeys.length;
-        
-        // --- RETRY LOGIC FOR TRANSIENT ERRORS (503) ---
-        int retryCount = 0;
-        const maxRetries = 2;
-        
-        while (retryCount <= maxRetries) {
-          try {
-            final model = GenerativeModel(model: modelName, apiKey: globalKeys[currentIndex], generationConfig: generationConfig);
-            final result = await task(model);
-
-            await _logAiUsage(
-              userId: userId,
-              model: modelName,
-              callType: countUsage ? 'chat' : 'insight',
-              latencyMs: 0, // Would need stopwatch to measure
-              success: true,
-            );
-
-            return result;
-          } catch (e) {
-            debugPrint('Gemini Key Error (Index $currentIndex): $e');
-            final msg = e.toString();
-            
-            // If it's a 503 (Overloaded) or 500 (Internal), wait and retry with same key
-            if (msg.contains('503') || msg.contains('500')) {
-              retryCount++;
-              if (retryCount <= maxRetries) {
-                await Future.delayed(Duration(milliseconds: 500 * retryCount));
-                continue;
-              }
-            }
-            
-            // Rotate on rate limits and quota issues; surface other errors.
-            if (msg.contains('429') || msg.toLowerCase().contains('quota')) break;
-            rethrow;
-          }
-        }
-      }
-      throw Exception("All internal AI channels are busy right now. This attempt won't count against your daily limit — please try again in a few minutes.");
-    } on AiQuotaExhaustedException {
-      rethrow;
-    } on _MockAIException {
-      rethrow;
-    } catch (e) {
-      if (quotaConsumed) unawaited(_refundQuota(true));
-      rethrow;
     }
   }
 
   Future<String> getSmartAdvice(String userId, String context) async {
     try {
       final config = await getConfig();
-      return await _callWithRotation(modelName: config.coachModel, (model) async {
-        final prompt = '''
+      final prompt = '''
         You are an Elite Smart Financial Advisor.
         Analyze the following context (Goals, Balance, Habits):
         $context
@@ -615,9 +648,13 @@ Format responses using clean Markdown.
         
         Format as Markdown with professional emojis. Keep it elite and concise.
         ''';
-        final response = await model.generateContent([Content.text(prompt)]);
-        return response.text ?? 'Error generating strategic advice.';
-      }, userId);
+      final text = await _generate(
+        userId,
+        modelName: config.coachModel,
+        prompt: prompt,
+        purpose: AiPurpose.advice,
+      );
+      return text.isEmpty ? 'Error generating strategic advice.' : text;
     } on _MockAIException {
       return '''
 ### 🚀 Strategic Recommendation
@@ -675,18 +712,17 @@ Format responses using clean Markdown.
         if (cached != null) return cached;
       }
 
-      return await _callWithRotation(
-          modelName: config.coachModel,
-          (model) async {
-        final response = await model.generateContent([Content.text(prompt)]);
-        final text = response.text ?? 'Error';
-        // Cache non-error responses
-        if (history.isEmpty && text != 'Error') {
-          final hash = _hashPrompt(prompt);
-          unawaited(_saveResponseCache(hash, text));
-        }
-        return text;
-      }, userId);
+      final text = await _generate(
+        userId,
+        modelName: config.coachModel,
+        prompt: prompt,
+      );
+
+      // Cache non-error responses
+      if (history.isEmpty && text.isNotEmpty && text != 'Error') {
+        unawaited(_saveResponseCache(_hashPrompt(prompt), text));
+      }
+      return text.isEmpty ? 'Error' : text;
     } on _MockAIException {
       String response = "I'm your AI Coach. I see you're asking about: \"$query\". \n\nSince this is a preview or credits are low, here's a general tip: Always try to save at least 20% of your income and track every small expense!";
       if (query.toLowerCase().contains('spending')) {
@@ -739,23 +775,24 @@ Return ONLY valid JSON:
           : defaultTemplate;
       final prompt = renderPromptTemplate(template, {'input': text});
 
-      return await _callWithRotation(
-          modelName: config.parserModel,
-          generationConfig: GenerationConfig(responseMimeType: 'application/json'),
-          (model) async {
-        final response = await model.generateContent([Content.text(prompt)]);
-        final text = response.text;
-        if (text == null || text.trim().isEmpty) {
-          return {'status': 'error', 'message': 'AI returned empty response'};
-        }
-        try {
-          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
-          return jsonDecode(jsonStr);
-        } catch (e) {
-          debugPrint('AI Parse Error: $e');
-          return {'status': 'error', 'message': 'Invalid AI response format'};
-        }
-      }, userId);
+      final raw = await _generate(
+        userId,
+        modelName: config.parserModel,
+        prompt: prompt,
+        json: true,
+        purpose: AiPurpose.parse,
+      );
+
+      if (raw.trim().isEmpty) {
+        return {'status': 'error', 'message': 'AI returned empty response'};
+      }
+      try {
+        final jsonStr = raw.replaceAll('```json', '').replaceAll('```', '').trim();
+        return Map<String, dynamic>.from(jsonDecode(jsonStr) as Map);
+      } catch (e) {
+        debugPrint('AI Parse Error: $e');
+        return {'status': 'error', 'message': 'Invalid AI response format'};
+      }
     } on _MockAIException {
       return _parseLocally(text);
     } catch (e) {
@@ -767,11 +804,7 @@ Return ONLY valid JSON:
   Future<List<Map<String, dynamic>>> parseDocument(String userId, String documentText) async {
     try {
       final config = await getConfig();
-      return await _callWithRotation(
-          modelName: config.parserModel,
-          generationConfig: GenerationConfig(responseMimeType: 'application/json'),
-          (model) async {
-        final prompt = '''
+      final prompt = '''
         You are an expert financial analyst. Analyze the following OCR-extracted text from a bank statement or receipt:
         "$documentText"
         
@@ -799,18 +832,24 @@ Return ONLY valid JSON:
           }
         ]
         ''';
-        final response = await model.generateContent([Content.text(prompt)]);
-        final text = response.text;
-        if (text == null || text.trim().isEmpty) return [];
-        try {
-          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
-          List<dynamic> list = jsonDecode(jsonStr);
-          return list.map((e) => Map<String, dynamic>.from(e)).toList();
-        } catch (e) {
-          debugPrint('AI Document Parse Error: $e');
-          return [];
-        }
-      }, userId);
+
+      final raw = await _generate(
+        userId,
+        modelName: config.parserModel,
+        prompt: prompt,
+        json: true,
+        purpose: AiPurpose.parse,
+      );
+
+      if (raw.trim().isEmpty) return [];
+      try {
+        final jsonStr = raw.replaceAll('```json', '').replaceAll('```', '').trim();
+        final list = jsonDecode(jsonStr) as List<dynamic>;
+        return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      } catch (e) {
+        debugPrint('AI Document Parse Error: $e');
+        return [];
+      }
     } on _MockAIException {
       return []; // Or some mock parsed data
     } catch (e) {
@@ -883,24 +922,25 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
         'language': languageCode,
       });
 
-      final result = await _callWithRotation(
+      final raw = await _generate(
         // Structured JSON output uses parserModel elsewhere in this file
         // (parseTransaction, parseDocument) — this call used coachModel
         // instead, the only functional difference from AI Coach chat
         // (which is confirmed working), and a plausible reason this
         // specific call could fail differently than Coach chat does.
-        modelName: config.parserModel,
-        generationConfig: GenerationConfig(responseMimeType: 'application/json'),
-        countUsage: false,
-        (model) async {
-          final response = await model.generateContent([Content.text(prompt)]);
-          final text = response.text;
-          if (text == null) return <String, dynamic>{};
-          String jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
-          return Map<String, dynamic>.from(jsonDecode(jsonStr));
-        },
         userId,
+        modelName: config.parserModel,
+        prompt: prompt,
+        json: true,
+        purpose: AiPurpose.insight,
       );
+
+      if (raw.trim().isEmpty) {
+        throw Exception('Empty insight response');
+      }
+      final decoded =
+          jsonDecode(raw.replaceAll('```json', '').replaceAll('```', '').trim());
+      final result = Map<String, dynamic>.from(decoded as Map);
 
       final title = result['title'] as String? ?? '';
       final message = result['message'] as String? ?? '';
@@ -956,6 +996,16 @@ Return ONLY JSON: {"title": "short title", "message": "the recommendation", "typ
 }
 
 class _MockAIException implements Exception {}
+
+/// Internal signal that the streaming proxy path is unusable for this call
+/// (not signed in, non-200 from `aiGenerateStream`, dead stream). Always
+/// caught inside [_generateStream], where it triggers the unary fallback.
+class _AiStreamException implements Exception {
+  final String message;
+  _AiStreamException(this.message);
+  @override
+  String toString() => 'AiStreamException: $message';
+}
 
 /// Thrown when the user has genuinely hit their daily AI quota — distinct
 /// from a transient Gemini failure so callers can show the real reason

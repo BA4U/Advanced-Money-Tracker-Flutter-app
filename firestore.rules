@@ -43,7 +43,17 @@ service cloud.firestore {
 
     // --- System Config ---
     match /system_config/{docId} {
-      allow read: if isSignedIn();
+      // Everything here is public-to-signed-in-users ON PURPOSE: ai_config
+      // (models, limits, prompt templates) and app_version are meant to be
+      // read by every client so they can be changed without shipping a build.
+      //
+      // The one exception is `ai_keys`, which used to hold the live Gemini
+      // API key and was therefore readable by ANY signed-in user — i.e. the
+      // paid key was downloadable by every account, not just leaked once.
+      // Keys no longer live in Firestore at all (Cloud Functions read them
+      // from Secret Manager), and this rule makes sure a document with that
+      // name can never be readable again even if one is recreated.
+      allow read: if isSignedIn() && docId != 'ai_keys';
       allow write: if false;
     }
 
