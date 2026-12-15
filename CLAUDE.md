@@ -44,13 +44,12 @@ while working elsewhere, flag it — don't touch it.
   (`_loadWorkspaces` retry logic),
   `flutter_app/lib/features/workspace_v2/providers/permissions_provider.dart`
   (loading-window fallback)
-- **AI features**: AI Coach chat (confirmed working on `gemini-2.5-flash`),
-  the dashboard's daily AI tip (`getDailyInsight`, uses `gemini-1.5-flash` via
-  `parserModel` for its JSON output — do not switch this back to `coachModel`
-  or bump it to a 2.5-family model without testing on a real account first,
-  this exact combination broke silently before), AI quota refund on failure —
+- **AI features**: AI Coach chat (confirmed working on `gemini-2.5-flash` via `aiGenerateStream`),
+  the dashboard's daily AI tip (`getDailyInsight`, uses `gemini-2.5-flash-lite` via
+  `aiGenerate` — `gemini-1.5-flash` was retired/404), AI quota enforcement & refund on failure —
   `flutter_app/lib/core/services/gemini_service.dart`,
-  `flutter_app/lib/features/dashboard/widgets/ai_insight_card.dart`
+  `flutter_app/lib/features/dashboard/widgets/ai_insight_card.dart`,
+  `functions/index.js` (`aiGenerate`, `aiGenerateStream`)
 - **Settings**: Profile/Preferences dirty-state Save buttons, unsaved-changes
   guard on leaving Settings, App Lock (PIN, default off) —
   `flutter_app/lib/features/settings/screens/settings_screen.dart`,
@@ -75,9 +74,8 @@ while working elsewhere, flag it — don't touch it.
   workspace, users or notifications rules. The "Invitation Declined"
   notification in `invite_provider.dart` must keep its exact six-field shape —
   the rules reject anything else.
-- **Still open, ask before starting**: Gemini keys readable by clients
-  (`system_config/ai_keys`), router rebuilt on every auth change, RevenueCat
-  webhook fail-open when its signing secret is unset.
+- **Still open, ask before starting**: router rebuilt on every auth change, RevenueCat
+  webhook fail-open when its signing secret is unset. (`system_config/ai_keys` was locked down in `42cbabd` and moved to Secret Manager `GEMINI_API_KEY`.)
 
 ## Process rule for future changes
 
