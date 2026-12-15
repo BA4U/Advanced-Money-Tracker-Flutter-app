@@ -5,7 +5,7 @@ the "do not touch without asking" areas). Update this file whenever you ship a
 release or finish a significant piece of work — it is the only place that says
 what is live, what is next, and what is deliberately unfinished.
 
-> **Last updated:** 2026-11-13 · app version **3.3.2+20** (PR 63; signed `.aab` built, not uploaded)
+> **Last updated:** 2026-12-15 · app version **3.3.3+21** (published to Google Play Production)
 
 ---
 
@@ -13,32 +13,19 @@ what is live, what is next, and what is deliberately unfinished.
 
 Full list in `CHANGELOG.md` under **[Unreleased] - 2026-11-12**. On branch
 `fix/security-review-2026-11-12`; pre-change backup is the git tag
-`backup-before-review-fixes-2026-11-12`. `pubspec.yaml` is at **3.3.1+18**
-(this file's 3.3.0+17 references below predate that).
+`backup-before-review-fixes-2026-11-12`. `pubspec.yaml` is at **3.3.3+21**
+(merged with `chore/functions-node24` on 2026-12-15).
 
-**Update 2026-11-13 (late):** PR 61 and 62 are merged; PR 63 (naming, invite email status,
-error reporting, **3.3.2+20**) is open. `onErrorLogCreated` (emails an alert via Resend)
-is deployed. Deploy functions with `firebase-tools@latest` — 13.x rejects Node 24.
+**Update 2026-12-15:** `3.3.3+21` (server-side Gemini AI proxy `aiGenerate`/`aiGenerateStream`, `system_config/ai_keys` lockdown, `gemini-2.5-flash-lite` model update, and `Ipv4FallbackProxy`) is published on Google Play Production and merged into `main`. Deploy functions with `firebase-tools@latest` — 13.x rejects Node 24.
 Web is served from the committed `flutter_app/web_release` (Vercel project
 `advanced-money-tracker-flutter-app`); builds from `main` show as *Preview*, so production
 must be promoted in Vercel — the live domain still reported 3.1.4 at last check.
 
 **Not yet done — in this order:**
-1. ~~Deploy Firestore rules~~ — **done 2026-11-13**.
-2. ~~Deploy `revenuecatWebhook` + `onInviteCreated`~~ — **done 2026-11-13**.
-3. New Android build + web deploy. The app changes now waiting on it (all
-   committed on the branch, **branch not yet pushed or merged to `main`**):
-   workspace-delete and web fixes, transient-Firestore retry, IPv4 fallback
-   tunnel for dead-IPv6 networks (`Ipv4FallbackProxy.kt`), profile-sync
-   merge-set, per-account product tour, happy-moment rating prompt and private
-   feedback card. See `CHANGELOG.md` [Unreleased].
-   Still to verify on a device: full Google sign-in on a broken-IPv6 network,
-   and a long foreground session (see CHANGELOG).
-   Checked 2026-11-13: `flutter analyze lib` 0 errors, `security.test.js` 34/34.
-   `git stash@{0}` ("wip-interactive-onboarding", made on `main`) is unrelated
-   unfinished work — smart tips / dashboard — left alone.
-4. Still open: Gemini keys readable by clients, router rebuild on auth
-   change, webhook fail-open when its secret is unset.
+1. ~~Deploy Firestore rules~~ — **done 2026-11-13 & 2026-12-14** (`system_config/ai_keys` locked down).
+2. ~~Deploy `revenuecatWebhook` + `onInviteCreated`~~ — **done 2026-11-13**; `aiGenerate` / `aiGenerateStream` deployed **2026-12-14**.
+3. ~~New Android build (`3.3.3+21`)~~ — **published to Google Play Production 2026-12-15**.
+4. Still open: router rebuild on auth change, webhook fail-open when its secret is unset.
 
 The emulator needs Java 21+ with current firebase-tools; on this Mac (JDK 17)
 the tests were run with `firebase-tools@13.35.1`.
@@ -156,6 +143,40 @@ Crashlytics triage on top of the SMS auto-tracking feature that shipped in
   swallowed it; no plan had ever been downgraded. Replaced by
   `downgradeExpiredPlans` (daily sweep) and `downgradeMyExpiredPlan`
   (callable, own account, re-checks expiry server-side) in `functions/index.js`.
+
+**Cloud Functions runtime upgrade (deployed 2026-09-26)**
+- Runtime moved **Node 20 → Node 24**. Node 20 is decommissioned on
+  **2026-10-30**; after that date functions on it stop being deployable and
+  then stop running. Node 24 is Google's recommended runtime (deprecates
+  2028-04-30, decommissions 2028-10-31). Node 22 was the other option but buys
+  only one extra year. Node 26 exists but is Preview — do not use it.
+- `firebase-functions` 6.6.0 → **7.4.0**, `firebase-admin` 12.7.0 → **14.5.0**.
+  firebase-admin 14 requires Node 22+, so the runtime bump was not optional.
+- **firebase-admin 14 removed the legacy dot-namespace.** `admin.firestore()`,
+  `admin.messaging()` and `admin.firestore.FieldValue` are all `undefined` now
+  — this fails at runtime, not at deploy, so nothing warns you. `index.js` now
+  imports `firebase-admin/app`, `firebase-admin/firestore` and
+  `firebase-admin/messaging` directly. Any new code must do the same.
+- firebase-functions 7 also removed `functions.config()`; this project already
+  used `defineSecret`, so nothing changed there.
+- Verified: all 23 functions load on Node 24 locally, deployed clean, and
+  `firebase functions:list` reports `nodejs24` for every one.
+
+**Gemini SDK migration (in the repo, NOT yet deployed)**
+- `@google/generative-ai` is deprecated — Google ended all support on
+  2025-11-30. Replaced with the unified `@google/genai` 2.24.0.
+- The swap is behind a `geminiModel(apiKey, modelName)` shim in `index.js` that
+  keeps the old `model.generateContent(prompt)` → `result.response.text()`
+  surface, so `getFinancialAdvice`, `parseTransaction` and `scanReceipt` are
+  byte-for-byte unchanged and the model names are untouched (see CLAUDE.md on
+  why those model choices must not drift).
+- **Not deployed.** It touches the AI paths CLAUDE.md marks verified-working,
+  and it has not been exercised against the live Gemini API. Deploy with
+  `firebase deploy --only functions` and then check one AI Coach reply, one
+  voice-parse and one receipt scan on a real account before calling it done.
+- Worth checking at the same time: `gemini-1.5-flash` is itself a retired model
+  family for new projects. It still answers for this project, but a move to a
+  2.5-family model is a separate, tested change — not a drive-by.
 
 **SMS auto-tracking improvements (shipped in 3.2.6, context for anyone reading)**
 - Future-dated SIP/EMI notices ("₹5,000 will be debited on the 5th") are
@@ -365,3 +386,28 @@ Full feature reference with every keyword list and worked examples:
   Renaming them silently breaks the Remove action.
 - Analyzer warnings in `lib` (~485, mostly `withOpacity` deprecations and unused
   imports) are pre-existing debt, not a regression. Errors must stay at zero.
+
+## 8. Keeping the Firebase bill at (near) zero
+
+The project is on the Blaze plan to run Cloud Functions, but is meant to stay
+inside the free tiers. In Oct 2026 a ~Rs 5.7 charge appeared from Secret
+Manager ("Secret version replica storage"): the free tier is 6 active secret
+versions per month, and old versions stay active until destroyed.
+
+Rules to keep it free:
+- **Secrets**: only 3 exist (`RESEND_API_KEY`, `REVENUECAT_SECRET`,
+  `REVENUECAT_SIGNING_SECRET`). Keep one active version each. After any
+  deploy that changes a secret, run
+  `firebase functions:secrets:prune --project advanced-money-tracker`.
+- **Container images**: each functions deploy stores an image in Artifact
+  Registry (free up to 0.5 GB). Set a cleanup policy once with
+  `firebase functions:artifacts:setpolicy --project advanced-money-tracker`
+  (keep ~1 day of images).
+- **Scaling cap**: `setGlobalOptions({ maxInstances: 5 })` at the top of
+  `functions/index.js`. Never set `minInstances` above 0 (it bills while idle).
+- **Budget alert**: keep a Rs 10-50 budget in Cloud Billing so any charge
+  emails the owner. Alerts warn only; Google has no hard spending cap.
+- **Gemini**: keep the API key on the free tier; paid keys bill per call.
+- **Deploy sparingly**: every deploy creates new secret versions and images.
+- **Plan**: if billing is ever closed, the project drops to Spark and ALL
+  Cloud Functions stop (payments sync, invites, AI, push, plan expiry).

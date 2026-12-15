@@ -1,87 +1,119 @@
-import { GoogleGenerativeAI, GenerativeModel } from '@google/generative-ai';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { auth, functions } from '../lib/firebase';
 import type { Transaction, Goal, RecurringTransaction, Loan } from '../types';
 
 const DAILY_LIMIT = 20;
 const MODEL_NAME = 'gemini-2.5-flash';
 
 /**
- * Fetch keys from Firestore and attempt rotation locally
- * This avoids the need for Cloud Functions (Blaze Plan)
+ * Every Gemini call goes through the `aiGenerate` / `aiGenerateStream` Cloud
+ * Functions. The browser never sees an API key.
+ *
+ * This module used to read the live Gemini key out of
+ * `system_config/ai_keys` in Firestore and call Google directly from the
+ * browser. That key was therefore both shipped inside the JS bundle and
+ * readable from the database by any signed-in user. Both paths are now closed:
+ * firestore.rules refuses `ai_keys`, and the key exists only in Secret Manager,
+ * reachable solely from these functions.
+ *
+ * The functions also enforce the per-user daily quota server-side, so the
+ * localStorage counter in this file is a UX fast-path, not the enforcement.
  */
-async function callGeminiWithRotation(executeTask: (model: GenerativeModel) => Promise<any>): Promise<any> {
+type AiPurpose = 'chat' | 'parse' | 'insight' | 'advice';
+type InlineImage = { data: string; mimeType: string };
+
+const aiGenerate = httpsCallable<
+  { prompt: string; model?: string; json?: boolean; purpose?: AiPurpose; image?: InlineImage },
+  { text: string }
+>(functions, 'aiGenerate');
+
+function stripFences(text: string): string {
+    return text.replace(/```json/g, '').replace(/```/g, '').trim();
+}
+
+/** Turns a callable failure into the message the UI should show. */
+function friendlyAiError(error: any): string {
+    const code = String(error?.code || '');
+    if (code.includes('resource-exhausted')) {
+        return 'Daily AI limit reached. Upgrade for higher limits.';
+    }
+    if (code.includes('unauthenticated')) {
+        return 'Please sign in again to use AI features.';
+    }
+    return "Sorry, I couldn't process your request right now. Please try again.";
+}
+
+async function generateText(
+    prompt: string,
+    opts: { json?: boolean; purpose?: AiPurpose; image?: InlineImage } = {}
+): Promise<string> {
+    const { json = false, purpose = 'chat', image } = opts;
+    const result = await aiGenerate({
+        prompt,
+        model: MODEL_NAME,
+        json,
+        purpose,
+        ...(image ? { image } : {}),
+    });
+    return result.data?.text ?? '';
+}
+
+function streamEndpoint(): string {
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    return `https://us-central1-${projectId}.cloudfunctions.net/aiGenerateStream`;
+}
+
+/** Pulls `candidates[0].content.parts[*].text` out of one SSE frame. */
+function textFromSsePayload(payload: string): string {
     try {
-        const configDoc = await getDoc(doc(db, 'system_config', 'ai_keys'));
-        const keys: string[] = configDoc.data()?.keys || [];
-
-        if (keys.length === 0) {
-            throw new Error("No API keys found in Firestore config.");
-        }
-
-        let startIndex = Math.floor(Math.random() * keys.length);
-        let lastError: any;
-
-        for (let i = 0; i < keys.length; i++) {
-            const currentIndex = (startIndex + i) % keys.length;
-            const apiKey = keys[currentIndex];
-
-            try {
-                const genAI = new GoogleGenerativeAI(apiKey);
-                const model = genAI.getGenerativeModel({ model: MODEL_NAME });
-                return await executeTask(model);
-            } catch (error: any) {
-                lastError = error;
-                if (error.message?.includes('429') || error.message?.includes('503') || error.message?.includes('quota')) {
-                    console.warn(`Key #${currentIndex + 1} exhausted. Rotating...`);
-                    continue;
-                }
-                throw error;
-            }
-        }
-        throw lastError || new Error("All keys exhausted.");
-    } catch (error) {
-        console.error("Gemini Rotation Error:", error);
-        throw error;
+        const map = JSON.parse(payload);
+        const candidates = map?.candidates;
+        if (!Array.isArray(candidates) || candidates.length === 0) return '';
+        const parts = candidates[0]?.content?.parts;
+        if (!Array.isArray(parts)) return '';
+        return parts.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('');
+    } catch {
+        return '';
     }
 }
 
-async function* callGeminiWithRotationStream(executeTask: (model: GenerativeModel) => AsyncGenerator<string, void, unknown>): AsyncGenerator<string, void, unknown> {
-    try {
-        const configDoc = await getDoc(doc(db, 'system_config', 'ai_keys'));
-        const keys: string[] = configDoc.data()?.keys || [];
+/**
+ * Streams a response over SSE. Callables can't stream, so this hits the
+ * `aiGenerateStream` HTTPS function directly with the Firebase ID token.
+ */
+async function* generateTextStream(prompt: string): AsyncGenerator<string, void, unknown> {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Not signed in');
 
-        if (keys.length === 0) {
-            yield "AI is temporarily unavailable. Please try again later.";
-            return;
+    const token = await user.getIdToken();
+    const res = await fetch(streamEndpoint(), {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ prompt, model: MODEL_NAME }),
+    });
+    if (!res.ok || !res.body) throw new Error(`aiGenerateStream ${res.status}`);
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        pending += decoder.decode(value, { stream: true });
+        const lines = pending.split('\n');
+        pending = lines.pop() ?? '';
+        for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            const text = textFromSsePayload(payload);
+            if (text) yield text;
         }
-
-        let startIndex = Math.floor(Math.random() * keys.length);
-
-        for (let i = 0; i < keys.length; i++) {
-            const currentIndex = (startIndex + i) % keys.length;
-            const apiKey = keys[currentIndex];
-
-            try {
-                const genAI = new GoogleGenerativeAI(apiKey);
-                const model = genAI.getGenerativeModel({ model: MODEL_NAME });
-                const gen = executeTask(model);
-                for await (const chunk of gen) {
-                    yield chunk;
-                }
-                return;
-            } catch (error: any) {
-                if (error.message?.includes('429') || error.message?.includes('503') || error.message?.includes('quota')) {
-                    console.warn(`Key #${currentIndex + 1} exhausted. Rotating...`);
-                    continue;
-                }
-                throw error;
-            }
-        }
-        yield "All AI channels are busy. Please try again in a few minutes.";
-    } catch (error) {
-        console.error("Gemini Stream Error:", error);
-        yield "Sorry, I couldn't process your request right now.";
     }
 }
 
@@ -137,14 +169,11 @@ export async function getSmartAdvice(
     context: string
 ): Promise<string> {
     try {
-        return await callGeminiWithRotation(async (model) => {
-            const prompt = `You are an Elite Smart Financial Advisor.
+        const prompt = `You are an Elite Smart Financial Advisor.
             Analyze: ${context}.
             Provide: 1. Goal analysis, 2. Funding strategy, 3. Market deals.
             Markdown format. Elite tone.`;
-            const result = await model.generateContent(prompt);
-            return result.response.text();
-        });
+        return await generateText(prompt, { purpose: 'advice' });
     } catch (error: any) {
         return "Upgrade to Premium for strategic insights.";
     }
@@ -185,15 +214,12 @@ Use clean Markdown with bullet points.`;
     if (cached) return cached;
 
     try {
-        const response = await callGeminiWithRotation(async (model) => {
-            const result = await model.generateContent(prompt);
-            return result.response.text();
-        });
+        const response = await generateText(prompt, { purpose: 'chat' });
         saveCache(hash, response);
         return response;
     } catch (error: any) {
         console.error('AI Error:', error);
-        return "Sorry, I couldn't process your request right now. Please try again.";
+        return friendlyAiError(error);
     }
 }
 
@@ -237,21 +263,28 @@ Use clean Markdown with bullet points.`;
 
     const buffer: string[] = [];
     try {
-        await callGeminiWithRotationStream(async function* (model) {
-            const result = await model.generateContentStream(prompt);
-            for await (const chunk of result.stream) {
-                const text = chunk.text();
-                if (text) {
-                    buffer.push(text);
-                    yield text;
-                }
-            }
-        });
+        for await (const text of generateTextStream(prompt)) {
+            buffer.push(text);
+            yield text;
+        }
         const fullText = buffer.join('');
         if (fullText) saveCache(hash, fullText);
     } catch (error: any) {
         console.error('AI Stream Error:', error);
-        yield "Sorry, I couldn't process your request right now. Please try again.";
+        // Stream unavailable — fall back to one unary call so chat still answers.
+        try {
+            const text = await generateText(prompt, { purpose: 'chat' });
+            if (text) {
+                saveCache(hash, text);
+                yield text;
+                return;
+            }
+        } catch (fallbackError: any) {
+            console.error('AI Stream fallback failed:', fallbackError);
+            yield friendlyAiError(fallbackError);
+            return;
+        }
+        yield friendlyAiError(error);
     }
 }
 
@@ -354,12 +387,9 @@ export async function parseTransactionNaturalLanguage(
     currencySymbol: string
 ): Promise<any> {
     try {
-        return await callGeminiWithRotation(async (model) => {
-            const prompt = `Parse: "${transcript}". Currency: ${currencySymbol}. Return ONLY JSON: {amount:number, category:string, type:string, note:string, date:string, isRecurring:boolean}`;
-            const result = await model.generateContent(prompt);
-            let text = result.response.text().replace(/```json/g, '').replace(/```/g, '').trim();
-            return JSON.parse(text);
-        });
+        const prompt = `Parse: "${transcript}". Currency: ${currencySymbol}. Return ONLY JSON: {amount:number, category:string, type:string, note:string, date:string, isRecurring:boolean}`;
+        const text = await generateText(prompt, { json: true, purpose: 'parse' });
+        return JSON.parse(stripFences(text));
     } catch (error) {
         console.warn('AI Parsing failed, switching to local fallback:', error);
         return parseLocally(transcript);
@@ -381,12 +411,16 @@ async function fileToGenerativePart(file: File): Promise<{ inlineData: { data: s
 export async function scanReceipt(file: File): Promise<any> {
     try {
         const imagePart = await fileToGenerativePart(file);
-        return await callGeminiWithRotation(async (model) => {
-            const prompt = `Analyze receipt. Return ONLY JSON: {amount:number, category:string, date:string, note:string}`;
-            const result = await model.generateContent([prompt, imagePart]);
-            let text = result.response.text().replace(/```json/g, '').replace(/```/g, '').trim();
-            return { ...JSON.parse(text), type: 'expense' };
+        const prompt = `Analyze receipt. Return ONLY JSON: {amount:number, category:string, date:string, note:string}`;
+        const text = await generateText(prompt, {
+            json: true,
+            purpose: 'parse',
+            image: {
+                data: imagePart.inlineData.data,
+                mimeType: imagePart.inlineData.mimeType,
+            },
         });
+        return { ...JSON.parse(stripFences(text)), type: 'expense' };
     } catch (error: any) {
         console.error('Receipt scan error:', error);
         throw new Error('Failed to scan receipt. Please try again.');

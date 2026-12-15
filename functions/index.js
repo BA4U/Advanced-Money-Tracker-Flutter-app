@@ -3,10 +3,6 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const { setGlobalOptions } = require("firebase-functions/v2");
-
-// Global options: cap maxInstances at 5, minInstances at 0 (stay in free tier, prevent cost spikes)
-setGlobalOptions({ maxInstances: 5 });
-
 const { GoogleGenAI } = require("@google/genai");
 // firebase-admin v14 removed the legacy dot-namespace on the default export
 // (the old admin.firestore() / admin.messaging() / admin.firestore.FieldValue
@@ -35,6 +31,35 @@ const revenueCatSecret = defineSecret("REVENUECAT_SECRET");
 //   firebase functions:secrets:set REVENUECAT_SIGNING_SECRET
 // (Copy from RevenueCat dashboard → Integrations → Webhooks → HMAC signing)
 const revenueCatSigningSecret = defineSecret("REVENUECAT_SIGNING_SECRET");
+
+// Cost guard: cap how many instances any function can scale to, so a traffic
+// spike or abuse cannot run up the bill. Zero minInstances (the default) means
+// nothing is billed while idle.
+setGlobalOptions({ maxInstances: 5 });
+
+// Gemini API key(s) for EVERY server-side AI call. This is the only place a
+// system key exists: it lives in Secret Manager, is read only by these Cloud
+// Functions, and is never written to Firestore nor shipped inside the app.
+//
+// Why it moved here: the app used to fetch its keys from the Firestore doc
+// `system_config/ai_keys`, and firestore.rules allowed any signed-in user to
+// read `system_config/*` — so every user (and anyone who signed up) could read
+// the paid Gemini key straight out of the database. It was also hardcoded in
+// this file as a seed value and shipped in the public repo. All three are now
+// gone; keys are only ever sent to Google, from the server.
+//
+// Rotation is supported without a code change: set a comma-separated list.
+//   firebase functions:secrets:set GEMINI_API_KEY
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
+
+// Parses the secret into individual keys so a comma-separated list can rotate
+// across multiple quotas, exactly like the old Firestore array did.
+function geminiKeys() {
+  return (geminiApiKey.value() || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter((k) => k.length > 0);
+}
 
 initializeApp();
 const db = getFirestore();
@@ -613,25 +638,7 @@ exports.checkAndIncrementAiQuota = onCall({ region: "us-central1" }, async (requ
  */
 exports.refundAiQuota = onCall({ region: "us-central1" }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
-  const userRef = db.collection('users').doc(request.auth.uid);
-  const clientDate = request.data?.clientDate;
-  const now = new Date();
-  const todayUtc = now.toISOString().split('T')[0];
-  const istOffsetMs = 5.5 * 60 * 60 * 1000;
-  const todayIst = new Date(now.getTime() + istOffsetMs).toISOString().split('T')[0];
-
-  await db.runTransaction(async (tx) => {
-    const doc = await tx.get(userRef);
-    if (!doc.exists) return;
-    const data = doc.data() || {};
-    const lastDate = data.lastAiUsageDate || '';
-    const isToday = (lastDate === todayUtc || lastDate === todayIst || (clientDate && lastDate === clientDate));
-    if (!isToday) return;
-    const currentUsage = data.aiUsageCount || 0;
-    if (currentUsage <= 0) return;
-    tx.update(userRef, { aiUsageCount: FieldValue.increment(-1) });
-  });
-
+  await refundAiQuotaFor(request.auth.uid);
   return { ok: true };
 });
 
@@ -669,17 +676,19 @@ exports.ensureAppVersionConfig = onCall({ region: "us-central1" }, async (reques
  * Google stopped supporting it on 2025-11-30 — so the SDK had to change. The
  * call sites did not: every AI function here is written against
  * `model.generateContent(prompt)` returning `{ response: { text() } }`, and
- * the model names in use (gemini-1.5-flash for the JSON/parser paths) are
- * deliberate and have broken silently before when changed. This shim keeps
- * that exact surface so the swap is a dependency change, not a behaviour one.
+ * the model names in use are passed in by the caller. Model names have broken
+ * this app silently before when changed, so they are chosen explicitly at the
+ * call site rather than here. This shim keeps that exact surface so the swap
+ * is a dependency change, not a behaviour one.
  */
-function geminiModel(apiKey, modelName) {
+function geminiModel(apiKey, modelName, generationConfig) {
   const ai = new GoogleGenAI({ apiKey });
   return {
     async generateContent(contents) {
       const result = await ai.models.generateContent({
         model: modelName,
         contents,
+        ...(generationConfig ? { config: generationConfig } : {}),
       });
       // `result.text` is a getter in the new SDK; the old one exposed
       // `result.response.text()`. Callers use the latter.
@@ -689,48 +698,291 @@ function geminiModel(apiKey, modelName) {
 }
 
 /**
- * Intelligent Key Rotation + Auto-Initialization
+ * Key rotation over the Secret Manager keys.
+ *
+ * This used to read `system_config/ai_keys` from Firestore and auto-seed it
+ * with a hardcoded key. Both of those were the leak: the Firestore doc was
+ * world-readable to any signed-in user, and the hardcoded seed was in git.
+ * Keys now come only from `geminiApiKey` (Secret Manager).
  */
-async function callGeminiWithRotation(executeTask) {
-  const configRef = db.collection('system_config').doc('ai_keys');
-  let configDoc = await configRef.get();
-  let keys = configDoc.data()?.keys || [];
+async function callGeminiWithRotation(executeTask, options = {}) {
+  const { model = 'gemini-2.5-flash-lite', responseMimeType } = options;
+  const keys = geminiKeys();
 
-  // AUTO-INITIALIZATION: If no keys exist, seed the DB with your provided key
   if (keys.length === 0) {
-    console.log("No keys found. Initializing with provided seed key...");
-    const seedKey = 'REDACTED_REVOKED_GEMINI_KEY';
-    await configRef.set({
-      keys: [seedKey],
-      updatedAt: FieldValue.serverTimestamp(),
-      initializedBy: 'system-auto-setup'
-    });
-    keys = [seedKey];
+    // Distinct, greppable error so the client can fall back to its offline
+    // mock/local parse instead of showing a raw failure to the user.
+    throw new HttpsError("failed-precondition", "NO_AI_KEY");
   }
 
+  const generationConfig = responseMimeType ? { responseMimeType } : undefined;
   let startIndex = Math.floor(Math.random() * keys.length);
-  let lastError;
 
   for (let i = 0; i < keys.length; i++) {
     const currentIndex = (startIndex + i) % keys.length;
     const apiKey = keys[currentIndex];
 
     try {
-      return await executeTask(geminiModel(apiKey, "gemini-1.5-flash"));
+      return await executeTask(geminiModel(apiKey, model, generationConfig));
     } catch (error) {
-      lastError = error;
-      if (error.message?.includes('429') || error.message?.includes('503')) {
-        console.warn(`Key index ${currentIndex} exhausted. Rotating...`);
+      const message = error?.message || String(error);
+      // Rotate on a per-key quota/limit hit; retry nothing else blindly.
+      if (message.includes('429') || message.includes('503') || message.includes('500')) {
+        console.warn(`Gemini key index ${currentIndex} unavailable. Rotating...`);
         continue;
       }
-      throw new HttpsError("internal", error.message);
+      throw new HttpsError("internal", message);
     }
   }
 
   throw new HttpsError("resource-exhausted", "All AI keys are at their limit.");
 }
 
-exports.getFinancialAdvice = onCall({ region: "us-central1" }, async (request) => {
+/**
+ * Refunds one AI quota unit. Shared by the callable `refundAiQuota` (kept for
+ * older app builds) and by `aiGenerate`, which has to undo its own charge when
+ * the Gemini call ultimately fails.
+ */
+async function refundAiQuotaFor(userId) {
+  const userRef = db.collection('users').doc(userId);
+  const today = new Date().toISOString().split('T')[0];
+
+  await db.runTransaction(async (tx) => {
+    const doc = await tx.get(userRef);
+    if (!doc.exists) return;
+    const data = doc.data() || {};
+    if (data.lastAiUsageDate !== today) return;
+    const currentUsage = data.aiUsageCount || 0;
+    if (currentUsage <= 0) return;
+    tx.update(userRef, { aiUsageCount: FieldValue.increment(-1) });
+  });
+}
+
+/**
+ * The daily dashboard insight is exempt from the chat quota (it is capped at
+ * one per user+workspace per day by the client's cache), but exempting it by
+ * trusting a client-sent flag would let a modified client bypass the quota
+ * entirely. So it gets its own small server-side allowance instead.
+ */
+const INSIGHT_DAILY_LIMIT = 4;
+
+async function checkInsightQuota(userId) {
+  const userRef = db.collection('users').doc(userId);
+  const today = new Date().toISOString().split('T')[0];
+
+  await db.runTransaction(async (tx) => {
+    const doc = await tx.get(userRef);
+    const data = doc.exists ? (doc.data() || {}) : {};
+    const used = data.aiInsightDate === today ? (data.aiInsightCount || 0) : 0;
+    if (used >= INSIGHT_DAILY_LIMIT) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Daily insight limit reached. Try again tomorrow."
+      );
+    }
+    tx.set(userRef, {
+      aiInsightCount: used + 1,
+      aiInsightDate: today,
+    }, { merge: true });
+  });
+}
+
+/** Shared input validation for the AI proxy functions. */
+function readPrompt(prompt) {
+  if (typeof prompt !== 'string' || prompt.trim().length === 0) {
+    throw new HttpsError("invalid-argument", "prompt is required.");
+  }
+  if (prompt.length > 32000) {
+    throw new HttpsError("invalid-argument", "prompt is too large.");
+  }
+  return prompt;
+}
+
+/** Rejects anything that isn't a plain model name, so the proxy can't be
+ *  pointed at an arbitrary URL or endpoint by a modified client. */
+function readModel(model, fallback) {
+  if (typeof model === 'string' && /^[a-z0-9][a-z0-9.\-]{2,63}$/i.test(model.trim())) {
+    return model.trim();
+  }
+  return fallback;
+}
+
+/**
+ * THE AI PROXY.
+ *
+ * Every Gemini call in the app now goes through here. The client sends the
+ * prompt it built and gets text back; it never sees a key, and it cannot skip
+ * the quota check because the check happens in this same invocation.
+ *
+ * request.data: { prompt, model?, json?, purpose?, image? }
+ *   purpose: 'chat' (default) | 'parse' | 'insight' | 'advice'
+ *   image:   { data: <base64>, mimeType } — receipt scanning
+ */
+exports.aiGenerate = onCall(
+  { region: "us-central1", secrets: [geminiApiKey], timeoutSeconds: 60 },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
+
+    const data = request.data || {};
+    const prompt = readPrompt(data.prompt);
+    const purpose = ['chat', 'parse', 'insight', 'advice'].includes(data.purpose)
+      ? data.purpose
+      : 'chat';
+    const isJson = data.json === true;
+
+    const modelName = readModel(
+      data.model,
+      purpose === 'parse' || purpose === 'insight' ? 'gemini-2.5-flash-lite' : 'gemini-2.5-flash'
+    );
+
+    let chargedQuota = false;
+    if (purpose === 'insight') {
+      await checkInsightQuota(request.auth.uid);
+    } else {
+      await checkAiQuota(request.auth.uid);
+      chargedQuota = true;
+    }
+
+    try {
+      // Optional inline image (receipt scanning). Validated here so a modified
+      // client can't push arbitrary amounts of data through the function.
+      const parts = [{ text: prompt }];
+      if (data.image && typeof data.image === 'object') {
+        const imgData = data.image.data;
+        const mimeType = String(data.image.mimeType || 'image/jpeg');
+        if (typeof imgData === 'string' && imgData.length > 0) {
+          if (imgData.length > 8_000_000) {
+            throw new HttpsError("invalid-argument", "Image is too large.");
+          }
+          if (!/^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(mimeType)) {
+            throw new HttpsError("invalid-argument", "Unsupported image type.");
+          }
+          parts.push({ inlineData: { data: imgData, mimeType } });
+        }
+      }
+
+      return await callGeminiWithRotation(
+        async (model) => {
+          const result = await model.generateContent([
+            { role: 'user', parts },
+          ]);
+          return { text: result.response.text() || '' };
+        },
+        { model: modelName, responseMimeType: isJson ? 'application/json' : undefined }
+      );
+    } catch (error) {
+      // A failed call must not cost the user a daily credit.
+      if (chargedQuota) {
+        try { await refundAiQuotaFor(request.auth.uid); } catch (_) {}
+      }
+      if (error instanceof HttpsError) throw error;
+      throw new HttpsError("internal", error?.message || "AI call failed.");
+    }
+  }
+);
+
+/**
+ * Streaming variant of [aiGenerate], used by AI Coach chat so answers still
+ * arrive token-by-token. This is an HTTPS function rather than a callable
+ * because callables can't stream; auth is the same Firebase ID token, sent as
+ * a Bearer header.
+ *
+ * The client falls back to the non-streaming `aiGenerate` if this fails, so a
+ * broken stream can never make chat unusable.
+ */
+exports.aiGenerateStream = onRequest(
+  { region: "us-central1", secrets: [geminiApiKey], cors: true, timeoutSeconds: 120 },
+  async (req, res) => {
+    if (req.method === 'OPTIONS') { res.status(204).send(''); return; }
+    if (req.method !== 'POST') { res.status(405).json({ error: 'method-not-allowed' }); return; }
+
+    let uid = null;
+    let chargedQuota = false;
+
+    try {
+      const header = req.get('authorization') || '';
+      const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';
+      if (!idToken) { res.status(401).json({ error: 'unauthenticated' }); return; }
+
+      const decoded = await getAuth().verifyIdToken(idToken);
+      uid = decoded.uid;
+
+      const body = req.body || {};
+      const prompt = readPrompt(body.prompt);
+      const modelName = readModel(body.model, 'gemini-2.5-flash');
+
+      await checkAiQuota(uid);
+      chargedQuota = true;
+
+      const keys = geminiKeys();
+      if (keys.length === 0) {
+        res.status(412).json({ error: 'NO_AI_KEY' });
+        return;
+      }
+
+      const upstream = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': keys[Math.floor(Math.random() * keys.length)],
+          },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+        }
+      );
+
+      if (!upstream.ok || !upstream.body) {
+        const detail = (await upstream.text().catch(() => '')).slice(0, 300);
+        console.error(`[aiGenerateStream] upstream ${upstream.status}: ${detail}`);
+        if (chargedQuota) { try { await refundAiQuotaFor(uid); } catch (_) {} }
+        res.status(502).json({ error: 'upstream-failed', status: upstream.status });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+
+      const reader = upstream.body.getReader();
+      let bytesWritten = 0;
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.length) {
+          bytesWritten += value.length;
+          res.write(Buffer.from(value));
+        }
+      }
+      res.end();
+
+      // A stream that produced nothing is a failed call, not a used credit.
+      if (bytesWritten === 0 && chargedQuota) {
+        try { await refundAiQuotaFor(uid); } catch (_) {}
+      }
+    } catch (error) {
+      console.error('[aiGenerateStream] error:', error?.message || error);
+      if (chargedQuota && uid) {
+        try { await refundAiQuotaFor(uid); } catch (_) {}
+      }
+      if (!res.headersSent) {
+        const code = error?.code === 'resource-exhausted' ? 429
+          : error?.code === 'invalid-argument' ? 400
+          : error?.code === 'unauthenticated' ? 401
+          : 500;
+        res.status(code).json({ error: error?.message || 'stream-failed' });
+      } else {
+        res.end();
+      }
+    }
+  }
+);
+
+
+exports.getFinancialAdvice = onCall({ region: "us-central1", secrets: [geminiApiKey] }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   await checkAiQuota(request.auth.uid);
   const { message, context, language, currencySymbol } = request.data;
@@ -753,7 +1005,7 @@ RULES:
   });
 });
 
-exports.parseTransaction = onCall({ region: "us-central1" }, async (request) => {
+exports.parseTransaction = onCall({ region: "us-central1", secrets: [geminiApiKey] }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   await checkAiQuota(request.auth.uid);
   return await callGeminiWithRotation(async (model) => {
@@ -764,7 +1016,7 @@ exports.parseTransaction = onCall({ region: "us-central1" }, async (request) => 
   });
 });
 
-exports.scanReceipt = onCall({ region: "us-central1" }, async (request) => {
+exports.scanReceipt = onCall({ region: "us-central1", secrets: [geminiApiKey] }, async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   await checkAiQuota(request.auth.uid);
   return await callGeminiWithRotation(async (model) => {
